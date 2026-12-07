@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+
+/// 8 种预设心情 + 柔和低饱和配色（需求文档 §五）。
+///
+/// 颜色值即日历着色与心情标签共用的唯一来源，
+/// 日历颜色必须与心情记录保持一致。
+class MoodDefinition {
+  const MoodDefinition({
+    required this.id,
+    required this.name,
+    required this.color,
+    required this.icon,
+  });
+
+  final String id;
+  final String name;
+  final Color color;
+  final IconData icon;
+}
+
+class Moods {
+  Moods._();
+
+  static const List<MoodDefinition> presets = [
+    MoodDefinition(
+        id: 'happy', name: '开心', color: Color(0xFFF2C94C), icon: Icons.sentiment_very_satisfied),
+    MoodDefinition(
+        id: 'calm', name: '平静', color: Color(0xFF7FB685), icon: Icons.sentiment_satisfied),
+    MoodDefinition(
+        id: 'neutral', name: '普通', color: Color(0xFF9AA0A6), icon: Icons.sentiment_neutral),
+    MoodDefinition(
+        id: 'sad', name: '难过', color: Color(0xFF7AA5D2), icon: Icons.sentiment_dissatisfied),
+    MoodDefinition(
+        id: 'anxious', name: '焦虑', color: Color(0xFFA78BDB), icon: Icons.sentiment_very_dissatisfied),
+    MoodDefinition(
+        id: 'angry', name: '生气', color: Color(0xFFE07856), icon: Icons.mood_bad),
+    MoodDefinition(
+        id: 'excited', name: '期待', color: Color(0xFFF2994A), icon: Icons.celebration),
+    MoodDefinition(
+        id: 'tired', name: '疲惫', color: Color(0xFF6B7280), icon: Icons.bedtime),
+  ];
+
+  static MoodDefinition? byId(String id) {
+    for (final mood in presets) {
+      if (mood.id == id) return mood;
+    }
+    return null;
+  }
+
+  /// 自定义心情的默认颜色（用户可在心情管理中修改）。
+  static const Color customDefaultColor = Color(0xFF8E8E93);
+}
+
+/// 默认标签（需求文档 §七）。
+class DefaultTags {
+  DefaultTags._();
+  static const List<String> names = ['学习', '生活', '朋友', '家庭', '旅行', '成长', '感悟'];
+}
+
+/// 设置键（app_settings 表的 key）。
+class SettingKeys {
+  SettingKeys._();
+  static const String themeMode = 'theme_mode'; // system | light | dark
+  static const String weekStartDay = 'week_start_day'; // 0=周日，1=周一
+  static const String dailyQuoteEnabled = 'daily_quote_enabled'; // true | false
+  static const String reminderEnabled = 'reminder_enabled';
+  static const String reminderTime = 'reminder_time'; // HH:mm
+  static const String reminderText = 'reminder_text';
+  static const String appLockEnabled = 'app_lock_enabled';
+  static const String appLockPinHash = 'app_lock_pin_hash';
+  static const String biometricEnabled = 'biometric_enabled';
+}
