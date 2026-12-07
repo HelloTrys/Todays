@@ -1,0 +1,51 @@
+name: todays
+description: "Todays — 个人日记与心情日历 App：用日历记录时间，用颜色记录心情，用文字记录生活。"
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # 状态管理
+  flutter_riverpod: ^2.3.0
+  # 本地数据库：SQLite + Drift
+  drift: ^2.20.0
+  drift_flutter: ^0.2.0
+  sqlite3_flutter_libs: ^0.5.0
+  path_provider: ^2.1.0
+  path: ^1.9.0
+  # 图片
+  image_picker: ^1.1.0
+  # 本地通知（每日提醒）
+  flutter_local_notifications: ^18.0.0
+  timezone: ^0.10.0
+  # 生物识别解锁
+  local_auth: ^2.3.0
+  # 文件选择 / 分享（插件导入、备份导出）
+  file_picker: ^8.0.0
+  share_plus: ^10.0.0
+  # JS 插件运行时（QuickJS 绑定，通过 Runtime Adapter 隔离调用）
+  flutter_js: ^0.8.0
+  # 工具
+  intl: ^0.19.0
+  crypto: ^3.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  drift_dev: ^2.20.0
+  build_runner: ^2.4.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/plugins/
+    - assets/quotes.json
