@@ -1,0 +1,170 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/application/providers/settings_providers.dart';
+import 'package:todays/core/constants/moods.dart';
+import 'package:todays/core/utils/date_utils.dart';
+
+/// 心情月历（首页上半部分）。
+///
+/// - 默认显示当前月份，支持左右滑动切换月份；
+/// - 今天有清晰标识；选中日期有轻微动画；
+/// - 有心情的日期显示心情颜色（圆形背景）；
+/// - 有日记的日期显示小圆点；
+/// - 周起始日可在设置中切换（周日 / 周一）。
+class MoodCalendar extends ConsumerWidget {
+  const MoodCalendar({
+    super.key,
+    required this.month,
+    required this.selectedDate,
+    required this.onMonthChanged,
+    required this.onDateSelected,
+  });
+
+  final DateTime month;
+  final DateTime selectedDate;
+  final ValueChanged<DateTime> onMonthChanged;
+  final ValueChanged<DateTime> onDateSelected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final weekStartDay = ref.watch(weekStartDayProvider);
+    final moodsAsync = ref.watch(monthMoodsProvider(month));
+    final entryDatesAsync = ref.watch(monthEntryDatesProvider(month));
+    final moods = moodsAsync.valueOrNull ?? {};
+    final entryDates = entryDatesAsync.valueOrNull ?? {};
+
+    final gridStart = DateUtils2.calendarGridStart(month, weekStartDay);
+    final weekdays = weekStartDay == 1
+        ? ['一', '二', '三', '四', '五', '六', '日']
+        : ['日', '一', '二', '三', '四', '五', '六'];
+    final today = DateUtils2.dayOnly(DateTime.now());
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        children: [
+          // 月份切换
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left),
+                onPressed: () => onMonthChanged(
+                    DateTime(month.year, month.month - 1, 1)),
+              ),
+              Text(
+                '${month.year}年 ${month.month}月',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right),
+                onPressed: () => onMonthChanged(
+                    DateTime(month.year, month.month + 1, 1)),
+              ),
+            ],
+          ),
+          // 星期头
+          Row(
+            children: weekdays
+                .map((w) => Expanded(
+                      child: Center(
+                        child: Text(w,
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 4),
+          // 6 行 x 7 列日期格，支持左右滑动切月
+          GestureDetector(
+            onHorizontalDragEnd: (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity < 0) {
+                onMonthChanged(DateTime(month.year, month.month + 1, 1));
+              } else if (velocity > 0) {
+                onMonthChanged(DateTime(month.year, month.month - 1, 1));
+              }
+            },
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate:
+                  const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                mainAxisSpacing: 2,
+                crossAxisSpacing: 2,
+                childAspectRatio: 1,
+              ),
+              itemCount: 42,
+              itemBuilder: (context, index) {
+                final date = gridStart.add(Duration(days: index));
+                final inMonth = date.month == month.month;
+                final isToday = DateUtils2.isSameDay(date, today);
+                final isSelected =
+                    DateUtils2.isSameDay(date, selectedDate);
+                final mood = moods[DateUtils2.dayOnly(date)];
+                final moodDef =
+                    mood == null ? null : Moods.byId(mood.moodTypeId);
+                final hasEntry =
+                    entryDates.contains(DateUtils2.dayOnly(date));
+
+                return GestureDetector(
+                  onTap: () => onDateSelected(date),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    decoration: BoxDecoration(
+                      color: moodDef?.color.withOpacity(0.35),
+                      shape: BoxShape.circle,
+                      border: isSelected
+                          ? Border.all(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 2)
+                          : null,
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Text(
+                          '${date.day}',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: isToday
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            color: inMonth
+                                ? Theme.of(context)
+                                    .textTheme
+                                    .bodyLarge
+                                    ?.color
+                                : Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.color,
+                          ),
+                        ),
+                        if (hasEntry)
+                          Positioned(
+                            bottom: 4,
+                            child: Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: moodDef?.color ??
+                                    Theme.of(context).colorScheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
