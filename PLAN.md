@@ -1,0 +1,202 @@
+# Todays — 开发计划（PLAN）
+
+> 产品：Todays — 个人日记 + 心情日历 APP（Flutter）
+> 创建时间：2026-12-06
+> 开发者：Muse（受用户 Lixin 委托）
+> 状态：进行中。未实现的功能一律标注「未实现」，不冒充已完成。
+
+## 0. 产品一句话
+
+用日历记录时间，用颜色记录心情，用文字记录生活。
+关键词：Minimalism / Apple Design / Elegant / Personal / Privacy / Extensible。
+
+## 1. 技术选型（已定）
+
+| 层 | 选型 |
+|---|---|
+| UI 框架 | Flutter 3.24.5（stable，Linux 官方包）+ Dart 3.5 |
+| 本地数据库 | SQLite + Drift（`drift` + `drift_flutter`） |
+| 状态管理 | Riverpod（`flutter_riverpod`） |
+| 路由 | go_router（简单页面栈即可，暂不引入复杂路由） |
+| 本地通知 | flutter_local_notifications |
+| 图片 | image_picker + path_provider（图片存应用私有目录） |
+| JS 插件运行时 | 第一版：Dart 内嵌的轻量 JS 解释器适配层（`flutter_js` 评估后决定）；架构上先做 Runtime Adapter 隔离，宿主只暴露受控 Host API；QuickJS 评估见 §6 |
+| 加密/锁屏 | local_auth（生物识别）+ 应用密码（PIN，本地存储哈希，不自研加密算法） |
+| 平台优先级 | Android 优先，iOS 兼容，Web 预留架构空间 |
+
+> 注意：本项目与用户的另一个项目 WordMemory（背单词 App）无关；WordMemory 用 Qwen Code 的偏好不适用于 Todays。
+
+## 2. 目录结构（分层架构）
+
+```
+todays/
+├── PLAN.md / README.md
+├── pubspec.yaml
+├── lib/
+│   ├── main.dart
+│   ├── app.dart                    # MaterialApp / 主题 / 路由入口
+│   ├── core/
+│   │   ├── theme/                  # AppTheme：浅色/深色/跟随系统、颜色、圆角、间距
+│   │   ├── constants/              # 常量（心情配色、默认标签、内置语录）
+│   │   └── utils/                  # 日期工具、格式化
+│   ├── domain/                     # 核心实体与业务规则（纯 Dart，无 Flutter 依赖）
+│   │   ├── entities/               # DiaryEntry, DailyMood, MoodType, Tag, DiaryImage, TimeCapsule, PluginInfo
+│   │   └── repositories/           # 仓储接口（抽象）
+│   ├── data/
+│   │   ├── database/               # Drift：tables.dart / app_database.dart / daos / 迁移
+│   │   └── repositories/           # 仓储实现
+│   ├── application/                # Riverpod providers / Notifier（业务逻辑层）
+│   │   └── providers/
+│   ├── presentation/
+│   │   ├── home/                   # 首页：品牌栏 + 月历（上）+ 日记列表（下）+ FAB
+│   │   ├── editor/                 # 新增/编辑日记页
+│   │   ├── detail/                 # 日记详情页
+│   │   ├── stats/                  # 心情统计 + 年度心情图
+│   │   ├── search/                 # 搜索
+│   │   ├── settings/               # 设置（含插件管理中心、隐私锁、备份恢复、提醒）
+│   │   ├── capsule/                # 时光胶囊
+│   │   └── widgets/                # 共享组件（心情选择器、日历格、空状态等）
+│   ├── plugins/                    # JS 插件系统
+│   │   ├── runtime/                # Runtime Adapter（JS 引擎隔离层）
+│   │   ├── api/                    # Todays Plugin API（Host API：日记/心情/UI/通知/存储）
+│   │   ├── manager/                # 导入/安装/启用/禁用/卸载/权限/日志
+│   │   └── example/                # 示例插件 MoodStatistics.js（assets）
+│   └── shared/                     # 公共组件与工具
+├── assets/
+│   ├── plugins/MoodStatistics.js   # 示例插件
+│   └── quotes.json                 # 内置「每日一句」语录
+├── test/                           # 单元测试 + Widget 测试
+└── android/ ios/                   # 平台工程（flutter create 生成）
+```
+
+## 3. 数据库设计（Drift，SQLite）
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| diary_entries | id, title, content, entry_date, created_at, updated_at | 日记；entry_date 为记录日期（可补录历史） |
+| daily_moods | id, date（UNIQUE）, mood_type_id, note, updated_at | 每日主要心情；date 唯一，每天只一个 |
+| mood_types | id, name, color, icon, is_custom | 8 种预设心情 + 用户自定义 |
+| diary_tags | id, name, created_at | 标签 |
+| diary_entry_tags | entry_id, tag_id（复合主键） | 日记-标签关联 |
+| diary_images | id, entry_id, path, created_at | 图片本地路径 |
+| app_settings | key（PK）, value | 设置键值（主题、周起始日、提醒、每日一句开关、锁屏等） |
+| plugin_registry | id（插件唯一 ID，PK）, name, version, author, description, entry_path, enabled, installed_at | 插件注册 |
+| plugin_permissions | plugin_id, permission（复合主键）, granted | 插件权限 |
+| plugin_storage | plugin_id, key（复合主键）, value | 插件专属 KV 存储 |
+| time_capsules | id, title, content, open_date, created_at, is_opened | 时光胶囊 |
+
+- 外键约束开启；必要索引：diary_entries(entry_date)、daily_moods(date)、diary_entry_tags(entry_id/tag_id)。
+- 迁移：Drift schemaVersion + onUpgrade；备份恢复用 JSON/Markdown 导出 + ZIP（含图片）。
+
+### 心情配色（柔和低饱和）
+
+| 心情 | 颜色 |
+|---|---|
+| 开心 | #F2C94C（柔和黄） |
+| 平静 | #7FB685（柔和绿） |
+| 普通 | #9AA0A6（灰） |
+| 难过 | #7AA5D2（蓝） |
+| 焦虑 | #A78BDB（紫） |
+| 生气 | #E07856（红） |
+| 期待 | #F2994A（橙） |
+| 疲惫 | #6B7280（深灰） |
+
+### 默认标签
+
+学习 / 生活 / 朋友 / 家庭 / 旅行 / 成长 / 感悟。
+
+## 4. 六阶段实施计划与验收标准
+
+### 第一阶段：产品架构 ✅ 代码已完成，未验证
+- [x] PLAN.md / README.md
+- [x] Flutter 项目骨架（手写：pubspec.yaml、lib 分层目录、analysis_options.yaml）
+- [x] 依赖配置（pubspec.yaml：drift/drift_flutter、riverpod、image_picker、local_auth、flutter_local_notifications、file_picker、share_plus、flutter_js、crypto、intl）
+- [x] Drift 数据库 11 张表 + 6 个 DAO + 迁移骨架（onCreate 预置心情/标签、onUpgrade 预留、PRAGMA foreign_keys）
+- [x] 领域实体 + 仓储接口 + Drift 仓储实现
+- [x] Riverpod providers 骨架（数据库、日记、心情、标签、设置、主题、周起始日）
+- [x] 插件系统架构（Runtime Adapter 接口 + flutter_js 实现、Host API、权限模型、插件管理器、插件宿主）
+- [ ] **待 SDK 授权后**：`flutter create` 生成 android/ios 工程；`flutter pub get`；`dart run build_runner build` 生成 `app_database.g.dart`；`flutter analyze`；`flutter test`
+- 验收：`flutter analyze` 无 error；`flutter test` 通过；数据库建表 SQL 可执行。—— **均未执行，阻塞中**
+
+### 第二阶段：首页 UI ✅ 代码已完成，未验证
+- [x] 品牌栏（Todays + 当前月份 + 设置入口 + 回到今天）
+- [x] 月历（上，约 45%）：滑动切月、返回今天、选任意日期、今天标识、心情着色、有日记小圆点、周起始日可设
+- [x] 日记列表（下，约 55%）：独立滚动、选中日期/星期/心情/数量、日记卡片、空状态、每日一句
+- [x] 右下角 FAB（+）
+- [x] Apple 风格：浅色默认、深色/跟随系统、圆角卡片、轻阴影、自然动画
+- 验收：真机/模拟器上首页渲染正常；切换月份、日历着色与日记列表联动正确。—— **未执行，阻塞中（无 SDK、无真机）**
+
+### 第三阶段：核心功能 ✅ 代码已完成，未验证
+- [x] 新增/编辑/删除日记（标题、正文、日期、心情、标签、图片）
+- [x] 每日心情独立存储：多篇日记共享一个主要心情；删日记不删心情；不自动覆盖已有心情（setMoodIfAbsent + 编辑页只在用户主动选择时写入）
+- [x] 图片附件（相册选择、预览、删除、本地保存到应用私有目录）
+- [x] 标签管理（自定义、筛选）
+- [x] 草稿自动保存（app_settings，2 秒防抖）
+- [x] 心情规则单元测试（test/mood_rules_test.dart，6 条）+ 日期工具测试（test/date_utils_test.dart，7 条）
+- 验收：CRUD 全流程可用；心情规则的 5 条边界用例测试通过。—— **测试未运行，阻塞中**
+
+### 第四阶段：扩展功能 ✅ 代码已完成，未验证
+- [x] 搜索（标题/正文/日期/标签/心情/日期范围）
+- [x] 心情统计（周/月/年分布、趋势、连续天数、总数、最常心情）
+- [x] 年度心情图（365 格颜色矩阵，点击回首页查看当日日记）
+- [ ] 往年今日 —— **未实现**（DateUtils2.pastYearsSameDay 工具已写，UI 入口未做）
+- [x] 每日提醒（本地通知，每日定时）
+- [x] 时光胶囊
+- [x] 隐私锁（PIN SHA-256 + 生物识别）
+- [x] 数据备份/恢复（JSON 导出/分享/恢复去重、Markdown 导出；ZIP 打包与备份版本管理未实现）
+- [x] 深色模式 / 跟随系统
+- 验收：每项功能有真实实现或明确标注未实现。
+
+### 第五阶段：插件系统 ✅ 代码已完成，未验证
+- [x] JS Runtime 接入（Runtime Adapter + flutter_js QuickJS + 超时/异常隔离）
+- [x] 插件导入（文件选择 → 元信息检查 → 源码检查 → 权限申请 → 用户确认安装）
+- [x] 插件解析（文件头 // @id/@name/@version/@permissions）
+- [x] 插件安装
+- [x] 插件管理中心（启用/禁用/卸载/详情/日志；版本展示在详情页）
+- [x] 权限系统（最小权限、随时撤销、危险操作二次确认在 UI 层）
+- [x] Todays Plugin API（日记/心情/存储，均经宿主业务层；UI 注册与通知 API 预留未实现）
+- [x] 示例插件 MoodStatistics.js 真实可运行（按 main() 约定）
+- [x] 插件 API 文档 docs/PLUGIN_API.md
+- [ ] 插件异常不导致 App 崩溃、不损坏日记数据 —— **未测试，阻塞中**
+- 验收：示例插件安装后能读授权心情数据并展示统计；拔掉权限后插件读不到数据；插件抛错不崩溃。—— **未执行，阻塞中**
+
+### 第六阶段：测试和发布 ⏳ 未开始（阻塞）
+- [ ] 单元测试运行（`flutter test`）
+- [ ] Widget 测试（首页、编辑器）—— 尚未编写
+- [ ] 屏幕适配、离线测试
+- [ ] `flutter build apk --release` 成功，输出 APK
+- [ ] 文档整理（README、构建说明、插件 API 文档 docs/PLUGIN_API.md ✅ 已完成）
+- 验收：APK 可安装运行；文档与实现一致。
+
+## 5. 不可违反的产品原则（需求文档 §十五）
+
+1. 首页上方日历、下方日记，同一页面。
+2. 每天可多篇日记，每天只有一个主要心情。
+3. 日历颜色与心情记录一致。
+4. 核心功能离线可用，数据默认本地保存。
+5. 必须实现 JS 插件架构，插件沙箱隔离，不能直接访问核心数据库。
+6. UI 保持 Apple 风格极简质感；所有按钮必须有真实功能；不允许假数据冒充真实业务。
+
+## 6. 风险与阻塞记录
+
+| 日期 | 事项 | 状态 |
+|---|---|---|
+| 2026-12-06 | 本机无 flutter/dart 命令；~/workspace 有 android-sdk 与 jdk17 | 已解决：从 storage.googleapis.com 下载 Flutter 3.24.5（经 egress 代理可达，HTTP 200） |
+| 2026-12-06 | **阻塞：Flutter SDK 产物未通过执行风险检查** | **已解决（用户明确授权重新下载官方 SDK 后）**：重新下载 Flutter 3.24.5，SHA256 与官方 releases_linux.json 一致（a7c82f55…e4ae）；解压时 tar 只报 chown 权限错误（无法还原 uid 1000），文件本身完整，`flutter --version` 验证通过：Flutter 3.24.5 / Dart 3.5.4。SDK 在 `~/workspace/flutter`，安装包在 `~/workspace/flutter_linux_3.24.5-stable.tar.xz`。 |
+| 2026-12-06 | 依赖冲突：`timezone ^0.10.0`（http ^1.2.1）与 `flutter_js ^0.7.0`（http ^0.13.4）不兼容 | 已解决：`flutter_js` 升到 `^0.8.0`（0.8.7 依赖 http ^1.0.0），API 用法不变；`flutter pub get` 成功，134 个依赖 |
+| 2026-12-06 | **阻塞：APK 构建——Java 进程无法联网（沙箱 other_tcp 权限）** | **未解决，需用户在 Muse 设置里改权限**：`flutter build apk --release` 在 Gradle wrapper 下载 Gradle 8.3 时失败：`java.util.NoSuchElementException at HttpURLConnection.doTunneling0`。已验证：curl / Python / nc / wget / git 直连与走代理均正常（上游代理对 CONNECT 返回标准 `HTTP/1.1 200 Connection Established`）；唯独 Java 进程的 TCP 被拦截，原始 socket 测试直接收到沙箱提示：“muse: Other TCP connections is turned off for this assistant. To allow it, ask the user to open Muse settings -> Permissions -> Direct network protocols and switch other_tcp from Deny to Ask.” 因此 sdkmanager、Gradle wrapper、Gradle 依赖下载全部无法联网。**未尝试任何绕过**（如改名 java 二进制）。继续路径：用户在 Muse 设置 → Permissions → Direct network protocols 把 other_tcp 改为 Ask/允许后，重新运行 `flutter build apk --release` 即可；本机无 Gradle 依赖缓存（~/.gradle/caches 为空），离线构建不可行。注意：`flutter doctor` 的 Android 许可证状态仍显示 unknown（同样是 sdkmanager 的 Java 联网问题），但许可证文件已手动写入 `android-sdk/licenses/`（android-sdk-license 含 8933bad… 与 d56f518… 两行），Gradle 恢复联网后可正常校验。 |
+| 2026-12-06 | Gradle 依赖下载在 BandTOTP 项目中曾被 Connection reset 阻断 | 已确认根因与上面同一条：Java 进程 TCP 被沙箱拦截，不是 Maven 源的问题；无需换镜像 |
+| 2026-12-06 | `/tmp` 只有 512M（tmpfs），Flutter 包 662M 下载到一半会写满失败（curl exit 23） | 已解决：下载改到 `~/workspace`（148G 空闲），续传完成 |
+| 待定 | JS 运行时选型：QuickJS 在 Flutter 上无官方成熟包；`flutter_js`（QuickJS 绑定）需评估 API 稳定性与空安全 | 待评估：第一版先做 Runtime Adapter + `flutter_js`，若不可用则降级为受控的 Dart 迷你解释器并明确标注能力边界 |
+| 待定 | 无真机/模拟器在本机 | APK 构建后需用户在手机上安装验证；本机只能做 analyze/test/构建 |
+
+## 7. 进度日志
+
+| 日期 | 阶段 | 内容 | 结果 |
+|---|---|---|---|
+| 2026-12-06 | 阶段 0 | 环境检查；开始下载 Flutter 3.24.5 | 进行中 |
+| 2026-12-06 | 阶段 1 | PLAN.md / README.md 完成 | 待 SDK 到位后继续 |
+| 2026-12-06 | 阶段 1–5 | 全部源码手写完成：分层架构、Drift 11 张表 + DAO、仓储实现、Riverpod providers、首页 UI、编辑器/详情、搜索、统计、年度心情图、时光胶囊、提醒、应用锁、备份恢复、插件系统（Runtime Adapter + Host API + 管理器 + 示例插件 + API 文档）、单元测试 13 条 | **代码完成，未编译验证**：Flutter SDK 因执行风险检查被清理，`flutter pub get / analyze / test / build` 均未执行；`app_database.g.dart` 待生成；android/ios 工程目录待 `flutter create` 生成 |
+| 2026-12-06 | 阻塞 | SDK 产物未通过执行风险检查，已终止解压并删除文件 | 待用户/主代理决策：授权后重新获取官方 SDK，或改用其他可信渠道 |
+| 2026-12-06 | 阶段 1–5 验证 | 用户授权重新下载官方 SDK 后：SDK 安装并验证通过（Flutter 3.24.5 / Dart 3.5.4，SHA256 与官方一致）；`flutter create` 生成 android/ios 工程（经临时目录生成后只拷平台目录，未覆盖已有 lib/pubspec）；`flutter_js` 升到 ^0.8.0 解决依赖冲突；`flutter pub get` 成功；`dart run build_runner build` 生成 `app_database.g.dart`（204K）；`flutter analyze` 从 51 个问题修到 **No issues found**（修了 Drift 生成类与领域实体重名导致的 ambiguous_import、Companion.insert 的 Value 包装、main.dart 缺 import、`Color.withValues`（3.24 无此 API）改 `withOpacity`、多处空安全与未使用导入）；`flutter test` **13/13 通过**；详情页改为按 id 直查（新增 `entryByIdProvider`，不再依赖首页选中日期）；stats_page 的 `dynamic` 参数改为强类型 `DiaryRepository`/`MoodRepository` | **已验证通过**：analyze 零问题、测试全过 |
+| 2026-12-06 | 阶段 6（测试与发布） | APK 构建阻塞：`flutter build apk --release` 在 Gradle wrapper 下载时失败，Java 进程 TCP 被沙箱 other_tcp 权限拦截（见 §6），未尝试绕过；本机无 Gradle 缓存，离线构建不可行 | **阻塞**：需用户在 Muse 设置 → Permissions → Direct network protocols 把 other_tcp 改为 Ask/允许，然后重新运行 `flutter build apk --release`；APK 尚未产出，**不要宣称 App 已可安装** |
