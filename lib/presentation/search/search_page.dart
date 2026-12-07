@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/core/utils/date_utils.dart';
+import 'package:todays/domain/entities/diary_entry.dart';
+import 'package:todays/presentation/home/widgets/diary_card.dart';
+
+/// 日记搜索：标题/正文关键词 + 标签 + 心情 + 日期范围。
+class SearchPage extends ConsumerStatefulWidget {
+  const SearchPage({super.key});
+
+  @override
+  ConsumerState<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends ConsumerState<SearchPage> {
+  final _keywordController = TextEditingController();
+  final Set<String> _selectedTags = {};
+  String? _selectedMoodId;
+  DateTime? _start;
+  DateTime? _end;
+  List<DiaryEntry>? _results;
+  bool _searching = false;
+
+  @override
+  void dispose() {
+    _keywordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    setState(() => _searching = true);
+    try {
+      final repo = ref.read(diaryRepositoryProvider);
+      final results = await repo.searchEntries(
+        keyword: _keywordController.text.trim().isEmpty
+            ? null
+            : _keywordController.text.trim(),
+        tagNames: _selectedTags.isEmpty ? null : _selectedTags.toList(),
+        moodTypeId: _selectedMoodId,
+        start: _start,
+        end: _end,
+      );
+      if (mounted) setState(() => _results = results);
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tagsAsync = ref.watch(allTagsProvider);
+    final moodTypesAsync = ref.watch(moodTypesProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('搜索')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: TextField(
+              controller: _keywordController,
+              decoration: InputDecoration(
+                hintText: '搜标题或正文…',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onSubmitted: (_) => _search(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _start ?? DateTime.now(),
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime.now(),
+                      );
+                      if (picked != null) {
+                        setState(() => _start = picked);
+                      }
+                    },
+                    child: Text(_start == null
+                        ? '开始日期'
+                        : DateUtils2.formatShort(_start!)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _end ?? DateTime.now(),
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime.now(),
+                      );
+                      if (picked != null) {
+                        setState(() => _end = picked);
+                      }
+                    },
+                    child: Text(_end == null
+                        ? '结束日期'
+                        : DateUtils2.formatShort(_end!)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          tagsAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (tags) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Wrap(
+                spacing: 8,
+                children: tags.map((tag) {
+                  final selected = _selectedTags.contains(tag.name);
+                  return FilterChip(
+                    label: Text(tag.name),
+                    selected: selected,
+                    onSelected: (v) {
+                      setState(() {
+                        if (v) {
+                          _selectedTags.add(tag.name);
+                        } else {
+                          _selectedTags.remove(tag.name);
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          moodTypesAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (types) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Wrap(
+                spacing: 8,
+                children: types.map((type) {
+                  final selected = _selectedMoodId == type.id;
+                  return ChoiceChip(
+                    label: Text(type.name),
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() => _selectedMoodId =
+                          selected ? null : type.id);
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _searching ? null : _search,
+                child: const Text('搜索'),
+              ),
+            ),
+          ),
+          Expanded(
+            child: _searching
+                ? const Center(child: CircularProgressIndicator())
+                : _results == null
+                    ? const Center(child: Text('输入关键词或选好条件后点搜索'))
+                    : _results!.isEmpty
+                        ? const Center(child: Text('没有找到相关日记'))
+                        : ListView.builder(
+                            padding:
+                                const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                            itemCount: _results!.length,
+                            itemBuilder: (context, index) => Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: DiaryCard(entry: _results![index]),
+                            ),
+                          ),
+          ),
+        ],
+      ),
+    );
+  }
+}
