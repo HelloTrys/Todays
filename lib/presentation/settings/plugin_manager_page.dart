@@ -22,6 +22,15 @@ class PluginManagerPage extends ConsumerStatefulWidget {
 
 class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   List<PluginInfo>? _plugins;
+
+  /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
+  @override
+  void dispose() {
+    _glass.dispose();
+    super.dispose();
+  }
   final Map<String, List<String>> _runLogs = {};
   final Map<String, dynamic> _runResults = {};
 
@@ -65,7 +74,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Future<Set<PluginPermission>?> _askPermissions(
       PluginManifest manifest) async {
     final granted = <PluginPermission>{...manifest.permissions};
-    return showGlassDialog<Set<PluginPermission>>(
+    return showAppDialog<Set<PluginPermission>>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
@@ -145,7 +154,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Future<void> _showDetail(PluginInfo plugin) async {
     final granted = await _manager.grantedPermissions(plugin.id);
     if (!mounted) return;
-    await showGlassDialog(
+    await showAppDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
@@ -215,7 +224,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('插件管理'),
-        flexibleSpace: glassAppBarBackground(context),
+        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: plugins == null
           ? const Center(child: CircularProgressIndicator())
@@ -230,6 +239,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   ),
                 )
               : ListView.builder(
+                  controller: _glass.controller,
                   padding: EdgeInsets.fromLTRB(
                       AppTheme.paddingPage,
                       AppTheme.topInsetWithAppBar(context),
@@ -238,16 +248,15 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   itemCount: plugins.length,
                   itemBuilder: (context, index) {
                     final plugin = plugins[index];
-                    // 滚动列表里的卡片：半透明 + 描边，不做实时模糊。
+                    // 滚动列表里的卡片：不透明纯色面，无 BackdropFilter。
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: GlassCard(
-                        blur: 0,
+                      child: PlainCard(
                         child: ListTile(
                           // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppTheme.paddingCard),
-                          leading: const GlassIconBox(
+                          leading: const IconBox(
                               icon: Icons.extension_outlined),
                           title: Text(plugin.name),
                           subtitle: Text(
@@ -262,7 +271,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                           onTap: () => _showDetail(plugin),
                           onLongPress: () async {
                             final messenger = ScaffoldMessenger.of(context);
-                            final confirmed = await showGlassDialog<bool>(
+                            final confirmed = await showAppDialog<bool>(
                               context: context,
                               builder: (context) => AlertDialog(
                                 title: Text('卸载 ${plugin.name}？'),
