@@ -36,6 +36,8 @@ dependencies:
   # 工具
   intl: ^0.19.0
   crypto: ^3.0.0
+  # 在外部浏览器打开链接（关于页「查看更多」）
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:
