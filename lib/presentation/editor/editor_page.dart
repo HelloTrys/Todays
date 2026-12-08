@@ -75,6 +75,12 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     final repo = ref.read(settingsRepositoryProvider);
     final raw = await repo.get(_draftKey);
     if (raw == null || !mounted) return;
+    // 异步读库期间用户可能已经开始打字：只有两处都还空着才恢复草稿，
+    // 否则会把刚打的字覆盖掉。
+    if (_titleController.text.isNotEmpty ||
+        _contentController.text.isNotEmpty) {
+      return;
+    }
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       _titleController.text = data['title'] as String? ?? '';
@@ -235,9 +241,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           controller: _glass.controller,
           padding: AppTheme.pagePadding(context),
           children: [
-            // 日期选择：纯色卡片行，图标盒子与设置页统一规格。
-            PlainCard(
-              padding: const EdgeInsets.all(AppTheme.paddingCard),
+            // 日期选择：无边框行（小日历图标 + 日期 + 星期 + 箭头），
+            // 下面一条细分隔线，不再用卡片盒子。
+            InkWell(
               onTap: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -250,38 +256,42 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   await _loadCurrentMood();
                 }
               },
-              child: Row(
-                children: [
-                  const IconBox(icon: Icons.calendar_today_outlined),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          DateUtils2.formatFull(_entryDate),
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          DateUtils2.weekdayZh(_entryDate),
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Theme.of(context).textTheme.bodySmall?.color,
-                          ),
-                        ),
-                      ],
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.calendar_today_outlined,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 20,
-                    color: Theme.of(context).textTheme.bodySmall?.color,
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Text(
+                      DateUtils2.formatFull(_entryDate),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      DateUtils2.weekdayZh(_entryDate),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color:
+                            Theme.of(context).textTheme.bodySmall?.color,
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 20,
+                      color: Theme.of(context).textTheme.bodySmall?.color,
+                    ),
+                  ],
+                ),
               ),
             ),
+            const Divider(height: 24),
             const SizedBox(height: 16),
             // 心情选择
             Text('今天的心情', style: Theme.of(context).textTheme.titleMedium),
@@ -296,43 +306,48 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   final def = Moods.byId(type.id);
                   final color = def?.color ?? Color(type.colorValue);
                   final selected = _selectedMoodId == type.id;
-                  return ChoiceChip(
-                    label: Text(type.name),
-                    selected: selected,
-                    selectedColor: color.withOpacity(0.25),
-                    onSelected: (_) {
-                      setState(() => _selectedMoodId = type.id);
-                    },
+                  // 选中时轻微放大（1.06），给点选反馈。
+                  return AnimatedScale(
+                    scale: selected ? 1.06 : 1.0,
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOut,
+                    child: ChoiceChip(
+                      label: Text(type.name),
+                      selected: selected,
+                      selectedColor: color.withOpacity(0.25),
+                      onSelected: (_) {
+                        setState(() => _selectedMoodId = type.id);
+                      },
+                    ),
                   );
                 }).toList(),
               ),
             ),
             const SizedBox(height: 16),
-            // 标题 + 正文：同一张纯色卡片，中间细分隔线。
-            PlainCard(
-              padding: const EdgeInsets.all(AppTheme.paddingCard),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _titleController,
-                    decoration: const InputDecoration(
-                      hintText: '标题（可选）',
-                      border: InputBorder.none,
-                    ),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const Divider(height: 1),
-                  TextField(
-                    controller: _contentController,
-                    decoration: const InputDecoration(
-                      hintText: '写下此刻的想法…',
-                      border: InputBorder.none,
-                    ),
-                    maxLines: null,
-                    minLines: 8,
-                  ),
-                ],
+            // 标题 + 正文：无边框写作区（Day One 式干净排版）。
+            // 标题加大加粗，正文行高放宽；只有一条细分隔线，
+            // 不再用卡片盒子把两块输入框框起来。
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(
+                hintText: '给今天起个标题',
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
               ),
+              style: const TextStyle(
+                  fontSize: 26, fontWeight: FontWeight.w700, height: 1.3),
+            ),
+            const Divider(height: 24),
+            TextField(
+              controller: _contentController,
+              decoration: const InputDecoration(
+                hintText: '写下此刻的想法…',
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+              ),
+              style: const TextStyle(fontSize: 17, height: 1.8),
+              maxLines: null,
+              minLines: 12,
             ),
             const SizedBox(height: 16),
             // 标签
