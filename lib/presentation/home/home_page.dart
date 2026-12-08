@@ -4,6 +4,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/daily_quote_loader.dart';
@@ -69,20 +70,28 @@ class HomePage extends ConsumerWidget {
                 ],
               ),
             ),
-            // ---- 上半部分：心情日历 ----
-            MoodCalendar(
-              month: month,
-              selectedDate: selectedDate,
-              onMonthChanged: (m) {
-                ref.read(visibleMonthProvider.notifier).state = m;
-              },
-              onDateSelected: (d) {
-                ref.read(selectedDateProvider.notifier).state = d;
-                final m = DateTime(d.year, d.month, 1);
-                if (m != ref.read(visibleMonthProvider)) {
-                  ref.read(visibleMonthProvider.notifier).state = m;
-                }
-              },
+            // ---- 上半部分：心情日历（磨玻璃面板，静态表面，真实模糊） ----
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: AppTheme.paddingPage),
+              child: GlassCard(
+                blur: AppTheme.glassBlur,
+                padding: const EdgeInsets.all(12),
+                child: MoodCalendar(
+                  month: month,
+                  selectedDate: selectedDate,
+                  onMonthChanged: (m) {
+                    ref.read(visibleMonthProvider.notifier).state = m;
+                  },
+                  onDateSelected: (d) {
+                    ref.read(selectedDateProvider.notifier).state = d;
+                    final m = DateTime(d.year, d.month, 1);
+                    if (m != ref.read(visibleMonthProvider)) {
+                      ref.read(visibleMonthProvider.notifier).state = m;
+                    }
+                  },
+                ),
+              ),
             ),
             // ---- 每日一句（可关闭）----
             if (quoteEnabled) const _DailyQuote(),
@@ -166,8 +175,9 @@ class _DayHeader extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: moodDef.color.withOpacity(0.2),
+                color: moodDef.color.withOpacity(0.18),
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: moodDef.color.withOpacity(0.35)),
               ),
               child: Text(moodDef.name,
                   style: TextStyle(color: moodDef.color, fontSize: 13)),
