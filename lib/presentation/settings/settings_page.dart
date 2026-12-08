@@ -132,23 +132,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 icon: Icons.search,
                 title: '搜索日记',
                 trailing: Icon(Icons.chevron_right, size: 20, color: secondary),
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SearchPage())),
+                onTap: () => pushPage(context, const SearchPage()),
               ),
               _SettingsRow(
                 icon: Icons.bar_chart_outlined,
                 title: '心情统计与年度心情图',
                 trailing: Icon(Icons.chevron_right, size: 20, color: secondary),
-                onTap: () => Navigator.of(context)
-                    .push(MaterialPageRoute(builder: (_) => const StatsPage())),
+                onTap: () => pushPage(context, const StatsPage()),
               ),
               _SettingsRow(
                 icon: Icons.mail_outline,
                 title: '时光胶囊',
                 subtitle: '写一封给未来自己的信',
                 trailing: Icon(Icons.chevron_right, size: 20, color: secondary),
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const CapsulePage())),
+                onTap: () => pushPage(context, const CapsulePage()),
               ),
             ],
           ),
@@ -218,8 +215,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 title: '插件管理',
                 subtitle: '导入、启用、卸载 JavaScript 插件',
                 trailing: Icon(Icons.chevron_right, size: 20, color: secondary),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const PluginManagerPage())),
+                onTap: () => pushPage(context, const PluginManagerPage()),
               ),
             ],
           ),
@@ -231,7 +227,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: '版本 0.1.0\n数据默认只保存在本地，不上传。',
+                subtitle: '版本 0.1.3\n数据默认只保存在本地，不上传。',
               ),
               _SettingsRow(
                 icon: Icons.open_in_browser_outlined,
