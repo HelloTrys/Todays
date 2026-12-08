@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 
@@ -17,6 +18,8 @@ class DetailPage extends ConsumerWidget {
     // 按 id 直查，不依赖首页当前选中日期（从搜索页进入也能找到）。
     final entryAsync = ref.watch(entryByIdProvider(entryId));
     return Scaffold(
+      // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         actions: [
           IconButton(
@@ -35,35 +38,37 @@ class DetailPage extends ConsumerWidget {
               refreshHome(ref);
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: '删除',
-            onPressed: () async {
-              final confirmed = await showDialog<bool>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('删除这篇日记？'),
-                  content: const Text('只删除这一篇，当天其他日记和心情不受影响。'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: const Text('取消'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      child: const Text('删除'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed == true) {
-                await ref
-                    .read(diaryRepositoryProvider)
-                    .deleteEntry(entryId);
-                refreshHome(ref);
-                if (context.mounted) Navigator.of(context).pop();
-              }
-            },
+          // 删除按钮是最后一个操作：右移 8 后图标字形右缘落在 20 基线上。
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: '删除',
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('删除这篇日记？'),
+                    content: const Text('只删除这一篇，当天其他日记和心情不受影响。'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(false),
+                        child: const Text('取消'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(true),
+                        child: const Text('删除'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed == true) {
+                  await ref.read(diaryRepositoryProvider).deleteEntry(entryId);
+                  refreshHome(ref);
+                  if (context.mounted) Navigator.of(context).pop();
+                }
+              },
+            ),
           ),
         ],
       ),
@@ -75,7 +80,7 @@ class DetailPage extends ConsumerWidget {
             return const Center(child: Text('这篇日记不存在或已被删除'));
           }
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+            padding: AppTheme.pagePadding(context),
             children: [
               Text(
                 DateUtils2.formatFull(entry.entryDate),
@@ -87,8 +92,7 @@ class DetailPage extends ConsumerWidget {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
-              Text(entry.content,
-                  style: Theme.of(context).textTheme.bodyLarge),
+              Text(entry.content, style: Theme.of(context).textTheme.bodyLarge),
               if (entry.imagePaths.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 for (final path in entry.imagePaths)
@@ -114,9 +118,8 @@ class DetailPage extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
-                  children: entry.tags
-                      .map((t) => Chip(label: Text(t)))
-                      .toList(),
+                  children:
+                      entry.tags.map((t) => Chip(label: Text(t))).toList(),
                 ),
               ],
               const SizedBox(height: 16),
