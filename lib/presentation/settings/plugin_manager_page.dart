@@ -94,6 +94,8 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                 const Text('插件申请以下权限（可取消勾选）：',
                     style: TextStyle(fontWeight: FontWeight.w600)),
                 ...manifest.permissions.map((p) => CheckboxListTile(
+                      // 弹窗内容区本身已有 24 内边距，这里贴着内容区左缘对齐。
+                      contentPadding: EdgeInsets.zero,
                       title: Text(p.name),
                       subtitle: Text(p.description),
                       value: granted.contains(p),
@@ -177,6 +179,8 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                 ...PluginPermission.values.map((p) {
                   final has = granted.contains(p);
                   return SwitchListTile(
+                    // 弹窗内容区本身已有 24 内边距，这里贴着内容区左缘对齐。
+                    contentPadding: EdgeInsets.zero,
                     title: Text(p.name),
                     subtitle: Text(p.description),
                     value: has,
