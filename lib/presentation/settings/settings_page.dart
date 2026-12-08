@@ -19,14 +19,28 @@ import 'package:todays/presentation/stats/stats_page.dart';
 
 /// 设置页：主题、周起始日、每日一句、每日提醒、应用锁、备份恢复、时光胶囊、插件管理。
 ///
-/// 全部内容统一为磨玻璃卡片盒子：每个分组一张独立卡片，行与行之间
-/// 用细分隔线；行首图标全部是 44×44 圆角盒子 + 22 字形（GlassIconBox），
+/// 全部内容统一为纯色卡片盒子：每个分组一张独立卡片，行与行之间
+/// 用细分隔线；行首图标全部是 44×44 圆角盒子 + 22 字形（IconBox），
 /// 标题 16/500、副标题 13，尾部控件对齐在同一基线上。
-class SettingsPage extends ConsumerWidget {
+class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
+  @override
+  void dispose() {
+    _glass.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final weekStart = ref.watch(weekStartDayProvider);
     final quoteEnabled = ref.watch(dailyQuoteEnabledProvider);
@@ -36,9 +50,10 @@ class SettingsPage extends ConsumerWidget {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('设置'),
-        flexibleSpace: glassAppBarBackground(context),
+        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: ListView(
+        controller: _glass.controller,
         padding: AppTheme.pagePadding(context),
         children: [
           _section(context, '外观'),
@@ -243,7 +258,7 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-/// 设置分组卡片：磨玻璃盒子，行与行之间用细分隔线隔开。
+/// 设置分组卡片：纯色盒子，行与行之间用细分隔线隔开。
 ///
 /// 分隔线缩进 56（图标盒子 44 + 间距 12），与各行标题左缘对齐。
 class _SettingsCard extends StatelessWidget {
@@ -253,8 +268,7 @@ class _SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      blur: AppTheme.glassBlur,
+    return PlainCard(
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.paddingCard),
       child: Column(
         children: [
@@ -270,7 +284,7 @@ class _SettingsCard extends StatelessWidget {
 
 /// 设置行：图标盒子 + 标题/副标题 + 尾部控件，整页统一规格。
 ///
-/// - 图标：44×44 圆角盒子 + 22 字形（GlassIconBox）；
+/// - 图标：44×44 圆角盒子 + 22 字形（IconBox）；
 /// - 标题 16/500，副标题 13；
 /// - 尾部（箭头、开关、下拉）对齐在同一基线上。
 class _SettingsRow extends StatelessWidget {
@@ -298,7 +312,7 @@ class _SettingsRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            GlassIconBox(icon: icon),
+            IconBox(icon: icon),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -461,7 +475,7 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
 
   Future<void> _setPin() async {
     final controller = TextEditingController();
-    final pin = await showGlassDialog<String>(
+    final pin = await showAppDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('设置应用密码'),
