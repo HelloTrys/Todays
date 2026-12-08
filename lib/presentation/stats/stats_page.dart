@@ -21,6 +21,21 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
   final _glass = ScrollGlass();
 
+  /// 统计 Future 只在进入页面时查一次：之前直接写在 FutureBuilder 的
+  /// future 参数里，每次 rebuild 都会重新创建 Future、重复查库。
+  late final Future<_Stats> _statsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _statsFuture = _loadStats(
+      ref.read(diaryRepositoryProvider),
+      ref.read(moodRepositoryProvider),
+      now.year,
+    );
+  }
+
   @override
   void dispose() {
     _glass.dispose();
@@ -31,8 +46,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final year = now.year;
-    final diaryRepo = ref.watch(diaryRepositoryProvider);
-    final moodRepo = ref.watch(moodRepositoryProvider);
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
@@ -41,7 +54,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: FutureBuilder<_Stats>(
-        future: _loadStats(diaryRepo, moodRepo, year),
+        future: _statsFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
