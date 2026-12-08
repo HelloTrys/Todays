@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 
@@ -46,8 +47,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                 ),
                 TextField(
                   controller: contentController,
-                  decoration:
-                      const InputDecoration(hintText: '想对未来的自己说…'),
+                  decoration: const InputDecoration(hintText: '想对未来的自己说…'),
                   maxLines: 6,
                 ),
                 const SizedBox(height: 12),
@@ -100,8 +100,8 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
     if (!capsule.canOpen) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-              '还没到开启日期（${DateUtils2.formatFull(capsule.openDate)}），再等等吧'),
+          content:
+              Text('还没到开启日期（${DateUtils2.formatFull(capsule.openDate)}），再等等吧'),
         ),
       );
       return;
@@ -129,6 +129,8 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
   Widget build(BuildContext context) {
     final capsules = _capsules;
     return Scaffold(
+      // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('时光胶囊')),
       body: capsules == null
           ? const Center(child: CircularProgressIndicator())
@@ -143,27 +145,31 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+                  padding: EdgeInsets.fromLTRB(
+                      AppTheme.paddingPage,
+                      AppTheme.topInsetWithAppBar(context),
+                      AppTheme.paddingPage,
+                      96),
                   itemCount: capsules.length,
                   itemBuilder: (context, index) {
                     final capsule = capsules[index];
                     final locked = !capsule.canOpen;
                     return Card(
                       child: ListTile(
+                        // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppTheme.paddingCard),
                         leading: Icon(
                           locked ? Icons.lock_outline : Icons.mail_outline,
                         ),
-                        title: Text(capsule.title.isEmpty
-                            ? '给未来的信'
-                            : capsule.title),
+                        title: Text(
+                            capsule.title.isEmpty ? '给未来的信' : capsule.title),
                         subtitle: Text(
                           locked
                               ? '开启日期：${DateUtils2.formatFull(capsule.openDate)}'
                               : '可以开启了',
                         ),
-                        trailing: capsule.isOpened
-                            ? const Text('已读')
-                            : null,
+                        trailing: capsule.isOpened ? const Text('已读') : null,
                         onTap: () => _open(capsule),
                         onLongPress: () async {
                           final confirmed = await showDialog<bool>(
