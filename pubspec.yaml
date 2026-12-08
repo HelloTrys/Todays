@@ -17,7 +17,7 @@ dependencies:
   flutter_riverpod: ^2.3.0
   # 本地数据库：SQLite + Drift
   drift: ^2.20.0
-  drift_flutter: ^0.2.0
+  drift_flutter: 0.2.6 # 固定 0.2.6：0.2.7 用了 drift 2.28 才有的 isolateDebugLog 参数，与 drift 2.23 不兼容
   sqlite3_flutter_libs: ^0.5.0
   path_provider: ^2.1.0
   path: ^1.9.0
