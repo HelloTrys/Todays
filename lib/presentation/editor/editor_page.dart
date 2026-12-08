@@ -39,6 +39,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   Timer? _draftTimer;
   bool _saving = false;
 
+  /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
   bool get _isEditing => widget.editingEntry != null;
 
   String get _draftKey =>
@@ -106,6 +109,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   @override
   void dispose() {
     _draftTimer?.cancel();
+    _glass.dispose();
     _titleController.dispose();
     _contentController.dispose();
     super.dispose();
@@ -178,7 +182,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         _imagePaths.isEmpty) {
       return true;
     }
-    final result = await showGlassDialog<bool>(
+    final result = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('放弃编辑？'),
@@ -215,7 +219,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         extendBodyBehindAppBar: true,
         appBar: AppBar(
           title: Text(_isEditing ? '编辑日记' : '写日记'),
-          flexibleSpace: glassAppBarBackground(context),
+          flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
           actions: [
             TextButton(
               // 文字右缘落在 20 基线上，与正文右缘对齐。
@@ -228,11 +232,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           ],
         ),
         body: ListView(
+          controller: _glass.controller,
           padding: AppTheme.pagePadding(context),
           children: [
-            // 日期选择：磨玻璃卡片行，图标盒子与设置页统一规格。
-            GlassCard(
-              blur: AppTheme.glassBlur,
+            // 日期选择：纯色卡片行，图标盒子与设置页统一规格。
+            PlainCard(
               padding: const EdgeInsets.all(AppTheme.paddingCard),
               onTap: () async {
                 final picked = await showDatePicker(
@@ -248,7 +252,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
               },
               child: Row(
                 children: [
-                  const GlassIconBox(icon: Icons.calendar_today_outlined),
+                  const IconBox(icon: Icons.calendar_today_outlined),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -304,9 +308,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
               ),
             ),
             const SizedBox(height: 16),
-            // 标题 + 正文：同一张磨玻璃卡片，中间细分隔线。
-            GlassCard(
-              blur: 8,
+            // 标题 + 正文：同一张纯色卡片，中间细分隔线。
+            PlainCard(
               padding: const EdgeInsets.all(AppTheme.paddingCard),
               child: Column(
                 children: [
@@ -437,7 +440,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   Future<String?> _askTagName() async {
     final controller = TextEditingController();
-    return showGlassDialog<String>(
+    return showAppDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('新建标签'),
