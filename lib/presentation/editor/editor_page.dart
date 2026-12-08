@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 
@@ -118,8 +119,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     if (!await imageDir.exists()) await imageDir.create(recursive: true);
     final saved = <String>[];
     for (final file in files) {
-      final name =
-          '${DateTime.now().millisecondsSinceEpoch}_${file.name}';
+      final name = '${DateTime.now().millisecondsSinceEpoch}_${file.name}';
       final target = await File(file.path).copy('${imageDir.path}/$name');
       saved.add(target.path);
     }
@@ -210,17 +210,23 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         }
       },
       child: Scaffold(
+        // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+        extendBodyBehindAppBar: true,
         appBar: AppBar(
           title: Text(_isEditing ? '编辑日记' : '写日记'),
           actions: [
             TextButton(
+              // 文字右缘落在 20 基线上，与正文右缘对齐。
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.only(left: 12, right: 20),
+              ),
               onPressed: _saving ? null : _save,
               child: const Text('保存'),
             ),
           ],
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          padding: AppTheme.pagePadding(context),
           children: [
             // 日期选择
             ListTile(
@@ -254,8 +260,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                 runSpacing: 8,
                 children: types.map((type) {
                   final def = Moods.byId(type.id);
-                  final color = def?.color ??
-                      Color(type.colorValue);
+                  final color = def?.color ?? Color(type.colorValue);
                   final selected = _selectedMoodId == type.id;
                   return ChoiceChip(
                     label: Text(type.name),
@@ -322,8 +327,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                       if (name != null && name.trim().isNotEmpty) {
                         final tagRepo = ref.read(tagRepositoryProvider);
                         await tagRepo.getOrCreateTag(name.trim());
-                        setState(
-                            () => _selectedTags.add(name.trim()));
+                        setState(() => _selectedTags.add(name.trim()));
                         ref.invalidate(allTagsProvider);
                       }
                     },
@@ -338,6 +342,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                 Text('图片', style: Theme.of(context).textTheme.titleMedium),
                 const Spacer(),
                 TextButton.icon(
+                  // 标签文字右缘落在 20 基线上，与正文右缘对齐。
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.only(left: 8, right: 0),
+                  ),
                   onPressed: _pickImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: const Text('从相册选择'),
