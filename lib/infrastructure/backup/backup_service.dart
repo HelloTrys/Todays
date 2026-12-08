@@ -37,17 +37,16 @@ class BackupService {
 
   /// 导出完整 JSON 备份并调起系统分享。
   Future<File> exportJson() async {
-    final entries = await _diaryRepo.getEntriesInRange(
-        DateTime(2000), DateTime(2100));
-    final moods = await _moodRepo.getMoodsInRange(
-        DateTime(2000), DateTime(2100));
+    final entries =
+        await _diaryRepo.getEntriesInRange(DateTime(2000), DateTime(2100));
+    final moods =
+        await _moodRepo.getMoodsInRange(DateTime(2000), DateTime(2100));
     final data = {
       'app': 'Todays',
       'version': 1,
       'exportedAt': DateTime.now().toIso8601String(),
       'entries': [
-        for (final e in entries)
-          _entryToJson(e, e.tags, e.imagePaths),
+        for (final e in entries) _entryToJson(e, e.tags, e.imagePaths),
       ],
       'moods': [
         for (final m in moods)
@@ -75,8 +74,8 @@ class BackupService {
 
   /// 导出全部日记为 Markdown 文本（按日期倒序）。
   Future<String> exportMarkdown() async {
-    final entries = await _diaryRepo.getEntriesInRange(
-        DateTime(2000), DateTime(2100));
+    final entries =
+        await _diaryRepo.getEntriesInRange(DateTime(2000), DateTime(2100));
     final buffer = StringBuffer('# Todays 日记导出\n\n');
     for (final e in entries.reversed) {
       buffer.writeln('## ${e.entryDate.toString().substring(0, 10)}'
@@ -109,6 +108,11 @@ class BackupService {
         content: (map['content'] as String?) ?? '',
         entryDate: DateTime.parse(map['entryDate'] as String),
         tags: (map['tags'] as List?)?.map((e) => e.toString()).toList() ?? [],
+        // 图片关联也要恢复：之前没传 imagePaths，恢复后的日记全丢了图。
+        // 注意：卸载重装后图片本体已不在，路径会失效，详情页/卡片
+        // 有 errorBuilder 兜底，不会渲染异常。
+        imagePaths:
+            (map['images'] as List?)?.map((e) => e.toString()).toList() ?? [],
       );
       imported++;
     }
