@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
@@ -52,11 +53,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final tagsAsync = ref.watch(allTagsProvider);
     final moodTypesAsync = ref.watch(moodTypesProvider);
     return Scaffold(
+      // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('搜索')),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            padding: EdgeInsets.fromLTRB(AppTheme.paddingPage,
+                AppTheme.topInsetWithAppBar(context), AppTheme.paddingPage, 0),
             child: TextField(
               controller: _keywordController,
               decoration: InputDecoration(
@@ -105,9 +109,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         setState(() => _end = picked);
                       }
                     },
-                    child: Text(_end == null
-                        ? '结束日期'
-                        : DateUtils2.formatShort(_end!)),
+                    child: Text(
+                        _end == null ? '结束日期' : DateUtils2.formatShort(_end!)),
                   ),
                 ),
               ],
@@ -152,8 +155,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     label: Text(type.name),
                     selected: selected,
                     onSelected: (_) {
-                      setState(() => _selectedMoodId =
-                          selected ? null : type.id);
+                      setState(
+                          () => _selectedMoodId = selected ? null : type.id);
                     },
                   );
                 }).toList(),
@@ -161,7 +164,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -178,8 +181,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     : _results!.isEmpty
                         ? const Center(child: Text('没有找到相关日记'))
                         : ListView.builder(
-                            padding:
-                                const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                             itemCount: _results!.length,
                             itemBuilder: (context, index) => Padding(
                               padding: const EdgeInsets.only(bottom: 12),
