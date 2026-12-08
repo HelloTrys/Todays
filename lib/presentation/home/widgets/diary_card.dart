@@ -20,9 +20,7 @@ class DiaryCard extends StatelessWidget {
     return PlainCard(
       padding: const EdgeInsets.all(16),
       onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => DetailPage(entryId: entry.id)),
-        );
+        pushPage(context, DetailPage(entryId: entry.id));
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,12 +44,11 @@ class DiaryCard extends StatelessWidget {
                   icon: const Icon(Icons.more_horiz, size: 20),
                   onSelected: (value) async {
                     if (value == 'edit') {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => EditorPage(
-                              initialDate: entry.entryDate,
-                              editingEntry: entry),
-                        ),
+                      await pushPage(
+                        context,
+                        EditorPage(
+                            initialDate: entry.entryDate,
+                            editingEntry: entry),
                       );
                     }
                   },
