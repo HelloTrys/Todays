@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
@@ -135,6 +136,21 @@ class SettingsPage extends ConsumerWidget {
           const ListTile(
             title: Text('Todays'),
             subtitle: Text('版本 0.1.0\n数据默认只保存在本地，不上传。'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.open_in_browser_outlined),
+            title: const Text('查看更多'),
+            subtitle: const Text('projects.kusteo.com/todays'),
+            onTap: () async {
+              final uri = Uri.parse('https://projects.kusteo.com/todays');
+              final ok = await launchUrl(uri,
+                  mode: LaunchMode.externalApplication);
+              if (!ok && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('无法打开链接，请检查网络后重试')),
+                );
+              }
+            },
           ),
         ],
       ),
