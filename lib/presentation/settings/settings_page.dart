@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/infrastructure/backup/backup_service.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
@@ -24,9 +25,11 @@ class SettingsPage extends ConsumerWidget {
     final weekStart = ref.watch(weekStartDayProvider);
     final quoteEnabled = ref.watch(dailyQuoteEnabledProvider);
     return Scaffold(
+      // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        padding: AppTheme.pagePadding(context),
         children: [
           _section(context, '外观'),
           _themeTile(context, ref, themeMode),
@@ -56,21 +59,21 @@ class SettingsPage extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.search),
             title: const Text('搜索日记'),
-            onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SearchPage())),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const SearchPage())),
           ),
           ListTile(
             leading: const Icon(Icons.bar_chart_outlined),
             title: const Text('心情统计与年度心情图'),
-            onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const StatsPage())),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const StatsPage())),
           ),
           ListTile(
             leading: const Icon(Icons.mail_outline),
             title: const Text('时光胶囊'),
             subtitle: const Text('写一封给未来自己的信'),
-            onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const CapsulePage())),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const CapsulePage())),
           ),
           _section(context, '提醒与隐私'),
           _ReminderTile(),
@@ -104,8 +107,7 @@ class SettingsPage extends ConsumerWidget {
                 ref.read(moodRepositoryProvider),
               );
               try {
-                final count =
-                    await service.restoreJson(File(path));
+                final count = await service.restoreJson(File(path));
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('已恢复 $count 篇日记')),
@@ -126,8 +128,8 @@ class SettingsPage extends ConsumerWidget {
             leading: const Icon(Icons.extension_outlined),
             title: const Text('插件管理'),
             subtitle: const Text('导入、启用、卸载 JavaScript 插件'),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => const PluginManagerPage())),
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const PluginManagerPage())),
           ),
           _section(context, '关于'),
           const ListTile(
@@ -151,8 +153,7 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
-  Widget _themeTile(
-      BuildContext context, WidgetRef ref, ThemeMode mode) {
+  Widget _themeTile(BuildContext context, WidgetRef ref, ThemeMode mode) {
     return ListTile(
       title: const Text('主题'),
       trailing: DropdownButton<ThemeMode>(
@@ -206,8 +207,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
     await repo.set(SettingKeys.reminderEnabled, enabled.toString());
     await repo.set(SettingKeys.reminderTime, time);
     if (enabled) {
-      final text =
-          await repo.get(SettingKeys.reminderText) ?? '';
+      final text = await repo.get(SettingKeys.reminderText) ?? '';
       await ReminderService.scheduleDaily(time: time, text: text);
     } else {
       await ReminderService.cancelDaily();
@@ -326,8 +326,7 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
         if (v) {
           await _setPin();
         } else {
-          final service =
-              AppLockService(ref.read(settingsRepositoryProvider));
+          final service = AppLockService(ref.read(settingsRepositoryProvider));
           await service.setEnabled(false);
           setState(() => _enabled = false);
         }
