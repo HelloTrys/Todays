@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/presentation/home/home_page.dart';
+import 'package:todays/presentation/onboarding/onboarding_page.dart';
 
 /// 应用根组件：主题（浅色默认 / 深色 / 跟随系统）与首页。
 class TodaysApp extends ConsumerWidget {
@@ -38,7 +40,49 @@ class TodaysApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-      home: const HomePage(),
+      home: const _RootGate(),
     );
+  }
+}
+
+/// 启动入口：首次启动先展示开机引导，做完引导再进首页。
+class _RootGate extends StatefulWidget {
+  const _RootGate();
+
+  @override
+  State<_RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<_RootGate> {
+  bool? _seenOnboarding;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _seenOnboarding = prefs.getBool(OnboardingPage.seenKey) ?? false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seen = _seenOnboarding;
+    if (seen == null) {
+      // 读标记期间只显示背景色，避免闪一下首页。
+      return Scaffold(
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor);
+    }
+    if (!seen) {
+      return OnboardingPage(
+        onDone: () => setState(() => _seenOnboarding = true),
+      );
+    }
+    return const HomePage();
   }
 }
