@@ -30,14 +30,9 @@ class TodaysApp extends ConsumerWidget {
           value: brightness == Brightness.dark
               ? AppTheme.darkOverlayStyle
               : AppTheme.lightOverlayStyle,
-          // 全 App 背景渐变包在导航栈外层；脚手架底色透明，渐变透出来，
-          // 所有玻璃表面都浮在这一层渐变之上。
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: AppTheme.scaffoldGradient(brightness),
-            ),
-            child: child!,
-          ),
+          // 背景是不透明纯色（见 AppTheme.scaffoldBackgroundColor），
+          // 不再包一层渐变：上一版渐变是给玻璃透底用的，重做后已删。
+          child: child!,
         );
       },
       locale: const Locale('zh', 'CN'),
