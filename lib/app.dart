@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/presentation/home/home_page.dart';
+import 'package:todays/presentation/lock/lock_page.dart';
 import 'package:todays/presentation/onboarding/onboarding_page.dart';
 
 /// 应用根组件：主题（浅色默认 / 深色 / 跟随系统）与首页。
@@ -48,15 +51,19 @@ class TodaysApp extends ConsumerWidget {
 }
 
 /// 启动入口：首次启动先展示开机引导，做完引导再进首页。
-class _RootGate extends StatefulWidget {
+/// 应用锁开启且已设 PIN 时，引导（或首页）之前先过锁屏——之前版本
+/// 只在设置里存了开关和 PIN，从没在启动时真正拦截，等于没锁。
+class _RootGate extends ConsumerStatefulWidget {
   const _RootGate();
 
   @override
-  State<_RootGate> createState() => _RootGateState();
+  ConsumerState<_RootGate> createState() => _RootGateState();
 }
 
-class _RootGateState extends State<_RootGate> {
+class _RootGateState extends ConsumerState<_RootGate> {
   bool? _seenOnboarding;
+  bool? _lockNeeded;
+  bool _unlocked = false;
 
   @override
   void initState() {
@@ -66,16 +73,27 @@ class _RootGateState extends State<_RootGate> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    // 应用锁：开关开着且已设 PIN 才需要锁屏。
+    bool lockNeeded = false;
+    try {
+      final service = AppLockService(ref.read(settingsRepositoryProvider));
+      lockNeeded = await service.isEnabled && await service.hasPin;
+    } catch (_) {
+      // 锁状态读不到时不锁，不让异常把启动卡住。
+      lockNeeded = false;
+    }
     if (!mounted) return;
     setState(() {
       _seenOnboarding = prefs.getBool(OnboardingPage.seenKey) ?? false;
+      _lockNeeded = lockNeeded;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final seen = _seenOnboarding;
-    if (seen == null) {
+    final lockNeeded = _lockNeeded;
+    if (seen == null || lockNeeded == null) {
       // 读标记期间只显示背景色，避免闪一下首页。
       return Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor);
@@ -83,6 +101,12 @@ class _RootGateState extends State<_RootGate> {
     if (!seen) {
       return OnboardingPage(
         onDone: () => setState(() => _seenOnboarding = true),
+      );
+    }
+    if (lockNeeded && !_unlocked) {
+      return LockPage(
+        service: AppLockService(ref.read(settingsRepositoryProvider)),
+        onUnlocked: () => setState(() => _unlocked = true),
       );
     }
     return const HomePage();
