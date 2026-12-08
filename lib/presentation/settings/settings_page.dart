@@ -17,11 +17,18 @@ import 'package:todays/presentation/search/search_page.dart';
 import 'package:todays/presentation/settings/plugin_manager_page.dart';
 import 'package:todays/presentation/stats/stats_page.dart';
 
-/// 设置页：主题、周起始日、每日一句、每日提醒、应用锁、备份恢复、时光胶囊、插件管理。
+/// 设置页：主题、周起始日、每日提醒、应用锁、备份恢复、时光胶囊、插件管理。
 ///
 /// 全部内容统一为纯色卡片盒子：每个分组一张独立卡片，行与行之间
 /// 用细分隔线；行首图标全部是 44×44 圆角盒子 + 22 字形（IconBox），
 /// 标题 16/500、副标题 13，尾部控件对齐在同一基线上。
+///
+/// 交互说明（2026-12-08 修过点击无反应的问题）：
+/// - 主题、每周起始日不用 DropdownButton（它的 Overlay 菜单在
+///   本页容易出现白底弹窗、点不中的情况），改成整行点击弹出
+///   底部选项单，点选后立即生效；
+/// - 提醒时间不用系统 showTimePicker，改成底部滚轮时间选择器，
+///   样式与主题一致。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -43,14 +50,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final weekStart = ref.watch(weekStartDayProvider);
-    final quoteEnabled = ref.watch(dailyQuoteEnabledProvider);
     final secondary = Theme.of(context).textTheme.bodySmall?.color;
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('设置'),
-        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
+        // flexibleSpace 的容器会挡住滚到导航栏下方的列表行点击，
+        // 包一层 IgnorePointer：导航栏本身的按钮不受影响，
+        // 滚到栏下的内容仍可点。
+        flexibleSpace:
+            IgnorePointer(child: NavGlassBackground(scrolled: _glass.scrolled)),
       ),
       body: ListView(
         controller: _glass.controller,
@@ -62,55 +72,56 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.palette_outlined,
                 title: '主题',
-                trailing: DropdownButtonHideUnderline(
-                  child: DropdownButton<ThemeMode>(
-                    value: themeMode,
-                    style: const TextStyle(fontSize: 15),
-                    items: const [
-                      DropdownMenuItem(
-                          value: ThemeMode.system, child: Text('跟随系统')),
-                      DropdownMenuItem(
-                          value: ThemeMode.light, child: Text('浅色')),
-                      DropdownMenuItem(
-                          value: ThemeMode.dark, child: Text('深色')),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_themeModeLabel(themeMode),
+                        style: const TextStyle(fontSize: 15)),
+                    const SizedBox(width: 2),
+                    Icon(Icons.chevron_right, size: 20, color: secondary),
+                  ],
+                ),
+                onTap: () async {
+                  final picked = await _showOptionSheet<ThemeMode>(
+                    context: context,
+                    title: '主题',
+                    options: const [
+                      ThemeMode.system,
+                      ThemeMode.light,
+                      ThemeMode.dark
                     ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        ref.read(themeModeProvider.notifier).setMode(v);
-                      }
-                    },
-                  ),
-                ),
-              ),
-              _SettingsRow(
-                icon: Icons.format_quote,
-                title: '每日一句',
-                subtitle: '在首页日历下方显示一句简短文字',
-                trailing: Switch(
-                  value: quoteEnabled,
-                  onChanged: (v) => ref
-                      .read(dailyQuoteEnabledProvider.notifier)
-                      .setEnabled(v),
-                ),
+                    selected: themeMode,
+                    label: _themeModeLabel,
+                  );
+                  if (picked != null) {
+                    ref.read(themeModeProvider.notifier).setMode(picked);
+                  }
+                },
               ),
               _SettingsRow(
                 icon: Icons.calendar_view_week_outlined,
                 title: '每周起始日',
-                trailing: DropdownButtonHideUnderline(
-                  child: DropdownButton<int>(
-                    value: weekStart,
-                    style: const TextStyle(fontSize: 15),
-                    items: const [
-                      DropdownMenuItem(value: 0, child: Text('周日')),
-                      DropdownMenuItem(value: 1, child: Text('周一')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        ref.read(weekStartDayProvider.notifier).setDay(v);
-                      }
-                    },
-                  ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(weekStart == 1 ? '周一' : '周日',
+                        style: const TextStyle(fontSize: 15)),
+                    const SizedBox(width: 2),
+                    Icon(Icons.chevron_right, size: 20, color: secondary),
+                  ],
                 ),
+                onTap: () async {
+                  final picked = await _showOptionSheet<int>(
+                    context: context,
+                    title: '每周起始日',
+                    options: const [0, 1],
+                    selected: weekStart,
+                    label: (v) => v == 1 ? '周一' : '周日',
+                  );
+                  if (picked != null) {
+                    ref.read(weekStartDayProvider.notifier).setDay(picked);
+                  }
+                },
               ),
             ],
           ),
@@ -258,6 +269,196 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 }
 
+String _themeModeLabel(ThemeMode mode) {
+  switch (mode) {
+    case ThemeMode.system:
+      return '跟随系统';
+    case ThemeMode.light:
+      return '浅色';
+    case ThemeMode.dark:
+      return '深色';
+  }
+}
+
+/// 底部选项单：整行点选，当前项打勾。替代 DropdownButton——
+/// 下拉菜单走 Overlay，在本页曾出现白底弹窗、点不中的情况，
+/// 底部弹窗不存在这个问题，点选区域也更大。
+Future<T?> _showOptionSheet<T>({
+  required BuildContext context,
+  required String title,
+  required List<T> options,
+  required T selected,
+  required String Function(T) label,
+}) {
+  final theme = Theme.of(context);
+  final primary = theme.colorScheme.primary;
+  return showModalBottomSheet<T>(
+    context: context,
+    backgroundColor: theme.colorScheme.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w600)),
+            ),
+          ),
+          for (final option in options)
+            ListTile(
+              title: Text(label(option),
+                  style: const TextStyle(fontSize: 16)),
+              trailing: option == selected
+                  ? Icon(Icons.check, color: primary)
+                  : null,
+              onTap: () => Navigator.of(context).pop(option),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 底部滚轮时间选择器：小时 0~23、分钟 0~59 两列滚轮 + 取消/确定。
+/// 替代系统 showTimePicker——它的弹窗样式受主题影响大，
+/// 曾出现纯白底、点不了的情况；这里全部用 App 主题色，不透明。
+Future<TimeOfDay?> _showTimePickerSheet(
+    BuildContext context, TimeOfDay initial) async {
+  final theme = Theme.of(context);
+  final hourController =
+      FixedExtentScrollController(initialItem: initial.hour);
+  final minuteController =
+      FixedExtentScrollController(initialItem: initial.minute);
+  int hour = initial.hour;
+  int minute = initial.minute;
+  try {
+    final result = await showModalBottomSheet<TimeOfDay>(
+      context: context,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('提醒时间',
+                    style: TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            SizedBox(
+              height: 180,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ListWheelScrollView.useDelegate(
+                      controller: hourController,
+                      itemExtent: 44,
+                      diameterRatio: 1.4,
+                      perspective: 0.003,
+                      physics: const FixedExtentScrollPhysics(),
+                      onSelectedItemChanged: (i) =>
+                          setSheetState(() => hour = i),
+                      childDelegate: ListWheelChildBuilderDelegate(
+                        builder: (context, index) {
+                          if (index < 0 || index > 23) return null;
+                          return Center(
+                            child: Text('$index 时',
+                                style: TextStyle(
+                                  fontSize: index == hour ? 20 : 16,
+                                  fontWeight: index == hour
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: index == hour
+                                      ? theme.colorScheme.primary
+                                      : theme.textTheme.bodyLarge?.color,
+                                )),
+                          );
+                        },
+                        childCount: 24,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListWheelScrollView.useDelegate(
+                      controller: minuteController,
+                      itemExtent: 44,
+                      diameterRatio: 1.4,
+                      perspective: 0.003,
+                      physics: const FixedExtentScrollPhysics(),
+                      onSelectedItemChanged: (i) =>
+                          setSheetState(() => minute = i),
+                      childDelegate: ListWheelChildBuilderDelegate(
+                        builder: (context, index) {
+                          if (index < 0 || index > 59) return null;
+                          return Center(
+                            child: Text(
+                                '${index.toString().padLeft(2, '0')} 分',
+                                style: TextStyle(
+                                  fontSize: index == minute ? 20 : 16,
+                                  fontWeight: index == minute
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: index == minute
+                                      ? theme.colorScheme.primary
+                                      : theme.textTheme.bodyLarge?.color,
+                                )),
+                          );
+                        },
+                        childCount: 60,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('取消'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context)
+                          .pop(TimeOfDay(hour: hour, minute: minute)),
+                      child: const Text('确定'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        ),
+      ),
+    );
+    return result;
+  } finally {
+    hourController.dispose();
+    minuteController.dispose();
+  }
+}
+
 /// 设置分组卡片：纯色盒子，行与行之间用细分隔线隔开。
 ///
 /// 分隔线缩进 56（图标盒子 44 + 间距 12），与各行标题左缘对齐。
@@ -365,27 +566,45 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
   }
 
   Future<void> _load() async {
-    final repo = ref.read(settingsRepositoryProvider);
-    final enabled = await repo.get(SettingKeys.reminderEnabled);
-    final time = await repo.get(SettingKeys.reminderTime);
+    try {
+      final repo = ref.read(settingsRepositoryProvider);
+      final enabled = await repo.get(SettingKeys.reminderEnabled);
+      final time = await repo.get(SettingKeys.reminderTime);
+      if (!mounted) return;
+      setState(() {
+        _enabled = enabled == 'true';
+        _time = time ?? '20:00';
+      });
+    } catch (_) {
+      // 读不到就保持默认关闭态；不能让加载失败把开关卡在占位行。
+    }
     if (!mounted) return;
-    setState(() {
-      _enabled = enabled == 'true';
-      _time = time ?? '20:00';
-      _loaded = true;
-    });
+    setState(() => _loaded = true);
   }
 
-  Future<void> _apply(bool enabled, String time) async {
+  /// 先排程、成功了再写库：排程失败（如没给通知权限）时
+  /// 返回 false，调用方把开关拨回去并提示用户，不会出现
+  /// “开关开了、提醒永远不响”的假开启。
+  Future<bool> _apply(bool enabled, String time) async {
     final repo = ref.read(settingsRepositoryProvider);
-    await repo.set(SettingKeys.reminderEnabled, enabled.toString());
-    await repo.set(SettingKeys.reminderTime, time);
     if (enabled) {
       final text = await repo.get(SettingKeys.reminderText) ?? '';
-      await ReminderService.scheduleDaily(time: time, text: text);
+      final ok = await ReminderService.scheduleDaily(time: time, text: text);
+      if (!ok) return false;
     } else {
       await ReminderService.cancelDaily();
     }
+    await repo.set(SettingKeys.reminderEnabled, enabled.toString());
+    await repo.set(SettingKeys.reminderTime, time);
+    return true;
+  }
+
+  Future<void> _fail() async {
+    if (!mounted) return;
+    setState(() => _enabled = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('提醒设置失败，请检查通知权限后重试')),
+    );
   }
 
   @override
@@ -407,7 +626,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
             value: _enabled,
             onChanged: (v) async {
               setState(() => _enabled = v);
-              await _apply(v, _time);
+              if (!await _apply(v, _time)) await _fail();
             },
           ),
         ),
@@ -426,19 +645,18 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
             ),
             onTap: () async {
               final parts = _time.split(':');
-              final picked = await showTimePicker(
-                context: context,
-                initialTime: TimeOfDay(
+              final picked = await _showTimePickerSheet(
+                context,
+                TimeOfDay(
                   hour: int.tryParse(parts[0]) ?? 20,
                   minute: int.tryParse(parts[1]) ?? 0,
                 ),
               );
-              if (picked != null) {
-                final time =
-                    '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-                setState(() => _time = time);
-                await _apply(true, time);
-              }
+              if (picked == null) return;
+              final time =
+                  '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+              setState(() => _time = time);
+              if (!await _apply(true, time)) await _fail();
             },
           ),
         ],
@@ -464,13 +682,16 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
   }
 
   Future<void> _load() async {
-    final service = AppLockService(ref.read(settingsRepositoryProvider));
-    final enabled = await service.isEnabled;
+    try {
+      final service = AppLockService(ref.read(settingsRepositoryProvider));
+      final enabled = await service.isEnabled;
+      if (!mounted) return;
+      setState(() => _enabled = enabled);
+    } catch (_) {
+      // 读不到就保持默认关闭态；不能让加载失败把开关卡在占位行。
+    }
     if (!mounted) return;
-    setState(() {
-      _enabled = enabled;
-      _loaded = true;
-    });
+    setState(() => _loaded = true);
   }
 
   Future<void> _setPin() async {
@@ -499,13 +720,64 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
       ),
     );
     if (pin == null || pin.length < 4) return;
-    final service = AppLockService(ref.read(settingsRepositoryProvider));
-    await service.setPin(pin);
+    try {
+      final service = AppLockService(ref.read(settingsRepositoryProvider));
+      await service.setPin(pin);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('应用锁设置失败，请重试')),
+      );
+      return;
+    }
     if (!mounted) return;
     setState(() => _enabled = true);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('应用锁已开启')),
     );
+  }
+
+  Future<void> _disable() async {
+    final confirm = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('关闭应用锁？'),
+        content: const Text('关闭后打开 App 不再需要密码或生物识别。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final service = AppLockService(ref.read(settingsRepositoryProvider));
+      await service.setEnabled(false);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('关闭失败，请重试')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _enabled = false);
+  }
+
+  /// 整行可点：关着时点行弹出设 PIN，开着时点行确认关闭。
+  /// 之前只有开关能点，行本身没接 onTap，容易被当成没反应。
+  Future<void> _toggle() async {
+    if (_enabled) {
+      await _disable();
+    } else {
+      await _setPin();
+    }
   }
 
   @override
@@ -522,17 +794,9 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
       subtitle: '打开 App 时需要密码或生物识别',
       trailing: Switch(
         value: _enabled,
-        onChanged: (v) async {
-          if (v) {
-            await _setPin();
-          } else {
-            final service =
-                AppLockService(ref.read(settingsRepositoryProvider));
-            await service.setEnabled(false);
-            setState(() => _enabled = false);
-          }
-        },
+        onChanged: (_) => _toggle(),
       ),
+      onTap: _toggle,
     );
   }
 }
