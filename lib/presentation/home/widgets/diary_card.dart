@@ -20,8 +20,7 @@ class DiaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () {
           Navigator.of(context).push(
-            MaterialPageRoute(
-                builder: (_) => DetailPage(entryId: entry.id)),
+            MaterialPageRoute(builder: (_) => DetailPage(entryId: entry.id)),
           );
         },
         child: Padding(
@@ -40,22 +39,27 @@ class DiaryCard extends StatelessWidget {
                     ),
                   ),
                   Text(time, style: Theme.of(context).textTheme.bodySmall),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_horiz, size: 20),
-                    onSelected: (value) async {
-                      if (value == 'edit') {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => EditorPage(
-                                initialDate: entry.entryDate,
-                                editingEntry: entry),
-                          ),
-                        );
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'edit', child: Text('编辑')),
-                    ],
+                  // 图标按钮字形左右各内缩 12，右移 12 后字形右缘落在
+                  // 卡片内边距（16）基线上，与标题左缘对齐。
+                  Transform.translate(
+                    offset: const Offset(12, 0),
+                    child: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_horiz, size: 20),
+                      onSelected: (value) async {
+                        if (value == 'edit') {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => EditorPage(
+                                  initialDate: entry.entryDate,
+                                  editingEntry: entry),
+                            ),
+                          );
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(value: 'edit', child: Text('编辑')),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -74,7 +78,8 @@ class DiaryCard extends StatelessWidget {
                   spacing: 6,
                   children: entry.tags
                       .map((t) => Chip(
-                            label: Text(t, style: const TextStyle(fontSize: 12)),
+                            label:
+                                Text(t, style: const TextStyle(fontSize: 12)),
                             padding: EdgeInsets.zero,
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
