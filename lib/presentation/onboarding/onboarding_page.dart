@@ -196,13 +196,12 @@ class _OnboardingContent {
   final String body;
 }
 
-/// 插画共用的磨玻璃底：半透明 + 真实模糊 + 描边 + 高光，浮在背景渐变上。
+/// 插画共用的纯色底：不透明纯色面 + 细边框 + 极淡阴影（不再是玻璃底）。
 Widget _illustrationBackdrop(BuildContext context, Widget child) {
   return SizedBox(
     width: 280,
     height: 260,
-    child: GlassCard(
-      blur: AppTheme.glassBlurLarge,
+    child: PlainCard(
       radius: 32,
       child: Center(child: child),
     ),
@@ -226,9 +225,9 @@ class _DiaryIllustration extends StatelessWidget {
         children: [
           SizedBox(
             width: 200,
-            child: GlassCard(
-              blur: 0,
+            child: PlainCard(
               radius: 20,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
               padding: const EdgeInsets.all(14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -432,9 +431,9 @@ class _YearIllustration extends StatelessWidget {
         children: [
           SizedBox(
             width: 200,
-            child: GlassCard(
-              blur: 0,
+            child: PlainCard(
               radius: 20,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
               padding: const EdgeInsets.all(14),
               child: GridView.builder(
                 shrinkWrap: true,
@@ -526,9 +525,9 @@ class _PrivacyChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return GlassCard(
-      blur: 0,
+    return PlainCard(
       radius: 20,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
