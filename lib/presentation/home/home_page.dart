@@ -70,12 +70,11 @@ class HomePage extends ConsumerWidget {
                 ],
               ),
             ),
-            // ---- 上半部分：心情日历（磨玻璃面板，静态表面，真实模糊） ----
+            // ---- 上半部分：心情日历（纯色面板，不透明，无 BackdropFilter） ----
             Padding(
               padding:
                   const EdgeInsets.symmetric(horizontal: AppTheme.paddingPage),
-              child: GlassCard(
-                blur: AppTheme.glassBlur,
+              child: PlainCard(
                 padding: const EdgeInsets.all(12),
                 child: MoodCalendar(
                   month: month,
