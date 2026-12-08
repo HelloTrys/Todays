@@ -16,6 +16,9 @@ class SearchPage extends ConsumerStatefulWidget {
 }
 
 class _SearchPageState extends ConsumerState<SearchPage> {
+  /// 导航栏玻璃开关：结果 ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
   final _keywordController = TextEditingController();
   final Set<String> _selectedTags = {};
   String? _selectedMoodId;
@@ -26,6 +29,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   void dispose() {
+    _glass.dispose();
     _keywordController.dispose();
     super.dispose();
   }
@@ -58,7 +62,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('搜索'),
-        flexibleSpace: glassAppBarBackground(context),
+        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: Column(
         children: [
@@ -182,6 +186,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     : _results!.isEmpty
                         ? const Center(child: Text('没有找到相关日记'))
                         : ListView.builder(
+                            controller: _glass.controller,
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                             itemCount: _results!.length,
                             itemBuilder: (context, index) => Padding(
