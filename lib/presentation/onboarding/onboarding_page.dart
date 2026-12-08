@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 
 /// 首次启动引导：4 页横向滑动，介绍 Todays 是干什么的。
 ///
@@ -153,8 +154,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
             const SizedBox(height: 24),
             // 下一步 / 开始使用。
             Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppTheme.paddingPage),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: AppTheme.paddingPage),
               child: SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -195,24 +196,16 @@ class _OnboardingContent {
   final String body;
 }
 
-/// 插画共用的柔和底色圆：浅色主题淡蓝，深色主题深灰蓝。
+/// 插画共用的磨玻璃底：半透明 + 真实模糊 + 描边 + 高光，浮在背景渐变上。
 Widget _illustrationBackdrop(BuildContext context, Widget child) {
-  final theme = Theme.of(context);
-  final isDark = theme.brightness == Brightness.dark;
-  return Container(
+  return SizedBox(
     width: 280,
     height: 260,
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: isDark
-            ? const [Color(0xFF1E2A44), Color(0xFF16202F)]
-            : const [Color(0xFFE8F0FE), Color(0xFFF2F2F7)],
-      ),
-      borderRadius: BorderRadius.circular(32),
+    child: GlassCard(
+      blur: AppTheme.glassBlurLarge,
+      radius: 32,
+      child: Center(child: child),
     ),
-    child: Center(child: child),
   );
 }
 
@@ -223,7 +216,6 @@ class _DiaryIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final surface = theme.colorScheme.surface;
     final muted = theme.colorScheme.surfaceContainerHighest;
     // 28 个日期格：少数几天带心情色，其中一天是今天（主色 + 对勾）。
     const moods = Moods.presets;
@@ -232,73 +224,66 @@ class _DiaryIllustration extends StatelessWidget {
       Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
+          SizedBox(
             width: 200,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.calendar_month,
-                        size: 18, color: theme.colorScheme.primary),
-                    const SizedBox(width: 6),
-                    Text(
-                      '12 月',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
+            child: GlassCard(
+              blur: 0,
+              radius: 20,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.calendar_month,
+                          size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 6),
+                      Text(
+                        '12 月',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 7,
-                    mainAxisSpacing: 5,
-                    crossAxisSpacing: 5,
+                    ],
                   ),
-                  itemCount: 28,
-                  itemBuilder: (context, i) {
-                    if (i == 14) {
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 7,
+                      mainAxisSpacing: 5,
+                      crossAxisSpacing: 5,
+                    ),
+                    itemCount: 28,
+                    itemBuilder: (context, i) {
+                      if (i == 14) {
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Icon(Icons.check,
+                              size: 13, color: Colors.white),
+                        );
+                      }
+                      final colored = {3: 0, 9: 1, 18: 3, 22: 6};
+                      final moodIndex = colored[i];
                       return Container(
                         decoration: BoxDecoration(
-                          color: theme.colorScheme.primary,
+                          color: moodIndex == null
+                              ? muted
+                              : moods[moodIndex].color.withOpacity(0.85),
                           borderRadius: BorderRadius.circular(5),
                         ),
-                        child: const Icon(Icons.check,
-                            size: 13, color: Colors.white),
                       );
-                    }
-                    final colored = {3: 0, 9: 1, 18: 3, 22: 6};
-                    final moodIndex = colored[i];
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: moodIndex == null
-                            ? muted
-                            : moods[moodIndex].color.withOpacity(0.85),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                    );
-                  },
-                ),
-              ],
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           Positioned(
@@ -368,8 +353,7 @@ class _MoodIllustration extends StatelessWidget {
                       color: moods[i].color,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(moods[i].icon,
-                        size: 22, color: Colors.white),
+                    child: Icon(moods[i].icon, size: 22, color: Colors.white),
                   ),
                 ),
             ],
@@ -394,44 +378,78 @@ class _YearIllustration extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     const moods = Moods.presets;
     // 固定排布的矩阵色块（示意，非真实数据）。
-    const layout = [0, 1, 0, 3, 1, 6, 0, 1, 4, 0, 3, 1, 0, 6, 1, 0, 3, 1, 0, 1,
-      6, 0, 1, 3, 0, 1, 0, 4, 1, 0, 6, 0, 1, 3, 0, 1, 0, 1, 3, 6, 0, 1];
+    const layout = [
+      0,
+      1,
+      0,
+      3,
+      1,
+      6,
+      0,
+      1,
+      4,
+      0,
+      3,
+      1,
+      0,
+      6,
+      1,
+      0,
+      3,
+      1,
+      0,
+      1,
+      6,
+      0,
+      1,
+      3,
+      0,
+      1,
+      0,
+      4,
+      1,
+      0,
+      6,
+      0,
+      1,
+      3,
+      0,
+      1,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1
+    ];
     const bars = [0.45, 0.8, 0.6, 1.0, 0.35];
     return _illustrationBackdrop(
       context,
       Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
+          SizedBox(
             width: 200,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+            child: GlassCard(
+              blur: 0,
+              radius: 20,
+              padding: const EdgeInsets.all(14),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 5,
+                  crossAxisSpacing: 5,
                 ),
-              ],
-            ),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                mainAxisSpacing: 5,
-                crossAxisSpacing: 5,
-              ),
-              itemCount: layout.length,
-              itemBuilder: (context, i) => Container(
-                decoration: BoxDecoration(
-                  color: moods[layout[i]].color,
-                  borderRadius: BorderRadius.circular(4),
+                itemCount: layout.length,
+                itemBuilder: (context, i) => Container(
+                  decoration: BoxDecoration(
+                    color: moods[layout[i]].color,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
             ),
@@ -448,8 +466,8 @@ class _YearIllustration extends StatelessWidget {
                   margin: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     color: moods[[0, 1, 3, 6, 4][i]].color,
-                    borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(6)),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(6)),
                   ),
                 ),
             ],
@@ -479,8 +497,8 @@ class _PrivacyIllustration extends StatelessWidget {
               color: theme.colorScheme.primary,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.lock_rounded,
-                size: 44, color: Colors.white),
+            child:
+                const Icon(Icons.lock_rounded, size: 44, color: Colors.white),
           ),
           const SizedBox(height: 24),
           const Wrap(
@@ -508,27 +526,18 @@ class _PrivacyChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
+    return GlassCard(
+      blur: 0,
+      radius: 20,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 16, color: theme.colorScheme.primary),
           const SizedBox(width: 6),
           Text(label,
-              style: TextStyle(
-                  fontSize: 13, color: theme.colorScheme.onSurface)),
+              style:
+                  TextStyle(fontSize: 13, color: theme.colorScheme.onSurface)),
         ],
       ),
     );
