@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/data/repositories/drift_repositories.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/plugins/api/permissions.dart';
@@ -64,7 +65,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Future<Set<PluginPermission>?> _askPermissions(
       PluginManifest manifest) async {
     final granted = <PluginPermission>{...manifest.permissions};
-    return showDialog<Set<PluginPermission>>(
+    return showGlassDialog<Set<PluginPermission>>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
@@ -144,7 +145,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Future<void> _showDetail(PluginInfo plugin) async {
     final granted = await _manager.grantedPermissions(plugin.id);
     if (!mounted) return;
-    await showDialog(
+    await showGlassDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
@@ -212,7 +213,10 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: const Text('插件管理')),
+      appBar: AppBar(
+        title: const Text('插件管理'),
+        flexibleSpace: glassAppBarBackground(context),
+      ),
       body: plugins == null
           ? const Center(child: CircularProgressIndicator())
           : plugins.isEmpty
@@ -234,56 +238,62 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   itemCount: plugins.length,
                   itemBuilder: (context, index) {
                     final plugin = plugins[index];
-                    return Card(
-                      child: ListTile(
-                        // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: AppTheme.paddingCard),
-                        leading: const Icon(Icons.extension_outlined),
-                        title: Text(plugin.name),
-                        subtitle:
-                            Text('v${plugin.version} · ${plugin.description}'),
-                        trailing: Switch(
-                          value: plugin.enabled,
-                          onChanged: (v) async {
-                            await _manager.setEnabled(plugin.id, v);
-                            await _load();
+                    // 滚动列表里的卡片：半透明 + 描边，不做实时模糊。
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: GlassCard(
+                        blur: 0,
+                        child: ListTile(
+                          // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AppTheme.paddingCard),
+                          leading: const GlassIconBox(
+                              icon: Icons.extension_outlined),
+                          title: Text(plugin.name),
+                          subtitle: Text(
+                              'v${plugin.version} · ${plugin.description}'),
+                          trailing: Switch(
+                            value: plugin.enabled,
+                            onChanged: (v) async {
+                              await _manager.setEnabled(plugin.id, v);
+                              await _load();
+                            },
+                          ),
+                          onTap: () => _showDetail(plugin),
+                          onLongPress: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final confirmed = await showGlassDialog<bool>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: Text('卸载 ${plugin.name}？'),
+                                content: const Text(
+                                    '将删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(false),
+                                    child: const Text('取消'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(true),
+                                    child: const Text('卸载'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (!mounted) return;
+                            if (confirmed == true) {
+                              final msg = await _manager.uninstall(plugin.id);
+                              await _load();
+                              if (mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(msg)),
+                                );
+                              }
+                            }
                           },
                         ),
-                        onTap: () => _showDetail(plugin),
-                        onLongPress: () async {
-                          final messenger = ScaffoldMessenger.of(context);
-                          final confirmed = await showDialog<bool>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: Text('卸载 ${plugin.name}？'),
-                              content: const Text(
-                                  '将删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。'),
-                              actions: [
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(context).pop(false),
-                                  child: const Text('取消'),
-                                ),
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(context).pop(true),
-                                  child: const Text('卸载'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (!mounted) return;
-                          if (confirmed == true) {
-                            final msg = await _manager.uninstall(plugin.id);
-                            await _load();
-                            if (mounted) {
-                              messenger.showSnackBar(
-                                SnackBar(content: Text(msg)),
-                              );
-                            }
-                          }
-                        },
                       ),
                     );
                   },
