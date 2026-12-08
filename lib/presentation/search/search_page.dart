@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
@@ -55,7 +56,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: const Text('搜索')),
+      appBar: AppBar(
+        title: const Text('搜索'),
+        flexibleSpace: glassAppBarBackground(context),
+      ),
       body: Column(
         children: [
           Padding(
@@ -63,12 +67,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 AppTheme.topInsetWithAppBar(context), AppTheme.paddingPage, 0),
             child: TextField(
               controller: _keywordController,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 hintText: '搜标题或正文…',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                prefixIcon: Icon(Icons.search),
               ),
               onSubmitted: (_) => _search(),
             ),
