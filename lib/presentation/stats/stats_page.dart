@@ -10,11 +10,25 @@ import 'package:todays/domain/repositories/repositories.dart';
 
 /// 心情统计页：本周/本月/年度分布、最常心情、连续记录天数、日记总数。
 /// 年度心情图：365 天颜色矩阵，点击日期查看当日日记（跳回首页并选中该日）。
-class StatsPage extends ConsumerWidget {
+class StatsPage extends ConsumerStatefulWidget {
   const StatsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StatsPage> createState() => _StatsPageState();
+}
+
+class _StatsPageState extends ConsumerState<StatsPage> {
+  /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
+  @override
+  void dispose() {
+    _glass.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final now = DateTime.now();
     final year = now.year;
     final diaryRepo = ref.watch(diaryRepositoryProvider);
@@ -24,7 +38,7 @@ class StatsPage extends ConsumerWidget {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('心情统计'),
-        flexibleSpace: glassAppBarBackground(context),
+        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: FutureBuilder<_Stats>(
         future: _loadStats(diaryRepo, moodRepo, year),
@@ -37,6 +51,7 @@ class StatsPage extends ConsumerWidget {
           }
           final stats = snapshot.data!;
           return ListView(
+            controller: _glass.controller,
             padding: AppTheme.pagePadding(context),
             children: [
               _summaryRow(context, stats),
@@ -76,9 +91,8 @@ class StatsPage extends ConsumerWidget {
               const SizedBox(height: 20),
               Text('年度心情图', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
-              // 年度心情图：整张磨玻璃面板。
-              GlassCard(
-                blur: 8,
+              // 年度心情图：整张纯色面板。
+              PlainCard(
                 padding: const EdgeInsets.all(12),
                 child: _YearGrid(
                   year: year,
@@ -176,8 +190,7 @@ class StatsPage extends ConsumerWidget {
 
   Widget _statCard(BuildContext context, String label, String value) {
     return Expanded(
-      child: GlassCard(
-        blur: 8,
+      child: PlainCard(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Column(
           children: [
