@@ -222,3 +222,91 @@ Future<T?> showAppDialog<T>({
     builder: builder,
   );
 }
+
+/// 页面转场：淡入 + 轻微右滑（280ms，easeOutCubic），全 App 统一。
+///
+/// 比默认 MaterialPageRoute 的全幅滑动更轻，不抢内容本身的风头。
+Future<T?> pushPage<T>(BuildContext context, Widget page) {
+  return Navigator.of(context).push<T>(
+    PageRouteBuilder<T>(
+      pageBuilder: (context, animation, secondaryAnimation) => page,
+      transitionDuration: const Duration(milliseconds: 280),
+      reverseTransitionDuration: const Duration(milliseconds: 240),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final curved =
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.04, 0),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// 列表项一次性入场动效：淡入 + 轻微上浮（220ms）。
+///
+/// 只在同一个 key 第一次出现时播一次（用静态集合记住已播过的 key），
+/// 滚动回来时不再重播，避免列表上下翻时反复闪动。
+class EntranceItem extends StatefulWidget {
+  const EntranceItem({super.key, required this.itemKey, required this.child});
+
+  final String itemKey;
+  final Widget child;
+
+  static final Set<String> _shown = {};
+
+  @override
+  State<EntranceItem> createState() => _EntranceItemState();
+}
+
+class _EntranceItemState extends State<EntranceItem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _offset;
+
+  @override
+  void initState() {
+    super.initState();
+    final firstTime = EntranceItem._shown.add(widget.itemKey);
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _opacity = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+    );
+    _offset = Tween<Offset>(
+      begin: const Offset(0, 0.06),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+    );
+    if (firstTime) {
+      _controller.forward();
+    } else {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(position: _offset, child: widget.child),
+    );
+  }
+}
