@@ -5,7 +5,7 @@ import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/utils/date_utils.dart';
 
-/// 心情月历（首页上半部分，包在磨玻璃面板里，自身不再留横向边距）。
+/// 心情月历（首页上半部分，包在纯色面板里，自身不再留横向边距）。
 ///
 /// - 默认显示当前月份，支持左右滑动切换月份；
 /// - 今天有清晰标识；选中日期有轻微动画；
