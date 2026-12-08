@@ -133,24 +133,112 @@ class SettingsPage extends ConsumerWidget {
                 MaterialPageRoute(builder: (_) => const PluginManagerPage())),
           ),
           _section(context, '关于'),
-          const ListTile(
-            title: Text('Todays'),
-            subtitle: Text('版本 0.1.0\n数据默认只保存在本地，不上传。'),
+          // 版本信息：独立卡片。
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AppTheme.paddingCard),
+              child: Row(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.calendar_month,
+                      size: 28,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Todays',
+                          style: TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w600),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '版本 0.1.0\n数据默认只保存在本地，不上传。',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          ListTile(
-            leading: const Icon(Icons.open_in_browser_outlined),
-            title: const Text('查看更多'),
-            subtitle: const Text('projects.kusteo.com/todays'),
-            onTap: () async {
-              final uri = Uri.parse('https://projects.kusteo.com/todays');
-              final ok = await launchUrl(uri,
-                  mode: LaunchMode.externalApplication);
-              if (!ok && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('无法打开链接，请检查网络后重试')),
-                );
-              }
-            },
+          const SizedBox(height: 16),
+          // 查看更多：底部独立卡片，与版本信息拉开间距。
+          Card(
+            child: InkWell(
+              borderRadius:
+                  BorderRadius.circular(AppTheme.radiusCard),
+              onTap: () async {
+                final uri = Uri.parse('https://projects.kusteo.com/todays');
+                final ok = await launchUrl(uri,
+                    mode: LaunchMode.externalApplication);
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('无法打开链接，请检查网络后重试')),
+                  );
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(AppTheme.paddingCard),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withOpacity(0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.open_in_browser_outlined,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '查看更多',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600),
+                          ),
+                          SizedBox(height: 3),
+                          Text(
+                            'projects.kusteo.com/todays',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      color: Theme.of(context).textTheme.bodySmall?.color,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),
