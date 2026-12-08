@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/data/repositories/drift_repositories.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/plugins/api/permissions.dart';
@@ -29,8 +30,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
     _load();
   }
 
-  PluginManager get _manager =>
-      PluginManager(ref.read(appDatabaseProvider));
+  PluginManager get _manager => PluginManager(ref.read(appDatabaseProvider));
 
   Future<void> _load() async {
     final list = await _manager.listPlugins();
@@ -97,8 +97,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                         });
                       },
                     )),
-                if (manifest.permissions.isEmpty)
-                  const Text('该插件不申请任何权限。'),
+                if (manifest.permissions.isEmpty) const Text('该插件不申请任何权限。'),
               ],
             ),
           ),
@@ -124,8 +123,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
     final host = PluginHost(
       plugin: plugin,
       grantedPermissions: granted,
-      diaryRepository:
-          DriftDiaryRepository(db),
+      diaryRepository: DriftDiaryRepository(db),
       moodRepository: DriftMoodRepository(db),
       settingsRepository: DriftSettingsRepository(db),
       manager: manager,
@@ -212,6 +210,8 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Widget build(BuildContext context) {
     final plugins = _plugins;
     return Scaffold(
+      // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('插件管理')),
       body: plugins == null
           ? const Center(child: CircularProgressIndicator())
@@ -226,16 +226,23 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+                  padding: EdgeInsets.fromLTRB(
+                      AppTheme.paddingPage,
+                      AppTheme.topInsetWithAppBar(context),
+                      AppTheme.paddingPage,
+                      96),
                   itemCount: plugins.length,
                   itemBuilder: (context, index) {
                     final plugin = plugins[index];
                     return Card(
                       child: ListTile(
+                        // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppTheme.paddingCard),
                         leading: const Icon(Icons.extension_outlined),
                         title: Text(plugin.name),
-                        subtitle: Text(
-                            'v${plugin.version} · ${plugin.description}'),
+                        subtitle:
+                            Text('v${plugin.version} · ${plugin.description}'),
                         trailing: Switch(
                           value: plugin.enabled,
                           onChanged: (v) async {
@@ -268,8 +275,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                           );
                           if (!mounted) return;
                           if (confirmed == true) {
-                            final msg =
-                                await _manager.uninstall(plugin.id);
+                            final msg = await _manager.uninstall(plugin.id);
                             await _load();
                             if (mounted) {
                               messenger.showSnackBar(
