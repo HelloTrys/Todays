@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
@@ -53,9 +54,7 @@ class HomePage extends ConsumerWidget {
                     icon: const Icon(Icons.settings_outlined),
                     tooltip: '设置',
                     onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const SettingsPage()),
-                      );
+                      pushPage(context, const SettingsPage());
                     },
                   ),
                 ],
@@ -98,9 +97,13 @@ class HomePage extends ConsumerWidget {
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
                     itemCount: entries.length,
                     itemBuilder: (context, index) {
+                      final entry = entries[index];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: DiaryCard(entry: entries[index]),
+                        child: EntranceItem(
+                          itemKey: 'diary-${entry.id}',
+                          child: DiaryCard(entry: entry),
+                        ),
                       );
                     },
                   );
@@ -110,18 +113,48 @@ class HomePage extends ConsumerWidget {
           ],
         ),
       ),
-      // ---- 右下角悬浮新增按钮 ----
-      floatingActionButton: FloatingActionButton(
+      // ---- 右下角悬浮新增按钮（按下时轻微缩小，给触感反馈） ----
+      floatingActionButton: _ScaleFab(
         onPressed: () async {
-          await Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => EditorPage(initialDate: selectedDate),
-            ),
+          await pushPage(
+            context,
+            EditorPage(initialDate: selectedDate),
           );
           refreshHome(ref);
         },
-        tooltip: '写日记',
-        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+/// 悬浮新增按钮：按下时轻微缩小（0.92），松开回弹，给触感反馈。
+class _ScaleFab extends StatefulWidget {
+  const _ScaleFab({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  State<_ScaleFab> createState() => _ScaleFabState();
+}
+
+class _ScaleFabState extends State<_ScaleFab> {
+  double _scale = 1.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _scale = 0.92),
+      onTapUp: (_) => setState(() => _scale = 1.0),
+      onTapCancel: () => setState(() => _scale = 1.0),
+      child: AnimatedScale(
+        scale: _scale,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: FloatingActionButton(
+          onPressed: widget.onPressed,
+          tooltip: '写日记',
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }
