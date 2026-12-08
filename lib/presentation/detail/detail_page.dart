@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 
@@ -21,6 +22,7 @@ class DetailPage extends ConsumerWidget {
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
+        flexibleSpace: glassAppBarBackground(context),
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),
@@ -45,7 +47,7 @@ class DetailPage extends ConsumerWidget {
               icon: const Icon(Icons.delete_outline),
               tooltip: '删除',
               onPressed: () async {
-                final confirmed = await showDialog<bool>(
+                final confirmed = await showGlassDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
                     title: const Text('删除这篇日记？'),
@@ -82,50 +84,68 @@ class DetailPage extends ConsumerWidget {
           return ListView(
             padding: AppTheme.pagePadding(context),
             children: [
-              Text(
-                DateUtils2.formatFull(entry.entryDate),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                entry.title.isEmpty ? '（无标题）' : entry.title,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 12),
-              Text(entry.content, style: Theme.of(context).textTheme.bodyLarge),
-              if (entry.imagePaths.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                for (final path in entry.imagePaths)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: GestureDetector(
-                      onTap: () {
-                        showDialog(
-                          context: context,
-                          builder: (_) => Dialog(
-                            child: Image.file(File(path)),
-                          ),
-                        );
-                      },
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.file(File(path)),
-                      ),
+              // 正文整体一张磨玻璃卡片。
+              GlassCard(
+                blur: 8,
+                padding: const EdgeInsets.all(AppTheme.paddingCard + 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      DateUtils2.formatFull(entry.entryDate),
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                  ),
-              ],
-              if (entry.tags.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  children:
-                      entry.tags.map((t) => Chip(label: Text(t))).toList(),
+                    const SizedBox(height: 8),
+                    Text(
+                      entry.title.isEmpty ? '（无标题）' : entry.title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(entry.content,
+                        style: Theme.of(context).textTheme.bodyLarge),
+                    if (entry.imagePaths.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      for (final path in entry.imagePaths)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: GestureDetector(
+                            onTap: () {
+                              showGlassDialog(
+                                context: context,
+                                builder: (_) => Dialog(
+                                  backgroundColor: Colors.transparent,
+                                  elevation: 0,
+                                  insetPadding: const EdgeInsets.all(20),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(20),
+                                    child: Image.file(File(path)),
+                                  ),
+                                ),
+                              );
+                            },
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.file(File(path)),
+                            ),
+                          ),
+                        ),
+                    ],
+                    if (entry.tags.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        children: entry.tags
+                            .map((t) => Chip(label: Text(t)))
+                            .toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Text(
+                      '创建于 ${entry.createdAt}　更新于 ${entry.updatedAt}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 16),
-              Text(
-                '创建于 ${entry.createdAt}　更新于 ${entry.updatedAt}',
-                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           );
