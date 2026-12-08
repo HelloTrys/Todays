@@ -9,20 +9,34 @@ import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 
 /// 日记详情页：完整内容、图片大图查看、编辑、删除（二次确认）。
-class DetailPage extends ConsumerWidget {
+class DetailPage extends ConsumerStatefulWidget {
   const DetailPage({super.key, required this.entryId});
 
   final int entryId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DetailPage> createState() => _DetailPageState();
+}
+
+class _DetailPageState extends ConsumerState<DetailPage> {
+  /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
+  @override
+  void dispose() {
+    _glass.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // 按 id 直查，不依赖首页当前选中日期（从搜索页进入也能找到）。
-    final entryAsync = ref.watch(entryByIdProvider(entryId));
+    final entryAsync = ref.watch(entryByIdProvider(widget.entryId));
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        flexibleSpace: glassAppBarBackground(context),
+        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),
@@ -36,7 +50,7 @@ class DetailPage extends ConsumerWidget {
                       initialDate: entry.entryDate, editingEntry: entry),
                 ),
               );
-              ref.invalidate(entryByIdProvider(entryId));
+              ref.invalidate(entryByIdProvider(widget.entryId));
               refreshHome(ref);
             },
           ),
@@ -47,7 +61,7 @@ class DetailPage extends ConsumerWidget {
               icon: const Icon(Icons.delete_outline),
               tooltip: '删除',
               onPressed: () async {
-                final confirmed = await showGlassDialog<bool>(
+                final confirmed = await showAppDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
                     title: const Text('删除这篇日记？'),
@@ -65,7 +79,7 @@ class DetailPage extends ConsumerWidget {
                   ),
                 );
                 if (confirmed == true) {
-                  await ref.read(diaryRepositoryProvider).deleteEntry(entryId);
+                  await ref.read(diaryRepositoryProvider).deleteEntry(widget.entryId);
                   refreshHome(ref);
                   if (context.mounted) Navigator.of(context).pop();
                 }
@@ -82,11 +96,11 @@ class DetailPage extends ConsumerWidget {
             return const Center(child: Text('这篇日记不存在或已被删除'));
           }
           return ListView(
+            controller: _glass.controller,
             padding: AppTheme.pagePadding(context),
             children: [
-              // 正文整体一张磨玻璃卡片。
-              GlassCard(
-                blur: 8,
+              // 正文整体一张纯色卡片。
+              PlainCard(
                 padding: const EdgeInsets.all(AppTheme.paddingCard + 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,7 +124,7 @@ class DetailPage extends ConsumerWidget {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: GestureDetector(
                             onTap: () {
-                              showGlassDialog(
+                              showAppDialog(
                                 context: context,
                                 builder: (_) => Dialog(
                                   backgroundColor: Colors.transparent,
