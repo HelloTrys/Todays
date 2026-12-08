@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
-import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
-import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
-import 'package:todays/presentation/home/daily_quote_loader.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
 import 'package:todays/presentation/home/widgets/mood_calendar.dart';
 import 'package:todays/presentation/settings/settings_page.dart';
@@ -24,7 +21,6 @@ class HomePage extends ConsumerWidget {
     final month = ref.watch(visibleMonthProvider);
     final entriesAsync = ref.watch(entriesForSelectedDateProvider);
     final moodAsync = ref.watch(moodForSelectedDateProvider);
-    final quoteEnabled = ref.watch(dailyQuoteEnabledProvider);
 
     return Scaffold(
       // 内容延伸到状态栏区域：顶部不留 SafeArea，品牌栏自己留出
@@ -42,11 +38,6 @@ class HomePage extends ConsumerWidget {
               child: Row(
                 children: [
                   Text('Todays', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${month.year}年${month.month}月',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
                   const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.calendar_today_outlined),
@@ -70,30 +61,25 @@ class HomePage extends ConsumerWidget {
                 ],
               ),
             ),
-            // ---- 上半部分：心情日历（纯色面板，不透明，无 BackdropFilter） ----
+            // ---- 上半部分：心情日历（去掉外层盒子背景，直接平铺在页面背景上） ----
             Padding(
               padding:
                   const EdgeInsets.symmetric(horizontal: AppTheme.paddingPage),
-              child: PlainCard(
-                padding: const EdgeInsets.all(12),
-                child: MoodCalendar(
-                  month: month,
-                  selectedDate: selectedDate,
-                  onMonthChanged: (m) {
+              child: MoodCalendar(
+                month: month,
+                selectedDate: selectedDate,
+                onMonthChanged: (m) {
+                  ref.read(visibleMonthProvider.notifier).state = m;
+                },
+                onDateSelected: (d) {
+                  ref.read(selectedDateProvider.notifier).state = d;
+                  final m = DateTime(d.year, d.month, 1);
+                  if (m != ref.read(visibleMonthProvider)) {
                     ref.read(visibleMonthProvider.notifier).state = m;
-                  },
-                  onDateSelected: (d) {
-                    ref.read(selectedDateProvider.notifier).state = d;
-                    final m = DateTime(d.year, d.month, 1);
-                    if (m != ref.read(visibleMonthProvider)) {
-                      ref.read(visibleMonthProvider.notifier).state = m;
-                    }
-                  },
-                ),
+                  }
+                },
               ),
             ),
-            // ---- 每日一句（可关闭）----
-            if (quoteEnabled) const _DailyQuote(),
             // ---- 下半部分：日记区域 ----
             _DayHeader(
               date: selectedDate,
@@ -212,35 +198,6 @@ class _EmptyState extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// 每日一句：内置语录按日期轮换（assets/quotes.json），可关闭。
-/// 未实现：用户自定义语录（第四阶段）。
-class _DailyQuote extends StatelessWidget {
-  const _DailyQuote();
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<String>(
-      future: DailyQuoteLoader.loadForToday(),
-      builder: (context, snapshot) {
-        final quote = snapshot.data ?? '';
-        if (quote.isEmpty) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-          child: Text(
-            '“$quote”',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontStyle: FontStyle.italic,
-              color: Theme.of(context).textTheme.bodySmall?.color,
-            ),
-          ),
-        );
-      },
     );
   }
 }
