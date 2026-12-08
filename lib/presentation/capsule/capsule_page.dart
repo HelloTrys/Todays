@@ -17,6 +17,15 @@ class CapsulePage extends ConsumerStatefulWidget {
 class _CapsulePageState extends ConsumerState<CapsulePage> {
   List<TimeCapsule>? _capsules;
 
+  /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
+  final _glass = ScrollGlass();
+
+  @override
+  void dispose() {
+    _glass.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -33,7 +42,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
     final titleController = TextEditingController();
     final contentController = TextEditingController();
     var openDate = DateTime.now().add(const Duration(days: 365));
-    final confirmed = await showGlassDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -111,7 +120,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
     await repo.markOpened(capsule.id);
     await _load();
     if (!mounted) return;
-    await showGlassDialog(
+    await showAppDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(capsule.title.isEmpty ? '给未来的信' : capsule.title),
@@ -134,7 +143,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('时光胶囊'),
-        flexibleSpace: glassAppBarBackground(context),
+        flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: capsules == null
           ? const Center(child: CircularProgressIndicator())
@@ -149,6 +158,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                   ),
                 )
               : ListView.builder(
+                  controller: _glass.controller,
                   padding: EdgeInsets.fromLTRB(
                       AppTheme.paddingPage,
                       AppTheme.topInsetWithAppBar(context),
@@ -158,16 +168,15 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                   itemBuilder: (context, index) {
                     final capsule = capsules[index];
                     final locked = !capsule.canOpen;
-                    // 滚动列表里的卡片：半透明 + 描边，不做实时模糊。
+                    // 滚动列表里的卡片：不透明纯色面，无 BackdropFilter。
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: GlassCard(
-                        blur: 0,
+                      child: PlainCard(
                         child: ListTile(
                           // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppTheme.paddingCard),
-                          leading: GlassIconBox(
+                          leading: IconBox(
                             icon: locked
                                 ? Icons.lock_outline
                                 : Icons.mail_outline,
@@ -182,7 +191,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                           trailing: capsule.isOpened ? const Text('已读') : null,
                           onTap: () => _open(capsule),
                           onLongPress: () async {
-                            final confirmed = await showGlassDialog<bool>(
+                            final confirmed = await showAppDialog<bool>(
                               context: context,
                               builder: (context) => AlertDialog(
                                 title: const Text('删除这封信？'),
