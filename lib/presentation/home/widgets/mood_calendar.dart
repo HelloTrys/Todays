@@ -5,6 +5,8 @@ import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/utils/date_utils.dart';
 
+import 'package:todays/core/theme/app_theme.dart';
+
 /// 心情月历（首页上半部分）。
 ///
 /// - 默认显示当前月份，支持左右滑动切换月份；
@@ -41,7 +43,9 @@ class MoodCalendar extends ConsumerWidget {
     final today = DateUtils2.dayOnly(DateTime.now());
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      // 与全 App 页面横向边距（20）一致：日历网格左缘、月份切换
+      // 按钮触控区左缘都落在 20 基线上。
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.paddingPage),
       child: Column(
         children: [
           // 月份切换
@@ -50,8 +54,8 @@ class MoodCalendar extends ConsumerWidget {
             children: [
               IconButton(
                 icon: const Icon(Icons.chevron_left),
-                onPressed: () => onMonthChanged(
-                    DateTime(month.year, month.month - 1, 1)),
+                onPressed: () =>
+                    onMonthChanged(DateTime(month.year, month.month - 1, 1)),
               ),
               Text(
                 '${month.year}年 ${month.month}月',
@@ -59,8 +63,8 @@ class MoodCalendar extends ConsumerWidget {
               ),
               IconButton(
                 icon: const Icon(Icons.chevron_right),
-                onPressed: () => onMonthChanged(
-                    DateTime(month.year, month.month + 1, 1)),
+                onPressed: () =>
+                    onMonthChanged(DateTime(month.year, month.month + 1, 1)),
               ),
             ],
           ),
@@ -89,8 +93,7 @@ class MoodCalendar extends ConsumerWidget {
             child: GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate:
-                  const SliverGridDelegateWithFixedCrossAxisCount(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 7,
                 mainAxisSpacing: 2,
                 crossAxisSpacing: 2,
@@ -101,13 +104,11 @@ class MoodCalendar extends ConsumerWidget {
                 final date = gridStart.add(Duration(days: index));
                 final inMonth = date.month == month.month;
                 final isToday = DateUtils2.isSameDay(date, today);
-                final isSelected =
-                    DateUtils2.isSameDay(date, selectedDate);
+                final isSelected = DateUtils2.isSameDay(date, selectedDate);
                 final mood = moods[DateUtils2.dayOnly(date)];
                 final moodDef =
                     mood == null ? null : Moods.byId(mood.moodTypeId);
-                final hasEntry =
-                    entryDates.contains(DateUtils2.dayOnly(date));
+                final hasEntry = entryDates.contains(DateUtils2.dayOnly(date));
 
                 return GestureDetector(
                   onTap: () => onDateSelected(date),
@@ -129,18 +130,11 @@ class MoodCalendar extends ConsumerWidget {
                           '${date.day}',
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: isToday
-                                ? FontWeight.w700
-                                : FontWeight.w400,
+                            fontWeight:
+                                isToday ? FontWeight.w700 : FontWeight.w400,
                             color: inMonth
-                                ? Theme.of(context)
-                                    .textTheme
-                                    .bodyLarge
-                                    ?.color
-                                : Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.color,
+                                ? Theme.of(context).textTheme.bodyLarge?.color
+                                : Theme.of(context).textTheme.bodySmall?.color,
                           ),
                         ),
                         if (hasEntry)
