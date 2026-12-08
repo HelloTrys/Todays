@@ -22,6 +22,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
   final _glass = ScrollGlass();
 
+  /// 「2026年12月8日 20:30」格式：之前直接 toString 会露出微秒。
+  static String _formatDateTime(DateTime dt) =>
+      '${dt.year}年${dt.month}月${dt.day}日 '
+      '${dt.hour.toString().padLeft(2, '0')}:'
+      '${dt.minute.toString().padLeft(2, '0')}';
+
   @override
   void dispose() {
     _glass.dispose();
@@ -44,11 +50,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             onPressed: () async {
               final entry = entryAsync.valueOrNull;
               if (entry == null) return;
-              await Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => EditorPage(
-                      initialDate: entry.entryDate, editingEntry: entry),
-                ),
+              await pushPage(
+                context,
+                EditorPage(
+                    initialDate: entry.entryDate, editingEntry: entry),
               );
               ref.invalidate(entryByIdProvider(widget.entryId));
               refreshHome(ref);
@@ -132,14 +137,35 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                                   insetPadding: const EdgeInsets.all(20),
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(20),
-                                    child: Image.file(File(path)),
+                                    child: Image.file(
+                                      File(path),
+                                      errorBuilder: (_, __, ___) =>
+                                          Container(
+                                        height: 200,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .surfaceContainerHighest,
+                                        alignment: Alignment.center,
+                                        child: const Icon(Icons.broken_image,
+                                            size: 40),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               );
                             },
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: Image.file(File(path)),
+                              child: Image.file(
+                                File(path),
+                                errorBuilder: (_, __, ___) => Container(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHighest,
+                                  alignment: Alignment.center,
+                                  child: const Icon(Icons.broken_image),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -155,7 +181,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     ],
                     const SizedBox(height: 16),
                     Text(
-                      '创建于 ${entry.createdAt}　更新于 ${entry.updatedAt}',
+                      '创建于 ${_formatDateTime(entry.createdAt)}　更新于 ${_formatDateTime(entry.updatedAt)}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
