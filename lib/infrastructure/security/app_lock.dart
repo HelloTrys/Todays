@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/domain/repositories/repositories.dart';
@@ -18,6 +17,10 @@ class AppLockService {
 
   Future<bool> get isEnabled async =>
       (await _settings.get(SettingKeys.appLockEnabled)) == 'true';
+
+  /// 是否已设 PIN（有哈希才算真能锁；只开了开关、没设 PIN 时不锁）。
+  Future<bool> get hasPin async =>
+      (await _settings.get(SettingKeys.appLockPinHash)) != null;
 
   Future<void> setEnabled(bool enabled) =>
       _settings.set(SettingKeys.appLockEnabled, enabled.toString());
@@ -38,7 +41,8 @@ class AppLockService {
   Future<bool> get canUseBiometric async {
     try {
       return await _auth.canCheckBiometrics;
-    } on PlatformException {
+    } catch (_) {
+      // 无生物识别硬件、没给权限、测试环境缺插件都返回 false，不抛异常。
       return false;
     }
   }
@@ -49,7 +53,7 @@ class AppLockService {
         localizedReason: '解锁 Todays',
         options: const AuthenticationOptions(biometricOnly: true),
       );
-    } on PlatformException {
+    } catch (_) {
       return false;
     }
   }
