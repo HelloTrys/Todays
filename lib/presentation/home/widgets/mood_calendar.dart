@@ -4,6 +4,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/utils/date_utils.dart';
+import 'package:todays/presentation/home/widgets/year_month_picker.dart';
 
 /// 心情月历（首页上半部分，包在纯色面板里，自身不再留横向边距）。
 ///
@@ -42,7 +43,7 @@ class MoodCalendar extends ConsumerWidget {
 
     return Column(
       children: [
-        // 月份切换
+        // 月份切换：点中间年月标题弹出快速选择器（滚轮选年 + 点选月 + 手动输入）
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -51,9 +52,31 @@ class MoodCalendar extends ConsumerWidget {
               onPressed: () =>
                   onMonthChanged(DateTime(month.year, month.month - 1, 1)),
             ),
-            Text(
-              '${month.year}年 ${month.month}月',
-              style: Theme.of(context).textTheme.titleMedium,
+            InkWell(
+              onTap: () async {
+                final picked = await showYearMonthPicker(context, month);
+                if (picked != null) onMonthChanged(picked);
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${month.year}年 ${month.month}月',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.arrow_drop_down,
+                      size: 20,
+                      color: Theme.of(context).textTheme.bodySmall?.color,
+                    ),
+                  ],
+                ),
+              ),
             ),
             IconButton(
               icon: const Icon(Icons.chevron_right),
