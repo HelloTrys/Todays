@@ -210,7 +210,9 @@ class AppTheme {
         thickness: 1,
       ),
       listTileTheme: const ListTileThemeData(
-        contentPadding: EdgeInsets.zero,
+        // 左右 20：与全页边距基线对齐。之前是 EdgeInsets.zero，导致
+        // 底部选项单（主题/每周起始日）里的文字直接贴到弹窗边缘。
+        contentPadding: EdgeInsets.symmetric(horizontal: 20),
       ),
       appBarTheme: const AppBarTheme(
         // 透明 AppBar：导航栏底色由各页 flexibleSpace 的
@@ -365,7 +367,9 @@ class AppTheme {
         thickness: 1,
       ),
       listTileTheme: const ListTileThemeData(
-        contentPadding: EdgeInsets.zero,
+        // 左右 20：与全页边距基线对齐。之前是 EdgeInsets.zero，导致
+        // 底部选项单（主题/每周起始日）里的文字直接贴到弹窗边缘。
+        contentPadding: EdgeInsets.symmetric(horizontal: 20),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
