@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 
@@ -177,7 +178,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         _imagePaths.isEmpty) {
       return true;
     }
-    final result = await showDialog<bool>(
+    final result = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('放弃编辑？'),
@@ -214,6 +215,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         extendBodyBehindAppBar: true,
         appBar: AppBar(
           title: Text(_isEditing ? '编辑日记' : '写日记'),
+          flexibleSpace: glassAppBarBackground(context),
           actions: [
             TextButton(
               // 文字右缘落在 20 基线上，与正文右缘对齐。
@@ -228,13 +230,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         body: ListView(
           padding: AppTheme.pagePadding(context),
           children: [
-            // 日期选择
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.calendar_today_outlined),
-              title: Text(DateUtils2.formatFull(_entryDate)),
-              subtitle: Text(DateUtils2.weekdayZh(_entryDate)),
-              trailing: const Icon(Icons.chevron_right),
+            // 日期选择：磨玻璃卡片行，图标盒子与设置页统一规格。
+            GlassCard(
+              blur: AppTheme.glassBlur,
+              padding: const EdgeInsets.all(AppTheme.paddingCard),
               onTap: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -247,8 +246,39 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   await _loadCurrentMood();
                 }
               },
+              child: Row(
+                children: [
+                  const GlassIconBox(icon: Icons.calendar_today_outlined),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          DateUtils2.formatFull(_entryDate),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          DateUtils2.weekdayZh(_entryDate),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Theme.of(context).textTheme.bodySmall?.color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: Theme.of(context).textTheme.bodySmall?.color,
+                  ),
+                ],
+              ),
             ),
-            const Divider(),
+            const SizedBox(height: 16),
             // 心情选择
             Text('今天的心情', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
@@ -274,24 +304,32 @@ class _EditorPageState extends ConsumerState<EditorPage> {
               ),
             ),
             const SizedBox(height: 16),
-            // 标题
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(
-                hintText: '标题（可选）',
-                border: InputBorder.none,
+            // 标题 + 正文：同一张磨玻璃卡片，中间细分隔线。
+            GlassCard(
+              blur: 8,
+              padding: const EdgeInsets.all(AppTheme.paddingCard),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _titleController,
+                    decoration: const InputDecoration(
+                      hintText: '标题（可选）',
+                      border: InputBorder.none,
+                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const Divider(height: 1),
+                  TextField(
+                    controller: _contentController,
+                    decoration: const InputDecoration(
+                      hintText: '写下此刻的想法…',
+                      border: InputBorder.none,
+                    ),
+                    maxLines: null,
+                    minLines: 8,
+                  ),
+                ],
               ),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            // 正文
-            TextField(
-              controller: _contentController,
-              decoration: const InputDecoration(
-                hintText: '写下此刻的想法…',
-                border: InputBorder.none,
-              ),
-              maxLines: null,
-              minLines: 8,
             ),
             const SizedBox(height: 16),
             // 标签
@@ -399,7 +437,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   Future<String?> _askTagName() async {
     final controller = TextEditingController();
-    return showDialog<String>(
+    return showGlassDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('新建标签'),
