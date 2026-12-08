@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/domain/repositories/repositories.dart';
@@ -21,7 +22,10 @@ class StatsPage extends ConsumerWidget {
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: const Text('心情统计')),
+      appBar: AppBar(
+        title: const Text('心情统计'),
+        flexibleSpace: glassAppBarBackground(context),
+      ),
       body: FutureBuilder<_Stats>(
         future: _loadStats(diaryRepo, moodRepo, year),
         builder: (context, snapshot) {
@@ -72,15 +76,20 @@ class StatsPage extends ConsumerWidget {
               const SizedBox(height: 20),
               Text('年度心情图', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
-              _YearGrid(
-                year: year,
-                moods: stats.yearMoods,
-                onDateTap: (date) {
-                  ref.read(selectedDateProvider.notifier).state = date;
-                  ref.read(visibleMonthProvider.notifier).state =
-                      DateTime(date.year, date.month, 1);
-                  Navigator.of(context).pop();
-                },
+              // 年度心情图：整张磨玻璃面板。
+              GlassCard(
+                blur: 8,
+                padding: const EdgeInsets.all(12),
+                child: _YearGrid(
+                  year: year,
+                  moods: stats.yearMoods,
+                  onDateTap: (date) {
+                    ref.read(selectedDateProvider.notifier).state = date;
+                    ref.read(visibleMonthProvider.notifier).state =
+                        DateTime(date.year, date.month, 1);
+                    Navigator.of(context).pop();
+                  },
+                ),
               ),
               const SizedBox(height: 8),
               Text('点击任意一天可回到首页查看当日日记',
@@ -167,16 +176,15 @@ class StatsPage extends ConsumerWidget {
 
   Widget _statCard(BuildContext context, String label, String value) {
     return Expanded(
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Column(
-            children: [
-              Text(value, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(label, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
+      child: GlassCard(
+        blur: 8,
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Column(
+          children: [
+            Text(value, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ],
         ),
       ),
     );
