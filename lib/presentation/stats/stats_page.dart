@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/domain/repositories/repositories.dart';
@@ -18,6 +19,8 @@ class StatsPage extends ConsumerWidget {
     final diaryRepo = ref.watch(diaryRepositoryProvider);
     final moodRepo = ref.watch(moodRepositoryProvider);
     return Scaffold(
+      // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('心情统计')),
       body: FutureBuilder<_Stats>(
         future: _loadStats(diaryRepo, moodRepo, year),
@@ -30,7 +33,7 @@ class StatsPage extends ConsumerWidget {
           }
           final stats = snapshot.data!;
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+            padding: AppTheme.pagePadding(context),
             children: [
               _summaryRow(context, stats),
               const SizedBox(height: 20),
@@ -44,9 +47,7 @@ class StatsPage extends ConsumerWidget {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     children: [
-                      SizedBox(
-                          width: 56,
-                          child: Text(def?.name ?? e.key)),
+                      SizedBox(width: 56, child: Text(def?.name ?? e.key)),
                       Expanded(
                         child: LinearProgressIndicator(
                           value: e.value / total,
@@ -59,14 +60,17 @@ class StatsPage extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text('${e.value} 天'),
+                      // 天数定宽右对齐：位数不同时进度条右缘仍在同一基线上。
+                      SizedBox(
+                        width: 48,
+                        child: Text('${e.value} 天', textAlign: TextAlign.right),
+                      ),
                     ],
                   ),
                 );
               }),
               const SizedBox(height: 20),
-              Text('年度心情图',
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text('年度心情图', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               _YearGrid(
                 year: year,
@@ -96,8 +100,7 @@ class StatsPage extends ConsumerWidget {
     final yearStart = DateTime(year, 1, 1);
     final yearEnd = DateTime(year, 12, 31);
     final weekMoods = await moodRepo.getMoodsInRange(weekStart, now);
-    final monthMoods =
-        await moodRepo.getMoodsInRange(monthStart, now);
+    final monthMoods = await moodRepo.getMoodsInRange(monthStart, now);
     final yearMoods = await moodRepo.getMoodsInRange(yearStart, yearEnd);
     final totalEntries = await diaryRepo.countEntries();
     final counts = <String, int>{};
@@ -118,9 +121,7 @@ class StatsPage extends ConsumerWidget {
       monthCounts: _count(monthMoods),
       yearCounts: counts,
       yearTotal: yearMoods.length,
-      yearMoods: {
-        for (final m in yearMoods) DateUtils2.dayOnly(m.date): m
-      },
+      yearMoods: {for (final m in yearMoods) DateUtils2.dayOnly(m.date): m},
       topMoodName:
           topMood == null ? '—' : (Moods.byId(topMood!)?.name ?? topMood!),
       streakDays: streak,
@@ -139,9 +140,7 @@ class StatsPage extends ConsumerWidget {
   /// 连续记录天数：从今天往前数，有心情或日记的连续天数。
   /// 简化实现：按心情记录连续天数计算（日记无心情的日子不计入）。
   int _streak(List<DailyMood> yearMoods) {
-    final dates = yearMoods
-        .map((m) => DateUtils2.dayOnly(m.date))
-        .toSet();
+    final dates = yearMoods.map((m) => DateUtils2.dayOnly(m.date)).toSet();
     var day = DateUtils2.dayOnly(DateTime.now());
     var streak = 0;
     if (!dates.contains(day)) {
@@ -173,8 +172,7 @@ class StatsPage extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 16),
           child: Column(
             children: [
-              Text(value,
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text(value, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(label, style: Theme.of(context).textTheme.bodySmall),
             ],
@@ -240,9 +238,7 @@ class _YearGrid extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               color: def?.color ??
-                  Theme.of(context)
-                      .colorScheme
-                      .surfaceContainerHighest,
+                  Theme.of(context).colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
