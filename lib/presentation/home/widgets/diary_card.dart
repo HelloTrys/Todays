@@ -16,9 +16,8 @@ class DiaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final time =
         '${entry.createdAt.hour.toString().padLeft(2, '0')}:${entry.createdAt.minute.toString().padLeft(2, '0')}';
-    // 滚动列表里的卡片：半透明 + 描边 + 高光，不做实时模糊，保证滚动流畅。
-    return GlassCard(
-      blur: 0,
+    // 滚动列表里的卡片：不透明纯色面 + 细边框 + 极淡阴影，无 BackdropFilter，保证滚动流畅。
+    return PlainCard(
       padding: const EdgeInsets.all(16),
       onTap: () {
         Navigator.of(context).push(
