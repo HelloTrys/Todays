@@ -13,7 +13,7 @@ import 'package:todays/presentation/home/widgets/year_month_picker.dart';
 /// - 有心情的日期显示心情颜色（圆形背景）；
 /// - 有日记的日期显示小圆点；
 /// - 周起始日可在设置中切换（周日 / 周一）。
-class MoodCalendar extends ConsumerWidget {
+class MoodCalendar extends ConsumerStatefulWidget {
   const MoodCalendar({
     super.key,
     required this.month,
@@ -28,7 +28,26 @@ class MoodCalendar extends ConsumerWidget {
   final ValueChanged<DateTime> onDateSelected;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MoodCalendar> createState() => _MoodCalendarState();
+}
+
+class _MoodCalendarState extends ConsumerState<MoodCalendar> {
+  /// 月份切换方向：1 = 往后翻月（新月从右侧滑入），-1 = 往前翻月。
+  int _direction = 1;
+
+  @override
+  void didUpdateWidget(covariant MoodCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.month != oldWidget.month) {
+      _direction = widget.month.isAfter(oldWidget.month) ? 1 : -1;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = this.ref;
+    final month = widget.month;
+    final selectedDate = widget.selectedDate;
     final weekStartDay = ref.watch(weekStartDayProvider);
     final moodsAsync = ref.watch(monthMoodsProvider(month));
     final entryDatesAsync = ref.watch(monthEntryDatesProvider(month));
@@ -49,13 +68,13 @@ class MoodCalendar extends ConsumerWidget {
           children: [
             IconButton(
               icon: const Icon(Icons.chevron_left),
-              onPressed: () =>
-                  onMonthChanged(DateTime(month.year, month.month - 1, 1)),
+              onPressed: () => widget.onMonthChanged(
+                  DateTime(month.year, month.month - 1, 1)),
             ),
             InkWell(
               onTap: () async {
                 final picked = await showYearMonthPicker(context, month);
-                if (picked != null) onMonthChanged(picked);
+                if (picked != null) widget.onMonthChanged(picked);
               },
               borderRadius: BorderRadius.circular(8),
               child: Padding(
@@ -80,97 +99,144 @@ class MoodCalendar extends ConsumerWidget {
             ),
             IconButton(
               icon: const Icon(Icons.chevron_right),
-              onPressed: () =>
-                  onMonthChanged(DateTime(month.year, month.month + 1, 1)),
+              onPressed: () => widget.onMonthChanged(
+                  DateTime(month.year, month.month + 1, 1)),
             ),
           ],
         ),
-        // 星期头
-        Row(
-          children: weekdays
-              .map((w) => Expanded(
-                    child: Center(
-                      child:
-                          Text(w, style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                  ))
-              .toList(),
-        ),
-        const SizedBox(height: 4),
-        // 6 行 x 7 列日期格，支持左右滑动切月
-        GestureDetector(
-          onHorizontalDragEnd: (details) {
-            final velocity = details.primaryVelocity ?? 0;
-            if (velocity < 0) {
-              onMonthChanged(DateTime(month.year, month.month + 1, 1));
-            } else if (velocity > 0) {
-              onMonthChanged(DateTime(month.year, month.month - 1, 1));
-            }
+        // 月份切换动画：新月份的星期头 + 日期格淡入 + 轻微横向滑动，
+        // 滑动方向与翻月方向一致（300ms）。
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 300),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: Offset(0.08 * _direction, 0),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
           },
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              mainAxisSpacing: 2,
-              crossAxisSpacing: 2,
-              childAspectRatio: 1,
-            ),
-            itemCount: 42,
-            itemBuilder: (context, index) {
-              final date = gridStart.add(Duration(days: index));
-              final inMonth = date.month == month.month;
-              final isToday = DateUtils2.isSameDay(date, today);
-              final isSelected = DateUtils2.isSameDay(date, selectedDate);
-              final mood = moods[DateUtils2.dayOnly(date)];
-              final moodDef = mood == null ? null : Moods.byId(mood.moodTypeId);
-              final hasEntry = entryDates.contains(DateUtils2.dayOnly(date));
-
-              return GestureDetector(
-                onTap: () => onDateSelected(date),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  decoration: BoxDecoration(
-                    color: moodDef?.color.withOpacity(0.35),
-                    shape: BoxShape.circle,
-                    border: isSelected
-                        ? Border.all(
-                            color: Theme.of(context).colorScheme.primary,
-                            width: 2)
-                        : null,
+          child: Column(
+            key: ValueKey(month),
+            children: [
+              // 星期头
+              Row(
+                children: weekdays
+                    .map((w) => Expanded(
+                          child: Center(
+                            child: Text(w,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall),
+                          ),
+                        ))
+                    .toList(),
+              ),
+              const SizedBox(height: 4),
+              // 6 行 x 7 列日期格，支持左右滑动切月
+              GestureDetector(
+                onHorizontalDragEnd: (details) {
+                  final velocity = details.primaryVelocity ?? 0;
+                  if (velocity < 0) {
+                    widget.onMonthChanged(
+                        DateTime(month.year, month.month + 1, 1));
+                  } else if (velocity > 0) {
+                    widget.onMonthChanged(
+                        DateTime(month.year, month.month - 1, 1));
+                  }
+                },
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    mainAxisSpacing: 2,
+                    crossAxisSpacing: 2,
+                    childAspectRatio: 1,
                   ),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Text(
-                        '${date.day}',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight:
-                              isToday ? FontWeight.w700 : FontWeight.w400,
-                          color: inMonth
-                              ? Theme.of(context).textTheme.bodyLarge?.color
-                              : Theme.of(context).textTheme.bodySmall?.color,
+                  itemCount: 42,
+                  itemBuilder: (context, index) {
+                    final date = gridStart.add(Duration(days: index));
+                    final inMonth = date.month == month.month;
+                    final isToday = DateUtils2.isSameDay(date, today);
+                    final isSelected =
+                        DateUtils2.isSameDay(date, selectedDate);
+                    final mood = moods[DateUtils2.dayOnly(date)];
+                    final moodDef =
+                        mood == null ? null : Moods.byId(mood.moodTypeId);
+                    final hasEntry =
+                        entryDates.contains(DateUtils2.dayOnly(date));
+
+                    return GestureDetector(
+                      onTap: () => widget.onDateSelected(date),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        decoration: BoxDecoration(
+                          color: moodDef?.color.withOpacity(0.35),
+                          shape: BoxShape.circle,
+                          border: isSelected
+                              ? Border.all(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .primary,
+                                  width: 2)
+                              : null,
+                        ),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Text(
+                              '${date.day}',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: isToday
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                                color: inMonth
+                                    ? Theme.of(context)
+                                        .textTheme
+                                        .bodyLarge
+                                        ?.color
+                                    : Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.color,
+                              ),
+                            ),
+                            if (hasEntry)
+                              Positioned(
+                                bottom: 4,
+                                child: Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: moodDef?.color ??
+                                        Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      if (hasEntry)
-                        Positioned(
-                          bottom: 4,
-                          child: Container(
-                            width: 5,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: moodDef?.color ??
-                                  Theme.of(context).colorScheme.primary,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
+              ),
+            ],
           ),
         ),
       ],
