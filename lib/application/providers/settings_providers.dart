@@ -64,28 +64,3 @@ class WeekStartNotifier extends StateNotifier<int> {
     await repo.set(SettingKeys.weekStartDay, day.toString());
   }
 }
-
-/// 每日一句开关。
-final dailyQuoteEnabledProvider =
-    StateNotifierProvider<DailyQuoteNotifier, bool>(
-        (ref) => DailyQuoteNotifier(ref));
-
-class DailyQuoteNotifier extends StateNotifier<bool> {
-  DailyQuoteNotifier(this._ref) : super(true) {
-    _load();
-  }
-
-  final Ref _ref;
-
-  Future<void> _load() async {
-    final repo = _ref.read(settingsRepositoryProvider);
-    final value = await repo.get(SettingKeys.dailyQuoteEnabled);
-    state = value != 'false';
-  }
-
-  Future<void> setEnabled(bool enabled) async {
-    state = enabled;
-    final repo = _ref.read(settingsRepositoryProvider);
-    await repo.set(SettingKeys.dailyQuoteEnabled, enabled.toString());
-  }
-}
