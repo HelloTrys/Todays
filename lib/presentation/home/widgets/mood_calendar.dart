@@ -32,17 +32,6 @@ class MoodCalendar extends ConsumerStatefulWidget {
 }
 
 class _MoodCalendarState extends ConsumerState<MoodCalendar> {
-  /// 月份切换方向：1 = 往后翻月（新月从右侧滑入），-1 = 往前翻月。
-  int _direction = 1;
-
-  @override
-  void didUpdateWidget(covariant MoodCalendar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.month != oldWidget.month) {
-      _direction = widget.month.isAfter(oldWidget.month) ? 1 : -1;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final ref = this.ref;
@@ -104,31 +93,9 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
             ),
           ],
         ),
-        // 月份切换动画：新月份的星期头 + 日期格淡入 + 轻微横向滑动，
-        // 滑动方向与翻月方向一致（300ms）。
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 300),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            final curved = CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-            );
-            return FadeTransition(
-              opacity: curved,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: Offset(0.08 * _direction, 0),
-                  end: Offset.zero,
-                ).animate(curved),
-                child: child,
-              ),
-            );
-          },
-          child: Column(
-            key: ValueKey(month),
-            children: [
+        // 星期头 + 日期格：切换月份时直接切换，无过渡动画。
+        Column(
+          children: [
               // 星期头
               Row(
                 children: weekdays
@@ -238,7 +205,6 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
               ),
             ],
           ),
-        ),
       ],
     );
   }
