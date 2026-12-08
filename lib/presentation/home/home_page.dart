@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/daily_quote_loader.dart';
@@ -25,16 +26,21 @@ class HomePage extends ConsumerWidget {
     final quoteEnabled = ref.watch(dailyQuoteEnabledProvider);
 
     return Scaffold(
+      // 内容延伸到状态栏区域：顶部不留 SafeArea，品牌栏自己留出
+      // 状态栏高度，背景（脚手架底色）透过透明状态栏显示。
       body: SafeArea(
+        top: false,
         child: Column(
           children: [
             // ---- 顶部品牌栏 ----
+            // 右侧留 8：设置图标字形右缘落在 20 基线上（8 内边距 +
+            // 图标按钮 8 内边距 + 字形 12 内缩 = 20），与左侧文字对齐。
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 12, 4),
+              padding: EdgeInsets.fromLTRB(AppTheme.paddingPage,
+                  MediaQuery.paddingOf(context).top + 8, 8, 4),
               child: Row(
                 children: [
-                  Text('Todays',
-                      style: Theme.of(context).textTheme.titleLarge),
+                  Text('Todays', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(width: 8),
                   Text(
                     '${month.year}年${month.month}月',
@@ -56,8 +62,7 @@ class HomePage extends ConsumerWidget {
                     tooltip: '设置',
                     onPressed: () {
                       Navigator.of(context).push(
-                        MaterialPageRoute(
-                            builder: (_) => const SettingsPage()),
+                        MaterialPageRoute(builder: (_) => const SettingsPage()),
                       );
                     },
                   ),
@@ -89,16 +94,14 @@ class HomePage extends ConsumerWidget {
             ),
             Expanded(
               child: entriesAsync.when(
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) => Center(child: Text('读取失败：$e')),
                 data: (entries) {
                   if (entries.isEmpty) {
                     return const _EmptyState();
                   }
                   return ListView.builder(
-                    padding:
-                        const EdgeInsets.fromLTRB(20, 4, 20, 96),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
                     itemCount: entries.length,
                     itemBuilder: (context, index) {
                       return Padding(
@@ -145,8 +148,7 @@ class _DayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mood = moodAsync.valueOrNull;
-    final moodDef =
-        mood == null ? null : Moods.byId(mood.moodTypeId as String);
+    final moodDef = mood == null ? null : Moods.byId(mood.moodTypeId as String);
     final count = countAsync.valueOrNull?.length ?? 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
@@ -162,8 +164,7 @@ class _DayHeader extends StatelessWidget {
           const Spacer(),
           if (moodDef != null)
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: moodDef.color.withOpacity(0.2),
                 borderRadius: BorderRadius.circular(20),
