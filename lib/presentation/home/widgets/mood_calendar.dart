@@ -112,18 +112,32 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
           switchInCurve: Curves.easeOut,
           switchOutCurve: Curves.easeOut,
           transitionBuilder: (Widget child, Animation<double> animation) {
-            // 进入的月份从一侧平移滑入，退出的月份向另一侧平移滑出，
-            // 两者同向移动，像卡片左右滑动。
-            final isOutgoing = animation.status == AnimationStatus.reverse;
-            final begin = isOutgoing
-                ? Offset.zero
-                : Offset(_direction.toDouble(), 0);
-            final end = isOutgoing
-                ? Offset(-_direction.toDouble(), 0)
-                : Offset.zero;
-            return SlideTransition(
-              position:
-                  Tween<Offset>(begin: begin, end: end).animate(animation),
+            // 平面左右平移（只有平移，无淡入淡出、无缩放、无旋转），
+            // 方向与翻月方向一致，像卡片左右滑动。
+            //
+            // 注意：不能用 SlideTransition + 固定 tween——AnimatedSwitcher 会
+            // 缓存每个子项的过渡 widget，退场时不会重新执行 transitionBuilder，
+            // 所以按 animation.status 区分入场/退场的 tween 在退场时根本不会
+            // 生效，旧月份会被冻结成入场方向的 tween、退场走向与入场同一侧，
+            // 这就是上一轮方向反了的根因。这里改用 AnimatedBuilder 每帧实时
+            // 求值：入场（forward）从 +direction 侧滑入原位；退场（reverse）
+            // 从原位滑向 -direction 侧，两者同向移动。
+            return AnimatedBuilder(
+              animation: animation,
+              builder: (context, child) {
+                final t = animation.value;
+                final isOutgoing =
+                    animation.status == AnimationStatus.reverse;
+                final dx = isOutgoing
+                    ? -_direction * (1 - t)
+                    : _direction * (1 - t);
+                // FractionalTranslation 按子项尺寸比例平移（与 SlideTransition
+                // 同义），Transform.translate 的 offset 是逻辑像素、不能用。
+                return FractionalTranslation(
+                  translation: Offset(dx, 0),
+                  child: child,
+                );
+              },
               child: child,
             );
           },
