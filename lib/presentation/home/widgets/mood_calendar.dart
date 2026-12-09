@@ -32,6 +32,18 @@ class MoodCalendar extends ConsumerStatefulWidget {
 }
 
 class _MoodCalendarState extends ConsumerState<MoodCalendar> {
+  /// 切换方向：1 表示往后翻月（新月份从右侧平移滑入），
+  /// -1 表示往前翻月（新月份从左侧平移滑入）。
+  int _direction = 1;
+
+  @override
+  void didUpdateWidget(covariant MoodCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.month != oldWidget.month) {
+      _direction = widget.month.isAfter(oldWidget.month) ? 1 : -1;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ref = this.ref;
@@ -93,9 +105,31 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
             ),
           ],
         ),
-        // 星期头 + 日期格：切换月份时直接切换，无过渡动画。
-        Column(
-          children: [
+        // 星期头 + 日期格：切换月份时平面左右平移滑入/滑出
+        //（只有平移，无淡入淡出、无缩放、无旋转），方向与翻月方向一致。
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeOut,
+          transitionBuilder: (Widget child, Animation<double> animation) {
+            // 进入的月份从一侧平移滑入，退出的月份向另一侧平移滑出，
+            // 两者同向移动，像卡片左右滑动。
+            final isOutgoing = animation.status == AnimationStatus.reverse;
+            final begin = isOutgoing
+                ? Offset.zero
+                : Offset(_direction.toDouble(), 0);
+            final end = isOutgoing
+                ? Offset(-_direction.toDouble(), 0)
+                : Offset.zero;
+            return SlideTransition(
+              position:
+                  Tween<Offset>(begin: begin, end: end).animate(animation),
+              child: child,
+            );
+          },
+          child: Column(
+            key: ValueKey(month),
+            children: [
               // 星期头
               Row(
                 children: weekdays
@@ -205,6 +239,7 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
               ),
             ],
           ),
+        ),
       ],
     );
   }
