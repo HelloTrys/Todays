@@ -150,10 +150,16 @@ class _ScaleFabState extends State<_ScaleFab> {
         scale: _scale,
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
-        child: FloatingActionButton(
-          onPressed: widget.onPressed,
-          tooltip: '写日记',
-          child: const Icon(Icons.add),
+        // 玻璃外壳 + 半透明主色：列表从按钮背后滑过时透出轻微模糊。
+        child: GlassFabShell(
+          child: FloatingActionButton(
+            onPressed: widget.onPressed,
+            tooltip: '写日记',
+            backgroundColor:
+                Theme.of(context).colorScheme.primary.withOpacity(0.86),
+            highlightElevation: 0,
+            child: const Icon(Icons.add),
+          ),
         ),
       ),
     );
