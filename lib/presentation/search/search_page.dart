@@ -128,6 +128,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
               child: Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: tags.map((tag) {
                   final selected = _selectedTags.contains(tag.name);
                   return FilterChip(
@@ -154,6 +155,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
               child: Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: types.map((type) {
                   final selected = _selectedMoodId == type.id;
                   return ChoiceChip(
