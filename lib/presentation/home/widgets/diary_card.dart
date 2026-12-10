@@ -36,10 +36,11 @@ class DiaryCard extends StatelessWidget {
                 ),
               ),
               Text(time, style: Theme.of(context).textTheme.bodySmall),
-              // 图标按钮字形左右各内缩 12，右移 12 后字形右缘落在
-              // 卡片内边距（16）基线上，与标题左缘对齐。
+              // 图标按钮字形左右各内缩 14，右移 14 后字形右缘正好落在
+              // 卡片内边距（16）基线上，与标题左缘对齐。之前右移 12，
+              // 字形右缘还在基线内侧 2px。
               Transform.translate(
-                offset: const Offset(12, 0),
+                offset: const Offset(14, 0),
                 child: PopupMenuButton<String>(
                   icon: const Icon(Icons.more_horiz, size: 20),
                   onSelected: (value) async {
@@ -72,6 +73,7 @@ class DiaryCard extends StatelessWidget {
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
+              runSpacing: 6,
               children: entry.tags
                   .map((t) => Chip(
                         label: Text(t, style: const TextStyle(fontSize: 12)),
