@@ -162,8 +162,7 @@ class AppDatabase extends _$AppDatabase {
           }
           for (final name in DefaultTags.names) {
             await into(diaryTags).insert(
-              DiaryTagsCompanion.insert(
-                  name: name, createdAt: DateTime.now()),
+              DiaryTagsCompanion.insert(name: name, createdAt: DateTime.now()),
               mode: InsertMode.insertOrIgnore,
             );
           }
@@ -214,7 +213,8 @@ class DiaryDao extends DatabaseAccessor<AppDatabase> with _$DiaryDaoMixin {
     return (select(diaryEntries)
           ..where((t) => t.title.like(like) | t.content.like(like))
           ..orderBy([
-            (t) => OrderingTerm(expression: t.entryDate, mode: OrderingMode.desc)
+            (t) =>
+                OrderingTerm(expression: t.entryDate, mode: OrderingMode.desc)
           ]))
         .get();
   }
@@ -278,8 +278,7 @@ class DiaryDao extends DatabaseAccessor<AppDatabase> with _$DiaryDaoMixin {
 
   Future<void> setEntryImages(int entryId, List<String> paths) async {
     await transaction(() async {
-      await (delete(diaryImages)..where((t) => t.entryId.equals(entryId)))
-          .go();
+      await (delete(diaryImages)..where((t) => t.entryId.equals(entryId))).go();
       for (final path in paths) {
         await into(diaryImages).insert(
           DiaryImagesCompanion.insert(
@@ -306,14 +305,30 @@ class MoodDao extends DatabaseAccessor<AppDatabase> with _$MoodDaoMixin {
     final e = DateUtils2.dayOnly(end);
     return (select(dailyMoods)
           ..where((t) =>
-              t.date.isBiggerOrEqualValue(s) & t.date.isSmallerThanValue(
-                  e.add(const Duration(days: 1))))
+              t.date.isBiggerOrEqualValue(s) &
+              t.date.isSmallerThanValue(e.add(const Duration(days: 1))))
           ..orderBy([(t) => OrderingTerm(expression: t.date)]))
         .get();
   }
 
+  /// 一天只一个主心情：按 date 唯一键做 upsert。
+  ///
+  /// 注意：不能用 insertOnConflictUpdate——它生成的 ON CONFLICT 只针对主键
+  /// id，而 DailyMoods 的唯一约束在 date 列上；同一天第二次写入会报
+  /// UNIQUE constraint failed: daily_moods.date。编辑器保存第二篇日记时
+  /// 会复写当天心情，正好撞上这个问题（见 test/same_day_diary_test.dart）。
   Future<void> upsertMood(DailyMoodsCompanion mood) =>
-      into(dailyMoods).insertOnConflictUpdate(mood);
+      into(dailyMoods).insert(
+        mood,
+        onConflict: DoUpdate(
+          (_) => DailyMoodsCompanion(
+            moodTypeId: mood.moodTypeId,
+            note: mood.note,
+            updatedAt: mood.updatedAt,
+          ),
+          target: [dailyMoods.date],
+        ),
+      );
 
   Future<void> deleteMood(DateTime date) => (delete(dailyMoods)
         ..where((t) => t.date.equals(DateUtils2.dayOnly(date))))
@@ -343,7 +358,8 @@ class TagDao extends DatabaseAccessor<AppDatabase> with _$TagDaoMixin {
 
 /// 设置 DAO。
 @DriftAccessor(tables: [AppSettings])
-class SettingsDao extends DatabaseAccessor<AppDatabase> with _$SettingsDaoMixin {
+class SettingsDao extends DatabaseAccessor<AppDatabase>
+    with _$SettingsDaoMixin {
   SettingsDao(super.db);
 
   Future<String?> getValue(String key) async {
@@ -381,8 +397,7 @@ class PluginDao extends DatabaseAccessor<AppDatabase> with _$PluginDaoMixin {
           .write(PluginRegistryCompanion(enabled: Value(enabled)));
 
   Future<List<PluginPermission>> permissionsOf(String pluginId) =>
-      (select(pluginPermissions)
-            ..where((t) => t.pluginId.equals(pluginId)))
+      (select(pluginPermissions)..where((t) => t.pluginId.equals(pluginId)))
           .get();
 
   Future<void> setPermission(
@@ -397,8 +412,7 @@ class PluginDao extends DatabaseAccessor<AppDatabase> with _$PluginDaoMixin {
 
   Future<String?> storageGet(String pluginId, String key) async {
     final row = await (select(pluginStorage)
-          ..where((t) =>
-              t.pluginId.equals(pluginId) & t.key.equals(key)))
+          ..where((t) => t.pluginId.equals(pluginId) & t.key.equals(key)))
         .getSingleOrNull();
     return row?.value;
   }
@@ -418,12 +432,11 @@ class PluginDao extends DatabaseAccessor<AppDatabase> with _$PluginDaoMixin {
 class CapsuleDao extends DatabaseAccessor<AppDatabase> with _$CapsuleDaoMixin {
   CapsuleDao(super.db);
 
-  Future<List<TimeCapsule>> allCapsules() =>
-      (select(timeCapsules)
-            ..orderBy([
-              (t) => OrderingTerm(expression: t.openDate),
-            ]))
-          .get();
+  Future<List<TimeCapsule>> allCapsules() => (select(timeCapsules)
+        ..orderBy([
+          (t) => OrderingTerm(expression: t.openDate),
+        ]))
+      .get();
 
   Future<int> insertCapsule(TimeCapsulesCompanion capsule) =>
       into(timeCapsules).insert(capsule);
