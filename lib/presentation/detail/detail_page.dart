@@ -104,9 +104,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             controller: _glass.controller,
             padding: AppTheme.pagePadding(context),
             children: [
-              // 正文整体一张纯色卡片。
+              // 正文整体一张纯色卡片，内边距与全 App 卡片基线一致（16）。
               PlainCard(
-                padding: const EdgeInsets.all(AppTheme.paddingCard + 4),
+                padding: const EdgeInsets.all(AppTheme.paddingCard),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -172,10 +172,20 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     ],
                     if (entry.tags.isNotEmpty) ...[
                       const SizedBox(height: 8),
+                      // 标签样式与日记卡片同款（12 号字、无内边距、紧凑触摸区），
+                      // 之前是默认 Chip（14 号字 + 默认内边距），比卡片里的大一圈。
                       Wrap(
                         spacing: 6,
+                        runSpacing: 6,
                         children: entry.tags
-                            .map((t) => Chip(label: Text(t)))
+                            .map((t) => Chip(
+                                  label: Text(t,
+                                      style:
+                                          const TextStyle(fontSize: 12)),
+                                  padding: EdgeInsets.zero,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ))
                             .toList(),
                       ),
                     ],
