@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 
 /// 年月快速选择器：点日历上方的年月标题弹出，**单独一个弹窗**，纵向布局：
 ///
@@ -93,7 +95,17 @@ class _YearMonthPickerDialogState extends State<_YearMonthPickerDialog> {
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
     final secondary = theme.textTheme.bodySmall?.color;
-    return AlertDialog(
+    // 玻璃对话框：AlertDialog 本体透明、无阴影，面色与圆角由外层
+    // GlassPanel 提供（圆角与主题 dialog 一致）；年份滚轮画在滤镜
+    // 之上，保持清晰，背后页面静止，单层模糊不会闪烁。
+    return GlassPanel(
+      borderRadius: BorderRadius.circular(AppTheme.radiusDialog),
+      child: AlertDialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusDialog),
+        ),
       titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
       actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -278,6 +290,7 @@ class _YearMonthPickerDialogState extends State<_YearMonthPickerDialog> {
           child: const Text('确定'),
         ),
       ],
+      ),
     );
   }
 
