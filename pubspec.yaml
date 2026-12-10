@@ -47,6 +47,10 @@ dev_dependencies:
   flutter_lints: ^4.0.0
   drift_dev: ^2.20.0
   build_runner: ^2.4.0
+  # 同一天多篇日记回归测试直接用了 package:sqlite3/open.dart，
+  # 显式声明为直接依赖（之前是 drift 带进来的传递依赖，
+  # analyze 会报 depend_on_referenced_packages）。
+  sqlite3: ^2.9.4
 
 flutter:
   uses-material-design: true
