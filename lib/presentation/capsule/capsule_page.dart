@@ -222,10 +222,15 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                     );
                   },
                 ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _create,
-        tooltip: '写一封信',
-        child: const Icon(Icons.add),
+      floatingActionButton: GlassFabShell(
+        child: FloatingActionButton(
+          onPressed: _create,
+          tooltip: '写一封信',
+          backgroundColor:
+              Theme.of(context).colorScheme.primary.withOpacity(0.86),
+          highlightElevation: 0,
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }
