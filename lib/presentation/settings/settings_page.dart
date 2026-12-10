@@ -11,6 +11,7 @@ import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/infrastructure/backup/backup_service.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
+import 'package:todays/infrastructure/system/app_settings_opener.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/presentation/capsule/capsule_page.dart';
 import 'package:todays/presentation/search/search_page.dart';
@@ -578,29 +579,46 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
     setState(() => _loaded = true);
   }
 
-  /// 先排程、成功了再写库：排程失败（如没给通知权限）时
-  /// 返回 false，调用方把开关拨回去并提示用户，不会出现
-  /// “开关开了、提醒永远不响”的假开启。
-  Future<bool> _apply(bool enabled, String time) async {
+  /// 先排程、成功了再写库：排程失败时返回失败原因（null 即成功），
+  /// 调用方按原因给不同的提示，不要把所有失败都叫“授权失败”。
+  Future<ReminderScheduleResult?> _apply(bool enabled, String time) async {
     final repo = ref.read(settingsRepositoryProvider);
     if (enabled) {
       final text = await repo.get(SettingKeys.reminderText) ?? '';
-      final ok = await ReminderService.scheduleDaily(time: time, text: text);
-      if (!ok) return false;
+      final result =
+          await ReminderService.scheduleDaily(time: time, text: text);
+      if (!result.ok) return result;
     } else {
       await ReminderService.cancelDaily();
     }
     await repo.set(SettingKeys.reminderEnabled, enabled.toString());
     await repo.set(SettingKeys.reminderTime, time);
-    return true;
+    return null;
   }
 
-  Future<void> _fail() async {
+  /// 排程失败：开关拨回去，按失败原因给不同的提示。
+  /// 通知权限被拒 → 明确说是权限问题 + “去设置”按钮（打开系统
+  /// 应用详情页）；排程本身异常 → 明确说是排程失败、与权限无关。
+  Future<void> _fail(ReminderScheduleResult result) async {
     if (!mounted) return;
     setState(() => _enabled = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('提醒设置失败，请检查通知权限后重试')),
-    );
+    if (result.failure ==
+        ReminderScheduleFailure.notificationPermissionDenied) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('通知权限未开启，提醒弹不出来，请去设置里打开'),
+          action: SnackBarAction(
+            label: '去设置',
+            onPressed: () => openAppSettings(),
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('提醒排程失败，请重试（若反复失败请重启 App）')),
+      );
+    }
   }
 
   @override
@@ -622,7 +640,8 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
             value: _enabled,
             onChanged: (v) async {
               setState(() => _enabled = v);
-              if (!await _apply(v, _time)) await _fail();
+              final failure = await _apply(v, _time);
+              if (failure != null) await _fail(failure);
             },
           ),
         ),
@@ -652,10 +671,46 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
               final time =
                   '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
               setState(() => _time = time);
-              if (!await _apply(true, time)) await _fail();
+              final failure = await _apply(true, time);
+              if (failure != null) await _fail(failure);
             },
           ),
         ],
+        // 测试提醒：10 秒后发一条一次性提醒，走与每日提醒相同的
+        // 闹钟 → 接收器 → 弹通知链路，点一下就能验证提醒通不通，
+        // 不用等到第二天到点才知道。
+        const Divider(indent: 56, height: 1),
+        _SettingsRow(
+          icon: Icons.notifications_active_outlined,
+          title: '测试提醒',
+          subtitle: '10 秒后发送一条测试提醒',
+          trailing:
+              Icon(Icons.chevron_right, size: 20, color: secondary),
+          onTap: () async {
+            final result = await ReminderService.sendTestReminder();
+            if (!context.mounted) return;
+            if (result.ok) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('测试提醒已安排，10 秒后留意通知')),
+              );
+            } else if (result.failure ==
+                ReminderScheduleFailure.notificationPermissionDenied) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: const Text('通知权限未开启，测试提醒发不出去'),
+                  action: SnackBarAction(
+                    label: '去设置',
+                    onPressed: () => openAppSettings(),
+                  ),
+                ),
+              );
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('测试提醒发送失败，请重试')),
+              );
+            }
+          },
+        ),
       ],
     );
   }
