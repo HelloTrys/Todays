@@ -314,22 +314,32 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          FloatingActionButton.small(
-            heroTag: 'run_all',
-            tooltip: '运行已启用的插件',
-            onPressed: () async {
-              for (final p in _plugins ?? []) {
-                if (p.enabled) await _run(p);
-              }
-            },
-            child: const Icon(Icons.play_arrow),
+          GlassFabShell(
+            child: FloatingActionButton.small(
+              heroTag: 'run_all',
+              tooltip: '运行已启用的插件',
+              backgroundColor:
+                  Theme.of(context).colorScheme.primary.withOpacity(0.86),
+              highlightElevation: 0,
+              onPressed: () async {
+                for (final p in _plugins ?? []) {
+                  if (p.enabled) await _run(p);
+                }
+              },
+              child: const Icon(Icons.play_arrow),
+            ),
           ),
           const SizedBox(height: 12),
-          FloatingActionButton(
-            heroTag: 'import',
-            tooltip: '导入插件',
-            onPressed: _import,
-            child: const Icon(Icons.add),
+          GlassFabShell(
+            child: FloatingActionButton(
+              heroTag: 'import',
+              tooltip: '导入插件',
+              backgroundColor:
+                  Theme.of(context).colorScheme.primary.withOpacity(0.86),
+              highlightElevation: 0,
+              onPressed: _import,
+              child: const Icon(Icons.add),
+            ),
           ),
         ],
       ),
