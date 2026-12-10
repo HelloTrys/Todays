@@ -31,9 +31,28 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- 每日提醒必须：flutter_local_notifications v16 起只在自己的
+             Manifest 里声明 POST_NOTIFICATIONS + VIBRATE，这两个
+             receiver 必须由应用自己声明（见插件 README
+             "AndroidManifest.xml setup"），否则闹钟到点后广播无人
+             接收、通知永远弹不出来；重启后也靠 BootReceiver 从缓存
+             里重排提醒。之前缺了这两个 receiver，是 2026-12-10
+             “给了通知权限也不响”的主因。 -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Android 13+：本地通知（每日提醒）需要通知权限。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 每日提醒必须：没有它，重启后 BootReceiver 收不到
+         BOOT_COMPLETED，提醒不会重排。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
          https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
