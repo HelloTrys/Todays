@@ -3,6 +3,32 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+/// 每日提醒排程失败的原因（设置页据此给不同的提示，
+/// 不要把所有失败都叫“授权失败”）。
+enum ReminderScheduleFailure {
+  /// 通知权限被拒：Android 13+ 的 POST_NOTIFICATIONS 没给，
+  /// 或用户在系统设置里关了 Todays 的通知。
+  notificationPermissionDenied,
+
+  /// 排程本身失败：插件初始化异常、闹钟排程抛异常等，
+  /// 与通知权限无关。
+  schedulingFailed,
+}
+
+/// 每日提醒排程结果：ok 为 true 即排程成功；
+/// 失败时 failure 说明是哪一种失败。
+class ReminderScheduleResult {
+  const ReminderScheduleResult._(this.ok, this.failure);
+
+  const ReminderScheduleResult.success() : this._(true, null);
+
+  const ReminderScheduleResult.failure(ReminderScheduleFailure failure)
+      : this._(false, failure);
+
+  final bool ok;
+  final ReminderScheduleFailure? failure;
+}
+
 /// 每日提醒服务（本地通知，不依赖网络）。
 ///
 /// 之前版本的问题（2026-12-08 实测定位）：
@@ -13,23 +39,104 @@ import 'package:timezone/timezone.dart' as tz;
 ///   SCHEDULE_EXACT_ALARM 权限，Manifest 里没声明，同样会抛；
 /// - Android 13+ 需要 POST_NOTIFICATIONS 权限，从没声明也没请求。
 ///
-/// 现在：init 里先初始化时区库并按设备时区设定本地时区，排程改用
-/// `inexactAllowWhileIdle`（每天固定时间提醒不需要精确闹钟权限），
-/// 顺带请求通知权限；所有入口都返回 bool / 吞掉平台异常，调用方
-/// （设置页）能据此回滚 UI 并提示用户，而不是静默失败。
+/// 2026-12-10 用户反馈“给了权限也不好使”，再次定位到真正的
+/// 主因（上面三条都修了还是不响）：
+/// - **Manifest 里没声明插件要求的两个 receiver。**
+///   flutter_local_notifications v16 起只在自己的 Manifest 里声明
+///   POST_NOTIFICATIONS + VIBRATE，README 明确要求应用自己在
+///   AndroidManifest.xml 里声明
+///   `ScheduledNotificationReceiver`（闹钟到点后靠它把通知弹出来）
+///   和 `ScheduledNotificationBootReceiver`（重启后靠它从缓存里
+///   重排提醒），外加 RECEIVE_BOOT_COMPLETED 权限。本项目之前
+///   一个 receiver 都没声明：排程调用本身成功（scheduleDaily
+///   返回 true、开关保持开启），但闹钟到点后 PendingIntent 广播
+///   无人接收，直接被系统丢掉，通知永远弹不出来；重启后也一样
+///   没人重排。修法见 android/app/src/main/AndroidManifest.xml。
+/// - **启动时从不重排提醒。**排程只在设置页开关时调一次；
+///   应用被系统杀掉或强制停止后 AlarmManager 的闹钟会被清除，
+///   下次打开 App 若不重排，提醒就没了。修法：启动时
+///   （app.dart _RootGate）读设置，已开启就重新 scheduleDaily
+///   （同 id 1001，幂等）；`ensureScheduled` 只在已开启时才调，
+///   且启动时不弹权限框（见 scheduleDaily 的 requestPermission
+///   参数）。
+/// - **通知渠道重要性没设。**AndroidNotificationDetails 默认
+///   Importance.defaultImportance：通知只静默躺在通知栏里，
+///   不响铃、不横幅、不震动，用户感知就是“不响”。修法：
+///   importance/priority 均设为 high。注意渠道一旦建好重要性就
+///   改不了——但本项目之前从没有一条通知真正弹出来过，渠道
+///   'todays_daily' 在用户手机上还没建过，所以沿用原 id 安全。
+///
+/// 2026-12-10 补充（用户：普通安卓手机、非小米；现象是开提醒时
+/// “都没有反应，显示授权失败”）：
+/// - 代码里根本没有“授权失败”四个字：用户看到的只能是设置页的
+///   “提醒设置失败，请检查通知权限后重试”（_fail）。这个提示在
+///   scheduleDaily 返回 false 时出现，但旧代码把所有失败原因都
+///   吞成一个 bool、统一显示成权限问题——而实际上 false 的来源
+///   可能是 init 异常、排程抛异常，与通知权限完全无关；更严重
+///   的是旧代码根本不看通知权限请求的返回结果：用户拒绝权限后
+///   排程照样“成功”、开关保持开启，提醒永远不弹。用户随后去
+///   系统里给了权限，开关看着开着、提醒还是不响（receiver 缺失），
+///   两件事叠加就是“给权限也不好使 + 显示授权失败”。
+/// - 修法：排程改返回 [ReminderScheduleResult]，明确区分
+///   notificationPermissionDenied（权限被拒）与 schedulingFailed
+///   （排程异常），设置页分别给不同的提示和“去设置”入口；
+///   init 改为单 flight（并发调用共用一次初始化，杜绝插件
+///   “Another permission request is already in progress”的
+///   PlatformException——快速连点开关时旧代码会撞上这个错误，
+///   直接返回 false 弹失败提示）。
+/// - 正确的请求顺序（Android 13+ 通知权限 + Android 12+ 精确
+///   闹钟权限）：先请求并**检查** POST_NOTIFICATIONS 的返回结果，
+///   被拒就停下、明确提示、给去设置入口，绝不带着被拒的权限去
+///   排程；通过后再排程。当前仍用 `inexactAllowWhileIdle`，不需
+///   要精确闹钟权限（SCHEDULE_EXACT_ALARM 不用声明）；若以后
+///   切 exact/alarmClock 模式，顺序是：Manifest 声明
+///   SCHEDULE_EXACT_ALARM → 调 requestExactAlarmsPermission →
+///   检查 canScheduleExactAlarms → 未开则 fallback 到 inexact
+///   或提示用户去设置里开“闹钟与提醒”，绝不能直接调 exact
+///   排程等它抛 ExactAlarmPermissionException。
+/// - 小米 HyperOS 的电池优化/自启动限制与本次用户无关（用户是
+///   普通安卓手机），暂不处理；若以后有小米用户反馈再加引导。
+///
+/// 所有入口都不抛异常（启动重排静默失败也不卡启动），调用方
+/// （设置页）据结果回滚 UI 并提示用户，而不是静默失败。
 class ReminderService {
   ReminderService._();
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  static bool _initialized = false;
+  /// 插件初始化单 flight：并发调用共用一次初始化，避免重复
+  /// initialize / 重复弹权限框；初始化失败时置空，下次调用重试。
+  static Future<bool>? _initFuture;
+
+  /// 通知权限请求单 flight：并发调用共用一次请求，杜绝插件抛
+  /// “Another permission request is already in progress”。
+  static Future<bool>? _permissionFuture;
+
   static bool _tzReady = false;
 
   /// 初始化时区库 + 通知插件。成功返回 true；平台不可用
   /// （如测试环境）返回 false，不抛异常。
-  static Future<bool> init() async {
-    if (_initialized) return true;
+  ///
+  /// [requestPermission] 为 false 时只做初始化、不弹通知权限
+  /// 请求框——供应用启动时静默重排提醒用。
+  static Future<bool> init({bool requestPermission = true}) async {
+    if (!await _ensureInitialized()) return false;
+    if (requestPermission) {
+      await _requestPermissionChecked();
+    }
+    return true;
+  }
+
+  /// 确保插件已初始化（单 flight）。失败返回 false。
+  static Future<bool> _ensureInitialized() async {
+    final pending = _initFuture ??= _initOnce();
+    final ok = await pending;
+    if (!ok) _initFuture = null;
+    return ok;
+  }
+
+  static Future<bool> _initOnce() async {
     try {
       _ensureTimeZone();
       const android = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -41,14 +148,33 @@ class ReminderService {
       await _plugin.initialize(
         const InitializationSettings(android: android, iOS: ios),
       );
-      // Android 13+：请求通知权限（Manifest 里已声明
-      // POST_NOTIFICATIONS；无权限时提醒会静默失败）。
-      await _plugin
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 请求通知权限并返回**是否已授权**（Android 13+ 弹系统框；
+  /// 已授权 / 已拒绝过不再询问时直接返回当前状态，不弹框）。
+  /// 并发调用共用一次请求；请求本身抛异常时按“未授权”处理，
+  /// 不抛给调用方。返回 null（平台没给明确结果）时按已授权处理，
+  /// 不阻塞排程。
+  static Future<bool> _requestPermissionChecked() async {
+    final pending = _permissionFuture ??= _requestPermissionOnce();
+    try {
+      return await pending;
+    } finally {
+      _permissionFuture = null;
+    }
+  }
+
+  static Future<bool> _requestPermissionOnce() async {
+    try {
+      final granted = await _plugin
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>()
           ?.requestNotificationsPermission();
-      _initialized = true;
-      return true;
+      return granted ?? true;
     } catch (_) {
       return false;
     }
@@ -101,14 +227,54 @@ class ReminderService {
     return tz.UTC;
   }
 
-  /// 每天在 [time]（HH:mm）触发一次提醒。排程成功返回 true，
-  /// 失败返回 false（调用方据此回滚开关并提示用户）。
-  static Future<bool> scheduleDaily({
+  static const AndroidNotificationDetails _dailyDetails =
+      AndroidNotificationDetails(
+    'todays_daily',
+    '每日记录提醒',
+    channelDescription: '每天提醒你写日记',
+    // 之前没设重要性，默认 defaultImportance：通知只静默躺在
+    // 通知栏里，不响铃、不横幅、不震动。设为 high 才会响铃弹横幅。
+    importance: Importance.high,
+    priority: Priority.high,
+  );
+
+  /// 排程前的准备：初始化插件 → 请求并检查通知权限。
+  /// 返回 (ready, permissionGranted)：ready 为 false 说明插件
+  /// 不可用；permissionGranted 为 false 说明通知权限被拒，
+  /// 调用方应停下并提示用户去设置里开权限，不要继续排程。
+  static Future<({bool ready, bool permissionGranted})> _prepare({
+    required bool requestPermission,
+  }) async {
+    if (!await _ensureInitialized()) {
+      return (ready: false, permissionGranted: false);
+    }
+    if (!requestPermission) {
+      // 启动时静默重排：不弹权限框，按已授权处理。
+      return (ready: true, permissionGranted: true);
+    }
+    final granted = await _requestPermissionChecked();
+    return (ready: true, permissionGranted: granted);
+  }
+
+  /// 每天在 [time]（HH:mm）触发一次提醒。
+  /// 成功返回 success；通知权限被拒返回
+  /// notificationPermissionDenied；其他异常返回 schedulingFailed。
+  /// 调用方据此给不同的提示，不要都叫“授权失败”。
+  static Future<ReminderScheduleResult> scheduleDaily({
     required String time,
     required String text,
+    bool requestPermission = true,
   }) async {
+    final prep = await _prepare(requestPermission: requestPermission);
+    if (!prep.ready) {
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.schedulingFailed);
+    }
+    if (!prep.permissionGranted) {
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.notificationPermissionDenied);
+    }
     try {
-      if (!await init()) return false;
       final parts = time.split(':');
       final hour = int.tryParse(parts[0]) ?? 20;
       final minute = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
@@ -118,11 +284,7 @@ class ReminderService {
         text.isEmpty ? '今天过得怎么样？写下此刻的想法吧。' : text,
         nextInstance(hour, minute, tz.TZDateTime.now(tz.local)),
         const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'todays_daily',
-            '每日记录提醒',
-            channelDescription: '每天提醒你写日记',
-          ),
+          android: _dailyDetails,
           iOS: DarwinNotificationDetails(),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -130,9 +292,68 @@ class ReminderService {
             UILocalNotificationDateInterpretation.absoluteTime,
         matchDateTimeComponents: DateTimeComponents.time,
       );
-      return true;
+      return const ReminderScheduleResult.success();
     } catch (_) {
-      return false;
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.schedulingFailed);
+    }
+  }
+
+  /// 启动时调用：提醒开关开着就重新排一次（同 id 1001，幂等），
+  /// 补上“应用被杀/强制停止后闹钟被清掉”的缺口；开关关着就
+  /// 什么都不做。静默执行，不弹权限框、不抛异常、不卡启动。
+  static Future<void> ensureScheduled({
+    required bool enabled,
+    required String time,
+    required String text,
+  }) async {
+    if (!enabled) return;
+    try {
+      await scheduleDaily(
+        time: time,
+        text: text,
+        requestPermission: false,
+      );
+    } catch (_) {
+      // 启动重排失败不影响进首页；用户下次进设置页拨动开关时
+      // 会重新排程并按失败流程提示。
+    }
+  }
+
+  /// 发一条 10 秒后到的测试提醒（一次性，走与每日提醒相同的
+  /// 闹钟 → ScheduledNotificationReceiver → 弹通知链路），
+  /// 供用户在设置页自测提醒到底通不通。返回排程结果
+  /// （权限被拒与排程失败分开报告）。
+  static Future<ReminderScheduleResult> sendTestReminder() async {
+    final prep = await _prepare(requestPermission: true);
+    if (!prep.ready) {
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.schedulingFailed);
+    }
+    if (!prep.permissionGranted) {
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.notificationPermissionDenied);
+    }
+    try {
+      final when =
+          tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10));
+      await _plugin.zonedSchedule(
+        1002,
+        'Todays',
+        '这是一条测试提醒：如果 10 秒后你看到了它，每日提醒就通了。',
+        when,
+        const NotificationDetails(
+          android: _dailyDetails,
+          iOS: DarwinNotificationDetails(),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+      return const ReminderScheduleResult.success();
+    } catch (_) {
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.schedulingFailed);
     }
   }
 
