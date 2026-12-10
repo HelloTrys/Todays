@@ -55,6 +55,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                   controller: titleController,
                   decoration: const InputDecoration(hintText: '标题（可选）'),
                 ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: contentController,
                   decoration: const InputDecoration(hintText: '想对未来的自己说…'),
