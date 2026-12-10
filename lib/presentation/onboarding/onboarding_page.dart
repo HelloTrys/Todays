@@ -74,24 +74,35 @@ class _OnboardingPageState extends State<OnboardingPage> {
       body: SafeArea(
         child: Column(
           children: [
-            // 顶部：跳过入口（最后一页不显示），与正文左缘 28 对齐。
-            Align(
-              alignment: Alignment.centerRight,
-              child: isLast
-                  ? const SizedBox(height: 48)
-                  : Padding(
-                      padding: const EdgeInsets.only(right: 20),
-                      child: TextButton(
-                        onPressed: _finish,
-                        child: Text(
-                          '跳过',
-                          style: TextStyle(
-                            color: theme.textTheme.bodySmall?.color,
-                            fontSize: 15,
+            // 顶部：跳过入口（最后一页不显示）。整行定高 48：之前最后一页
+            // 用 SizedBox(height: 48) 占位、前面几页是按钮实际高度，两边
+            // 高度不一致时翻到最后一页正文会上下跳一下。
+            // 「跳过」文字右缘落在 28 基线上，与正文右缘对齐：外边距 20 +
+            // 按钮右内边距 8（默认是 16，文字会落在 36）。
+            SizedBox(
+              height: 48,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: isLast
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(right: 20),
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            padding:
+                                const EdgeInsets.only(left: 16, right: 8),
+                          ),
+                          onPressed: _finish,
+                          child: Text(
+                            '跳过',
+                            style: TextStyle(
+                              color: theme.textTheme.bodySmall?.color,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ),
-                    ),
+              ),
             ),
             Expanded(
               child: PageView.builder(
