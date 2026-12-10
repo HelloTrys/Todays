@@ -289,12 +289,9 @@ Future<T?> _showOptionSheet<T>({
 }) {
   final theme = Theme.of(context);
   final primary = theme.colorScheme.primary;
-  return showModalBottomSheet<T>(
+  // 玻璃底部弹出层：背后页面静止，单层模糊；圆角由 GlassPanel 提供。
+  return showGlassBottomSheet<T>(
     context: context,
-    backgroundColor: theme.colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
     builder: (context) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -337,12 +334,9 @@ Future<TimeOfDay?> _showTimePickerSheet(
   int hour = initial.hour;
   int minute = initial.minute;
   try {
-    final result = await showModalBottomSheet<TimeOfDay>(
+    // 玻璃底部弹出层：背后页面静止，单层模糊；圆角由 GlassPanel 提供。
+    final result = await showGlassBottomSheet<TimeOfDay>(
       context: context,
-      backgroundColor: theme.colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => SafeArea(
         child: Column(
