@@ -8,8 +8,7 @@ import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/domain/repositories/repositories.dart';
 
 /// 把 Drift 行对象展开为领域实体（含标签名与图片路径）。
-Future<DiaryEntry> _expand(
-    db.AppDatabase database, db.DiaryEntry row) async {
+Future<DiaryEntry> _expand(db.AppDatabase database, db.DiaryEntry row) async {
   final links = await database.diaryDao.tagsOfEntry(row.id);
   final tagNames = <String>[];
   for (final link in links) {
@@ -92,6 +91,9 @@ class DriftDiaryRepository implements DiaryRepository {
         title: Value(entry.title),
         content: Value(entry.content),
         entryDate: Value(DateUtils2.dayOnly(entry.entryDate)),
+        // replace() 要求全部非空列都在场：之前没传 createdAt，
+        // 编辑任何一篇日记都会抛 InvalidDataException、保存失败。
+        createdAt: Value(entry.createdAt),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -145,6 +147,17 @@ class DriftDiaryRepository implements DiaryRepository {
       rows = await _database.diaryDao.entriesInRange(s, e);
     }
     var entries = await Future.wait(rows.map((r) => _expand(_database, r)));
+    // 日期范围：关键词搜索走的是全文 search（不过日期），这里统一再按
+    // 日期过滤一次；无关键词时 entriesInRange 已过滤过，再滤一次结果相同。
+    if (start != null || end != null) {
+      final s = start != null ? DateUtils2.dayOnly(start) : DateTime(2000);
+      final e = end != null ? DateUtils2.dayOnly(end) : DateTime(2100);
+      entries = entries
+          .where((en) =>
+              !DateUtils2.dayOnly(en.entryDate).isBefore(s) &&
+              !DateUtils2.dayOnly(en.entryDate).isAfter(e))
+          .toList();
+    }
     if (tagNames != null && tagNames.isNotEmpty) {
       entries = entries
           .where((e) => tagNames.every((t) => e.tags.contains(t)))
@@ -152,8 +165,8 @@ class DriftDiaryRepository implements DiaryRepository {
     }
     if (moodTypeId != null) {
       // 按心情过滤：取该心情覆盖的日期集合再过滤。
-      final moods = await _database.moodDao.moodsInRange(
-          start ?? DateTime(2000), end ?? DateTime(2100));
+      final moods = await _database.moodDao
+          .moodsInRange(start ?? DateTime(2000), end ?? DateTime(2100));
       final dates = moods
           .where((m) => m.moodTypeId == moodTypeId)
           .map((m) => DateUtils2.dayOnly(m.date))
@@ -184,8 +197,7 @@ class DriftMoodRepository implements MoodRepository {
   }
 
   @override
-  Future<List<DailyMood>> getMoodsInRange(
-      DateTime start, DateTime end) async {
+  Future<List<DailyMood>> getMoodsInRange(DateTime start, DateTime end) async {
     final rows = await _database.moodDao.moodsInRange(start, end);
     return rows
         .map((r) => DailyMood(
@@ -199,8 +211,7 @@ class DriftMoodRepository implements MoodRepository {
   }
 
   @override
-  Future<void> setMood(DateTime date, String moodTypeId,
-      {String? note}) async {
+  Future<void> setMood(DateTime date, String moodTypeId, {String? note}) async {
     await _database.moodDao.upsertMood(
       db.DailyMoodsCompanion.insert(
         date: DateUtils2.dayOnly(date),
@@ -220,8 +231,7 @@ class DriftMoodRepository implements MoodRepository {
   }
 
   @override
-  Future<void> deleteMood(DateTime date) =>
-      _database.moodDao.deleteMood(date);
+  Future<void> deleteMood(DateTime date) => _database.moodDao.deleteMood(date);
 
   @override
   Future<List<MoodType>> getMoodTypes() async {
@@ -302,8 +312,7 @@ class DriftSettingsRepository implements SettingsRepository {
       _database.settingsDao.setValue(key, value);
 
   @override
-  Future<void> delete(String key) =>
-      _database.settingsDao.deleteValue(key);
+  Future<void> delete(String key) => _database.settingsDao.deleteValue(key);
 }
 
 class DriftCapsuleRepository implements CapsuleRepository {
@@ -344,6 +353,5 @@ class DriftCapsuleRepository implements CapsuleRepository {
   Future<void> markOpened(int id) => _database.capsuleDao.markOpened(id);
 
   @override
-  Future<void> deleteCapsule(int id) =>
-      _database.capsuleDao.deleteCapsule(id);
+  Future<void> deleteCapsule(int id) => _database.capsuleDao.deleteCapsule(id);
 }
