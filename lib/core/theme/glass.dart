@@ -210,6 +210,112 @@ class NavGlassBackground extends StatelessWidget {
 
 /// 弹窗：与 showDialog 同签名；对话框本身由 dialogTheme 给不透明底色
 /// + 圆角，不再整层 BackdropFilter（上一版 showGlassDialog 的做法已删）。
+///
+/// 2026-12-10 小幅追加（只在导航层，不碰滚动内容）：
+/// - [GlassPanel]：给底部弹出层、自定义对话框用的单层玻璃面板；
+/// - [showGlassBottomSheet]：设置页两个底部弹出层的玻璃版封装；
+/// - [GlassFabShell]：FAB 的单层玻璃外壳（FAB 背景改半透明主色）。
+/// 弹层/对话框打开期间背后的页面是静止的，backdrop 不逐帧变化，
+/// 不会重现 2026-12-08 的滚动闪烁；面板内部滚动的滚轮画在滤镜之上，
+/// 保持清晰。FAB 的滤镜不滚动、不逐帧重建，只在内容从背后滑过时
+/// 由系统重算一次小区域模糊，外包 RepaintBoundary 隔离重绘。
+/// 玻璃面板：单层 BackdropFilter + 半透明面色 + 细边框。
+///
+/// 只给浮在静止内容之上的导航层小面板用（底部弹出层、自定义对话框）：
+/// 弹层打开期间背后的页面不动，backdrop 不逐帧变化；面板内部滚动的
+/// 内容（年份滚轮、时间滚轮）画在滤镜之上，保持清晰。圆角由调用方
+/// 传入，与被包控件的形状保持一致（弹窗用 radiusDialog，底部弹出层
+/// 只圆顶角）。绝不在滚动内容、内容卡片里用。
+class GlassPanel extends StatelessWidget {
+  const GlassPanel({
+    super.key,
+    required this.borderRadius,
+    required this.child,
+    this.sigma = 16,
+  });
+
+  final BorderRadiusGeometry borderRadius;
+  final Widget child;
+
+  /// 模糊强度：对话框 16、底部弹出层 18。
+  final double sigma;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: Container(
+            decoration: BoxDecoration(
+              color: surface.withOpacity(0.82),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withOpacity(0.12)
+                    : Colors.black.withOpacity(0.08),
+              ),
+              borderRadius: borderRadius,
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 玻璃底部弹出层：showModalBottomSheet 的薄封装。
+///
+/// 路由背景透明、elevation 0；内容包进 [GlassPanel]（顶部圆角
+/// radiusDialog，与主题 bottomSheet 形状一致）。只替换设置页现有的
+/// 两个底部弹出层（选项单、提醒时间滚轮）。
+Future<T?> showGlassBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    builder: (context) => GlassPanel(
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(AppTheme.radiusDialog),
+      ),
+      sigma: 18,
+      child: builder(context),
+    ),
+  );
+}
+
+/// FAB 玻璃外壳：只包一层 BackdropFilter，不给 FAB 自己加面色——
+/// 透出来的模糊靠调用方把 FAB 的 backgroundColor 设成半透明主色
+/// （0.86），形状与主题 FAB 一致（radiusDialog）。FAB 浮在滚动内容
+/// 之上，但滤镜本身不滚动、不逐帧重建，外包 RepaintBoundary 隔离重绘。
+class GlassFabShell extends StatelessWidget {
+  const GlassFabShell({super.key, required this.child, this.sigma = 10});
+
+  final Widget child;
+
+  /// 模糊强度：FAB 面积小，10 就够了。
+  final double sigma;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppTheme.radiusDialog),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
