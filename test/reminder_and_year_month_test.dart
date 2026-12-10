@@ -46,5 +46,39 @@ void main() {
         tz.TZDateTime(tz.local, 2026, 12, 9, 18, 0),
       );
     });
+
+    test('nextInstance：正好到点排今天，不跳到明天', () async {
+      await ReminderService.init();
+      final now = tz.TZDateTime(tz.local, 2026, 12, 8, 20, 0);
+      expect(
+        ReminderService.nextInstance(20, 0, now),
+        tz.TZDateTime(tz.local, 2026, 12, 8, 20, 0),
+      );
+    });
+  });
+
+  group('ReminderService 排程失败要分得清原因', () {
+    test('测试环境无通知平台：scheduleDaily 报排程失败，不是权限被拒', () async {
+      final result = await ReminderService.scheduleDaily(
+        time: '20:00',
+        text: '',
+      );
+      expect(result.ok, isFalse);
+      expect(result.failure, ReminderScheduleFailure.schedulingFailed);
+    });
+
+    test('测试环境无通知平台：sendTestReminder 同样报排程失败', () async {
+      final result = await ReminderService.sendTestReminder();
+      expect(result.ok, isFalse);
+      expect(result.failure, ReminderScheduleFailure.schedulingFailed);
+    });
+
+    test('ensureScheduled 关着时直接返回，不抛异常', () async {
+      await ReminderService.ensureScheduled(
+        enabled: false,
+        time: '20:00',
+        text: '',
+      );
+    });
   });
 }
