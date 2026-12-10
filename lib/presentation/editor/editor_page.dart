@@ -139,6 +139,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   Future<void> _save() async {
     if (_saving) return;
+    // 先停掉草稿定时器：否则它可能在保存过程中再次把刚清掉的草稿写回来，
+    // 下次新建日记时会把上一篇的内容恢复出来。
+    _draftTimer?.cancel();
     setState(() => _saving = true);
     try {
       final repo = ref.read(diaryRepositoryProvider);
@@ -177,6 +180,14 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         await moodRepo.setMood(_entryDate, _selectedMoodId!);
       }
       if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      // 保存失败必须明确提示用户，不能静默失败（之前异常直接抛到按钮回调，
+      // 页面停在原地、没有任何提示，看起来就是“保存没反应”）。
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('保存失败：$e')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
