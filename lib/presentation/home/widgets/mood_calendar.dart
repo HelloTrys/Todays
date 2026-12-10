@@ -144,18 +144,22 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
           child: Column(
             key: ValueKey(month),
             children: [
-              // 星期头
+              // 星期头：每格之间留 2 间隔，与下面日期格的
+              // crossAxisSpacing（2）同几何——之前这里是 7 个无间隔的
+              // Expanded（每格 W/7），日期格却是 (W-12)/7，星期文字中心
+              // 与日期数字中心逐列漂移，最右列差约 11px。
               Row(
-                children: weekdays
-                    .map((w) => Expanded(
-                          child: Center(
-                            child: Text(w,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall),
-                          ),
-                        ))
-                    .toList(),
+                children: [
+                  for (var i = 0; i < weekdays.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 2),
+                    Expanded(
+                      child: Center(
+                        child: Text(weekdays[i],
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ),
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(height: 4),
               // 6 行 x 7 列日期格，支持左右滑动切月
