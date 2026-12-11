@@ -4,11 +4,16 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity: FlutterActivity() {
+// 必须继承 FlutterFragmentActivity（不能是普通 FlutterActivity）：
+// local_auth 的指纹验证在安卓上靠 FragmentActivity 弹 BiometricPrompt，
+// 普通 FlutterActivity 会让 authenticate 直接返回
+// ERROR_NOT_FRAGMENT_ACTIVITY，系统指纹弹窗根本调不起来
+// （2026-12-11“指纹识别没反应”的根因）。
+class MainActivity: FlutterFragmentActivity() {
     // 日志导出（SAF ACTION_CREATE_DOCUMENT）的待回结果：
     // Dart 侧调用后先把内容暂存，等用户在系统文件管理器里
     // 选好保存位置（或取消）再把结果回给 Dart。
