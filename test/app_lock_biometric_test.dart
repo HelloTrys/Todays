@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:local_auth_android/local_auth_android.dart'
+    show AndroidAuthMessages;
+import 'package:local_auth_darwin/local_auth_darwin.dart' show IOSAuthMessages;
 import 'package:local_auth_platform_interface/local_auth_platform_interface.dart'
     show AuthMessages;
 import 'package:todays/domain/repositories/repositories.dart';
@@ -25,6 +28,7 @@ class _FakeLocalAuth extends LocalAuthentication {
   bool authResult = true;
   PlatformException? authError;
   int authenticateCalls = 0;
+  Iterable<AuthMessages> lastAuthMessages = const [];
 
   @override
   Future<bool> isDeviceSupported() async => deviceSupported;
@@ -42,6 +46,7 @@ class _FakeLocalAuth extends LocalAuthentication {
     AuthenticationOptions options = const AuthenticationOptions(),
   }) async {
     authenticateCalls++;
+    lastAuthMessages = authMessages;
     final error = authError;
     if (error != null) throw error;
     return authResult;
@@ -77,6 +82,20 @@ void main() {
     final result = await serviceWith(_FakeLocalAuth()).authenticateBiometric();
     expect(result.outcome, BiometricAuthOutcome.success);
     expect(result.isSuccess, isTrue);
+  });
+
+  test('指纹弹窗文案全中文（Android + iOS）', () async {
+    final auth = _FakeLocalAuth();
+    await serviceWith(auth).authenticateBiometric();
+    final android =
+        auth.lastAuthMessages.whereType<AndroidAuthMessages>().single;
+    expect(android.cancelButton, '取消');
+    expect(android.signInTitle, '指纹解锁');
+    expect(android.biometricHint, contains('指纹'));
+    expect(android.goToSettingsButton, '去设置');
+    final ios = auth.lastAuthMessages.whereType<IOSAuthMessages>().single;
+    expect(ios.cancelButton, '取消');
+    expect(ios.localizedFallbackTitle, '使用密码');
   });
 
   test('指纹验证取消返回 cancelled 并带重试提示', () async {
