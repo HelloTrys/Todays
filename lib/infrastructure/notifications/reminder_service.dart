@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:todays/infrastructure/logging/app_logger.dart';
 
 /// 每日提醒排程失败的原因（设置页据此给不同的提示，
 /// 不要把所有失败都叫“授权失败”）。
@@ -133,10 +134,16 @@ class ReminderService {
   /// [requestPermission] 为 false 时只做初始化、不弹通知权限
   /// 请求框——供应用启动时静默重排提醒用。
   static Future<bool> init({bool requestPermission = true}) async {
-    if (!await _ensureInitialized()) return false;
-    if (requestPermission) {
-      await _requestPermissionChecked();
+    AppLogger.info('reminder', 'init 开始（requestPermission=$requestPermission）');
+    if (!await _ensureInitialized()) {
+      AppLogger.warn('reminder', 'init 失败：通知插件初始化未成功');
+      return false;
     }
+    if (requestPermission) {
+      final granted = await _requestPermissionChecked();
+      AppLogger.info('reminder', 'init 权限请求结果：granted=$granted');
+    }
+    AppLogger.info('reminder', 'init 完成');
     return true;
   }
 
@@ -157,11 +164,14 @@ class ReminderService {
         requestBadgePermission: true,
         requestSoundPermission: true,
       );
+      AppLogger.info('reminder', '插件 initialize 开始（icon=$notificationIcon）');
       await _plugin.initialize(
         const InitializationSettings(android: android, iOS: ios),
       );
+      AppLogger.info('reminder', '插件 initialize 成功，本地时区=${tz.local.name}');
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      AppLogger.error('reminder', '插件 initialize 失败', e, st);
       return false;
     }
   }
@@ -182,12 +192,15 @@ class ReminderService {
 
   static Future<bool> _requestPermissionOnce() async {
     try {
+      AppLogger.info('reminder', '请求通知权限开始');
       final granted = await _plugin
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>()
           ?.requestNotificationsPermission();
+      AppLogger.info('reminder', '通知权限请求返回：$granted');
       return granted ?? true;
-    } catch (_) {
+    } catch (e, st) {
+      AppLogger.error('reminder', '通知权限请求抛异常，按未授权处理', e, st);
       return false;
     }
   }
@@ -258,13 +271,16 @@ class ReminderService {
     required bool requestPermission,
   }) async {
     if (!await _ensureInitialized()) {
+      AppLogger.warn('reminder', '排程准备失败：插件未初始化');
       return (ready: false, permissionGranted: false);
     }
     if (!requestPermission) {
       // 启动时静默重排：不弹权限框，按已授权处理。
+      AppLogger.info('reminder', '排程准备完成（静默模式，不请求权限）');
       return (ready: true, permissionGranted: true);
     }
     final granted = await _requestPermissionChecked();
+    AppLogger.info('reminder', '排程准备完成：permissionGranted=$granted');
     return (ready: true, permissionGranted: granted);
   }
 
@@ -277,12 +293,16 @@ class ReminderService {
     required String text,
     bool requestPermission = true,
   }) async {
+    AppLogger.info('reminder',
+        'scheduleDaily 开始：time=$time，requestPermission=$requestPermission，textLength=${text.length}');
     final prep = await _prepare(requestPermission: requestPermission);
     if (!prep.ready) {
+      AppLogger.warn('reminder', 'scheduleDaily 失败：插件未就绪');
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
     if (!prep.permissionGranted) {
+      AppLogger.warn('reminder', 'scheduleDaily 失败：通知权限被拒');
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.notificationPermissionDenied);
     }
@@ -290,11 +310,15 @@ class ReminderService {
       final parts = time.split(':');
       final hour = int.tryParse(parts[0]) ?? 20;
       final minute = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
+      final scheduledAt =
+          nextInstance(hour, minute, tz.TZDateTime.now(tz.local));
+      AppLogger.info('reminder',
+          'scheduleDaily 调用 zonedSchedule：id=1001，next=$scheduledAt，mode=inexactAllowWhileIdle，dailyRepeat=true');
       await _plugin.zonedSchedule(
         1001,
         'Todays',
         text.isEmpty ? '今天过得怎么样？写下此刻的想法吧。' : text,
-        nextInstance(hour, minute, tz.TZDateTime.now(tz.local)),
+        scheduledAt,
         const NotificationDetails(
           android: _dailyDetails,
           iOS: DarwinNotificationDetails(),
@@ -304,8 +328,10 @@ class ReminderService {
             UILocalNotificationDateInterpretation.absoluteTime,
         matchDateTimeComponents: DateTimeComponents.time,
       );
+      AppLogger.info('reminder', 'scheduleDaily 成功：next=$scheduledAt');
       return const ReminderScheduleResult.success();
-    } catch (_) {
+    } catch (e, st) {
+      AppLogger.error('reminder', 'scheduleDaily 排程抛异常', e, st);
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
@@ -319,14 +345,22 @@ class ReminderService {
     required String time,
     required String text,
   }) async {
-    if (!enabled) return;
+    AppLogger.info(
+        'reminder', 'ensureScheduled（启动重排）：enabled=$enabled，time=$time');
+    if (!enabled) {
+      AppLogger.info('reminder', 'ensureScheduled 跳过：提醒未开启');
+      return;
+    }
     try {
-      await scheduleDaily(
+      final result = await scheduleDaily(
         time: time,
         text: text,
         requestPermission: false,
       );
-    } catch (_) {
+      AppLogger.info('reminder',
+          'ensureScheduled 完成：ok=${result.ok}，failure=${result.failure}');
+    } catch (e, st) {
+      AppLogger.error('reminder', 'ensureScheduled 抛异常（已吞，不卡启动）', e, st);
       // 启动重排失败不影响进首页；用户下次进设置页拨动开关时
       // 会重新排程并按失败流程提示。
     }
@@ -337,18 +371,22 @@ class ReminderService {
   /// 供用户在设置页自测提醒到底通不通。返回排程结果
   /// （权限被拒与排程失败分开报告）。
   static Future<ReminderScheduleResult> sendTestReminder() async {
+    AppLogger.info('reminder', 'sendTestReminder 开始（10 秒后触发）');
     final prep = await _prepare(requestPermission: true);
     if (!prep.ready) {
+      AppLogger.warn('reminder', 'sendTestReminder 失败：插件未就绪');
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
     if (!prep.permissionGranted) {
+      AppLogger.warn('reminder', 'sendTestReminder 失败：通知权限被拒');
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.notificationPermissionDenied);
     }
     try {
-      final when =
-          tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10));
+      final when = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10));
+      AppLogger.info('reminder',
+          'sendTestReminder 调用 zonedSchedule：id=1002，when=$when，mode=inexactAllowWhileIdle');
       await _plugin.zonedSchedule(
         1002,
         'Todays',
@@ -362,8 +400,10 @@ class ReminderService {
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
       );
+      AppLogger.info('reminder', 'sendTestReminder 排程成功：when=$when');
       return const ReminderScheduleResult.success();
-    } catch (_) {
+    } catch (e, st) {
+      AppLogger.error('reminder', 'sendTestReminder 排程抛异常', e, st);
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
@@ -371,8 +411,7 @@ class ReminderService {
 
   /// 下一次到点的时间：今天的该时间已过就排明天。
   @visibleForTesting
-  static tz.TZDateTime nextInstance(
-      int hour, int minute, tz.TZDateTime now) {
+  static tz.TZDateTime nextInstance(int hour, int minute, tz.TZDateTime now) {
     var scheduled =
         tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
     if (scheduled.isBefore(now)) {
@@ -383,9 +422,12 @@ class ReminderService {
 
   static Future<void> cancelDaily() async {
     try {
+      AppLogger.info('reminder', 'cancelDaily 开始：id=1001');
       await _plugin.cancel(1001);
-    } catch (_) {
+      AppLogger.info('reminder', 'cancelDaily 成功');
+    } catch (e, st) {
       // 取消失败不影响关闭提醒的状态写入。
+      AppLogger.error('reminder', 'cancelDaily 失败（已吞）', e, st);
     }
   }
 }
