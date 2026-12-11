@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:local_auth_android/local_auth_android.dart'
+    show AndroidAuthMessages;
+import 'package:local_auth_darwin/local_auth_darwin.dart' show IOSAuthMessages;
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/domain/repositories/repositories.dart';
 import 'package:todays/infrastructure/logging/app_logger.dart';
@@ -80,14 +83,33 @@ class AppLockService {
   Future<void> setPin(String pin) async {
     final hash = sha256.convert(utf8.encode('todays-pin:$pin')).toString();
     await _settings.set(SettingKeys.appLockPinHash, hash);
+    // 单独存位数：锁屏圆点数量要与密码位数一致（4 位 4 个圆点），
+    // 而哈希里看不出位数。
+    await _settings.set(SettingKeys.appLockPinLength, pin.length.toString());
     await setEnabled(true);
+  }
+
+  /// 已保存 PIN 的位数；旧版本设的 PIN 没存位数时返回 null，
+  /// 锁屏先按 6 位显示、输满 4 位起逐位自动校验，
+  /// 首次解锁成功后由 [verifyPin] 回填位数。
+  Future<int?> get pinLength async {
+    final value = await _settings.get(SettingKeys.appLockPinLength);
+    final length = value == null ? null : int.tryParse(value);
+    if (length == null || length < 4 || length > 6) return null;
+    return length;
   }
 
   Future<bool> verifyPin(String pin) async {
     final stored = await _settings.get(SettingKeys.appLockPinHash);
     if (stored == null) return false;
     final hash = sha256.convert(utf8.encode('todays-pin:$pin')).toString();
-    return hash == stored;
+    final ok = hash == stored;
+    if (ok && await pinLength != pin.length) {
+      // 回填位数（旧版本 PIN 或位数记录丢失时），下次锁屏
+      // 圆点数量就与密码位数一致了。
+      await _settings.set(SettingKeys.appLockPinLength, pin.length.toString());
+    }
+    return ok;
   }
 
   /// 检查生物识别可用性，全过程记日志（只记事件、类型与结果，
@@ -124,6 +146,30 @@ class AppLockService {
     try {
       final ok = await _auth.authenticate(
         localizedReason: '使用指纹解锁 Todays',
+        // 系统指纹弹窗文案全中文：不传 authMessages 时插件用
+        // 英文默认值（Cancel / Verify identity 等），用户反馈
+        // 弹窗里出现英文看着别扭。
+        authMessages: const [
+          AndroidAuthMessages(
+            signInTitle: '指纹解锁',
+            biometricHint: '请验证指纹',
+            biometricNotRecognized: '指纹未识别，请重试',
+            biometricSuccess: '验证成功',
+            biometricRequiredTitle: '需要先录入指纹',
+            cancelButton: '取消',
+            deviceCredentialsRequiredTitle: '需要先设置锁屏密码',
+            deviceCredentialsSetupDescription: '请先在系统设置里设置锁屏密码',
+            goToSettingsButton: '去设置',
+            goToSettingsDescription: '这台设备还没有录入指纹，请到系统设置里录入指纹',
+          ),
+          IOSAuthMessages(
+            cancelButton: '取消',
+            localizedFallbackTitle: '使用密码',
+            goToSettingsButton: '去设置',
+            goToSettingsDescription: '这台设备还没有设置生物识别，请到系统设置里开启',
+            lockOut: '生物识别已被锁定，请先锁定再解锁屏幕后重试',
+          ),
+        ],
         options: const AuthenticationOptions(
           biometricOnly: true,
           // 验证途中切到后台再回来时不直接判失败。
