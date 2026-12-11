@@ -1,5 +1,6 @@
 package com.todays.app
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -8,6 +9,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
+    // 日志导出（SAF ACTION_CREATE_DOCUMENT）的待回结果：
+    // Dart 侧调用后先把内容暂存，等用户在系统文件管理器里
+    // 选好保存位置（或取消）再把结果回给 Dart。
+    private var pendingLogExportResult: MethodChannel.Result? = null
+    private var pendingLogExportContent: String? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // 打开系统“应用详情”页（Todays 的权限 / 通知 / 电池设置入口），
@@ -31,5 +38,67 @@ class MainActivity: FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        // 日志导出：调用系统文件管理器（SAF），让用户自己选保存位置，
+        // 再把 Dart 传来的日志文本写到选中的文件里。
+        // 结果回传 "saved" / "cancelled" / "failed"，Dart 侧据此提示。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "todays/log_export")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "createDocument") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                if (pendingLogExportResult != null) {
+                    // 已有一次导出在等用户选位置，不要叠加第二次。
+                    result.success("failed")
+                    return@setMethodCallHandler
+                }
+                val fileName = call.argument<String>("fileName") ?: "todays_logs.txt"
+                val content = call.argument<String>("content") ?: ""
+                try {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TITLE, fileName)
+                    }
+                    pendingLogExportResult = result
+                    pendingLogExportContent = content
+                    startActivityForResult(intent, LOG_EXPORT_REQUEST_CODE)
+                } catch (e: Exception) {
+                    pendingLogExportResult = null
+                    pendingLogExportContent = null
+                    result.success("failed")
+                }
+            }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != LOG_EXPORT_REQUEST_CODE) return
+        val result = pendingLogExportResult ?: return
+        val content = pendingLogExportContent ?: ""
+        pendingLogExportResult = null
+        pendingLogExportContent = null
+
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success("cancelled")
+            return
+        }
+        try {
+            val output = contentResolver.openOutputStream(uri, "wt")
+                ?: throw IllegalStateException("openOutputStream returned null")
+            output.use { stream ->
+                stream.write(content.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            }
+            result.success("saved")
+        } catch (e: Exception) {
+            result.success("failed")
+        }
+    }
+
+    companion object {
+        private const val LOG_EXPORT_REQUEST_CODE = 0x70DA
     }
 }
