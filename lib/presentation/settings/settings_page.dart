@@ -10,6 +10,7 @@ import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/infrastructure/backup/backup_service.dart';
+import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/system/app_settings_opener.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
@@ -40,6 +41,24 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
   final _glass = ScrollGlass();
+
+  /// 隐藏日志导出入口：关于区应用名称连续点超过 5 次（第 6 次）
+  /// 才触发；点不够次数不触发、也不弹任何提示。
+  final _logExportTaps = LogExportTapCounter();
+
+  Future<void> _onAboutAppNameTap() async {
+    if (!_logExportTaps.registerTap()) return;
+    final result = await exportLogsToUserChosenFile();
+    if (!mounted) return;
+    final message = switch (result) {
+      LogExportResult.saved => '日志已保存',
+      LogExportResult.cancelled => '已取消保存日志',
+      LogExportResult.failed => '日志保存失败，请重试',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
 
   @override
   void dispose() {
@@ -225,10 +244,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           // 字号、间距完全一致，不再是两张大小不同的卡片。
           _SettingsCard(
             children: [
-              const _SettingsRow(
+              _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: '版本 0.1.5\n数据默认只保存在本地，不上传。',
+                subtitle: '版本 0.1.6\n数据默认只保存在本地，不上传。',
+                onTap: _onAboutAppNameTap,
               ),
               _SettingsRow(
                 icon: Icons.open_in_browser_outlined,
@@ -307,11 +327,9 @@ Future<T?> _showOptionSheet<T>({
           ),
           for (final option in options)
             ListTile(
-              title: Text(label(option),
-                  style: const TextStyle(fontSize: 16)),
-              trailing: option == selected
-                  ? Icon(Icons.check, color: primary)
-                  : null,
+              title: Text(label(option), style: const TextStyle(fontSize: 16)),
+              trailing:
+                  option == selected ? Icon(Icons.check, color: primary) : null,
               onTap: () => Navigator.of(context).pop(option),
             ),
           const SizedBox(height: 8),
@@ -327,8 +345,7 @@ Future<T?> _showOptionSheet<T>({
 Future<TimeOfDay?> _showTimePickerSheet(
     BuildContext context, TimeOfDay initial) async {
   final theme = Theme.of(context);
-  final hourController =
-      FixedExtentScrollController(initialItem: initial.hour);
+  final hourController = FixedExtentScrollController(initialItem: initial.hour);
   final minuteController =
       FixedExtentScrollController(initialItem: initial.minute);
   int hour = initial.hour;
@@ -339,107 +356,107 @@ Future<TimeOfDay?> _showTimePickerSheet(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text('提醒时间',
-                    style: TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w600)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('提醒时间',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                ),
               ),
-            ),
-            SizedBox(
-              height: 180,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ListWheelScrollView.useDelegate(
-                      controller: hourController,
-                      itemExtent: 44,
-                      diameterRatio: 1.4,
-                      perspective: 0.003,
-                      physics: const FixedExtentScrollPhysics(),
-                      onSelectedItemChanged: (i) =>
-                          setSheetState(() => hour = i),
-                      childDelegate: ListWheelChildBuilderDelegate(
-                        builder: (context, index) {
-                          if (index < 0 || index > 23) return null;
-                          return Center(
-                            child: Text('$index 时',
-                                style: TextStyle(
-                                  fontSize: index == hour ? 20 : 16,
-                                  fontWeight: index == hour
-                                      ? FontWeight.w700
-                                      : FontWeight.w400,
-                                  color: index == hour
-                                      ? theme.colorScheme.primary
-                                      : theme.textTheme.bodyLarge?.color,
-                                )),
-                          );
-                        },
-                        childCount: 24,
+              SizedBox(
+                height: 180,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ListWheelScrollView.useDelegate(
+                        controller: hourController,
+                        itemExtent: 44,
+                        diameterRatio: 1.4,
+                        perspective: 0.003,
+                        physics: const FixedExtentScrollPhysics(),
+                        onSelectedItemChanged: (i) =>
+                            setSheetState(() => hour = i),
+                        childDelegate: ListWheelChildBuilderDelegate(
+                          builder: (context, index) {
+                            if (index < 0 || index > 23) return null;
+                            return Center(
+                              child: Text('$index 时',
+                                  style: TextStyle(
+                                    fontSize: index == hour ? 20 : 16,
+                                    fontWeight: index == hour
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                    color: index == hour
+                                        ? theme.colorScheme.primary
+                                        : theme.textTheme.bodyLarge?.color,
+                                  )),
+                            );
+                          },
+                          childCount: 24,
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: ListWheelScrollView.useDelegate(
-                      controller: minuteController,
-                      itemExtent: 44,
-                      diameterRatio: 1.4,
-                      perspective: 0.003,
-                      physics: const FixedExtentScrollPhysics(),
-                      onSelectedItemChanged: (i) =>
-                          setSheetState(() => minute = i),
-                      childDelegate: ListWheelChildBuilderDelegate(
-                        builder: (context, index) {
-                          if (index < 0 || index > 59) return null;
-                          return Center(
-                            child: Text(
-                                '${index.toString().padLeft(2, '0')} 分',
-                                style: TextStyle(
-                                  fontSize: index == minute ? 20 : 16,
-                                  fontWeight: index == minute
-                                      ? FontWeight.w700
-                                      : FontWeight.w400,
-                                  color: index == minute
-                                      ? theme.colorScheme.primary
-                                      : theme.textTheme.bodyLarge?.color,
-                                )),
-                          );
-                        },
-                        childCount: 60,
+                    Expanded(
+                      child: ListWheelScrollView.useDelegate(
+                        controller: minuteController,
+                        itemExtent: 44,
+                        diameterRatio: 1.4,
+                        perspective: 0.003,
+                        physics: const FixedExtentScrollPhysics(),
+                        onSelectedItemChanged: (i) =>
+                            setSheetState(() => minute = i),
+                        childDelegate: ListWheelChildBuilderDelegate(
+                          builder: (context, index) {
+                            if (index < 0 || index > 59) return null;
+                            return Center(
+                              child:
+                                  Text('${index.toString().padLeft(2, '0')} 分',
+                                      style: TextStyle(
+                                        fontSize: index == minute ? 20 : 16,
+                                        fontWeight: index == minute
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                        color: index == minute
+                                            ? theme.colorScheme.primary
+                                            : theme.textTheme.bodyLarge?.color,
+                                      )),
+                            );
+                          },
+                          childCount: 60,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('取消'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('取消'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context)
-                          .pop(TimeOfDay(hour: hour, minute: minute)),
-                      child: const Text('确定'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => Navigator.of(context)
+                            .pop(TimeOfDay(hour: hour, minute: minute)),
+                        child: const Text('确定'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
         ),
       ),
     );
@@ -582,6 +599,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
   /// （开关卡住、甚至闪退）。现在统一转成 schedulingFailed，
   /// 调用方回滚 UI 并提示用户重试。
   Future<ReminderScheduleResult?> _apply(bool enabled, String time) async {
+    AppLogger.info('reminder', '设置页应用提醒变更：enabled=$enabled，time=$time');
     try {
       final repo = ref.read(settingsRepositoryProvider);
       if (enabled) {
@@ -594,8 +612,10 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
       }
       await repo.set(SettingKeys.reminderEnabled, enabled.toString());
       await repo.set(SettingKeys.reminderTime, time);
+      AppLogger.info('reminder', '设置页提醒变更已保存');
       return null;
-    } catch (_) {
+    } catch (e, st) {
+      AppLogger.error('reminder', '设置页应用提醒变更失败', e, st);
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
@@ -620,8 +640,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('提醒排程失败，请重试（若反复失败请重启 App）')),
+        const SnackBar(content: Text('提醒排程失败，请重试（若反复失败请重启 App）')),
       );
     }
   }
@@ -689,10 +708,12 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
           icon: Icons.notifications_active_outlined,
           title: '测试提醒',
           subtitle: '10 秒后发送一条测试提醒',
-          trailing:
-              Icon(Icons.chevron_right, size: 20, color: secondary),
+          trailing: Icon(Icons.chevron_right, size: 20, color: secondary),
           onTap: () async {
+            AppLogger.info('reminder', '设置页点击测试提醒');
             final result = await ReminderService.sendTestReminder();
+            AppLogger.info('reminder',
+                '设置页测试提醒结果：ok=${result.ok}，failure=${result.failure}');
             if (!context.mounted) return;
             if (result.ok) {
               ScaffoldMessenger.of(context).showSnackBar(
