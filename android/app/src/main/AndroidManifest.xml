@@ -48,6 +48,11 @@
             </intent-filter>
         </receiver>
     </application>
+    <!-- 应用锁指纹解锁：local_auth 需要 USE_BIOMETRIC
+         （插件 Manifest 里也声明了，这里显式写明不依赖合并细节）；
+         USE_FINGERPRINT 是 Android 9 以下的旧权限名。 -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <!-- Android 13+：本地通知（每日提醒）需要通知权限。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 每日提醒必须：没有它，重启后 BootReceiver 收不到
