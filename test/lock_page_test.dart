@@ -26,6 +26,11 @@ Future<void> _pumpLock(
   AppLockService service,
   VoidCallback onUnlocked,
 ) async {
+  // 锁屏按手机竖屏设计：测试视口设为 360×800 逻辑像素，
+  // 避免默认 800×600 下“解锁”按钮落到可视区外。
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light,
