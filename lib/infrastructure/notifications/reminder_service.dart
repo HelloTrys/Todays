@@ -113,6 +113,18 @@ class ReminderService {
   /// “Another permission request is already in progress”。
   static Future<bool>? _permissionFuture;
 
+  /// 通知小图标：必须用专用的纯白剪影 drawable，绝不能用启动图标。
+  /// Android 要求通知 small icon 是 alpha-only 的白色图形；
+  /// 本项目之前传的是 '@mipmap/ic_launcher'（全彩 RGB 图，无透明
+  /// 通道），在部分机型上渲染异常，极端情况下
+  /// NotificationManager.notify() 会因小图标无效抛
+  /// IllegalArgumentException——而那次调用发生在
+  /// ScheduledNotificationReceiver.onReceive 里、没有任何
+  /// try/catch，异常会直接杀掉 App 进程：表现为“闹钟到点通知
+  /// 不出来，App 还崩溃了”。另外启动图标本身正在被反复替换，
+  /// 通知图标与它解耦后不再受牵连。
+  static const String notificationIcon = '@drawable/ic_notification';
+
   static bool _tzReady = false;
 
   /// 初始化时区库 + 通知插件。成功返回 true；平台不可用
@@ -139,7 +151,7 @@ class ReminderService {
   static Future<bool> _initOnce() async {
     try {
       _ensureTimeZone();
-      const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const android = AndroidInitializationSettings(notificationIcon);
       const ios = DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
