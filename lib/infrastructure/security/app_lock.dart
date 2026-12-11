@@ -1,19 +1,71 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/domain/repositories/repositories.dart';
+import 'package:todays/infrastructure/logging/app_logger.dart';
 
-/// 应用锁：PIN + 生物识别。
+/// 生物识别可用性：区分“能用 / 没录入 / 设备不支持 / 检查出错”，
+/// 锁屏据此给明确提示并回退 PIN，不再静默没反应。
+enum BiometricAvailability { available, notEnrolled, notSupported, error }
+
+/// 一次可用性检查的结果（含设备已录入的生物识别类型，仅类型名，
+/// 不含任何生物特征数据）。
+class BiometricStatus {
+  const BiometricStatus(this.availability, [this.types = const []]);
+
+  final BiometricAvailability availability;
+  final List<BiometricType> types;
+
+  bool get isAvailable => availability == BiometricAvailability.available;
+}
+
+/// 一次生物识别验证的结果。
+enum BiometricAuthOutcome {
+  success,
+
+  /// 用户取消或验证未通过（系统弹窗返回 false）。
+  cancelled,
+
+  /// 设备不支持或未录入指纹。
+  notAvailable,
+
+  /// 尝试次数过多被系统暂时锁定。
+  lockedOut,
+
+  /// 其他错误（错误码见日志）。
+  error,
+}
+
+class BiometricAuthResult {
+  const BiometricAuthResult(this.outcome, [this.message]);
+
+  final BiometricAuthOutcome outcome;
+
+  /// 给用户看的提示（成功时为 null）。
+  final String? message;
+
+  bool get isSuccess => outcome == BiometricAuthOutcome.success;
+}
+
+/// 应用锁：PIN + 生物识别（指纹）。
 ///
 /// PIN 只存 SHA-256 哈希（crypto 包，成熟算法，不自研加密）。
 /// 生物识别由 local_auth 完成，不由本应用保存生物信息。
+///
+/// 注意：local_auth 在安卓上要求宿主 Activity 继承
+/// FlutterFragmentActivity（见 MainActivity.kt），普通
+/// FlutterActivity 会让 authenticate 直接返回
+/// ERROR_NOT_FRAGMENT_ACTIVITY、系统弹窗根本调不起来——
+/// 这正是 2026-12-11“指纹识别没反应”的根因之一。
 class AppLockService {
-  AppLockService(this._settings);
+  AppLockService(this._settings, {LocalAuthentication? auth})
+      : _auth = auth ?? LocalAuthentication();
 
   final SettingsRepository _settings;
-  final LocalAuthentication _auth = LocalAuthentication();
+  final LocalAuthentication _auth;
 
   Future<bool> get isEnabled async =>
       (await _settings.get(SettingKeys.appLockEnabled)) == 'true';
@@ -38,23 +90,84 @@ class AppLockService {
     return hash == stored;
   }
 
-  Future<bool> get canUseBiometric async {
+  /// 检查生物识别可用性，全过程记日志（只记事件、类型与结果，
+  /// 不记任何生物特征数据）。
+  Future<BiometricStatus> checkBiometric() async {
     try {
-      return await _auth.canCheckBiometrics;
-    } catch (_) {
-      // 无生物识别硬件、没给权限、测试环境缺插件都返回 false，不抛异常。
-      return false;
+      final deviceSupported = await _auth.isDeviceSupported();
+      final canCheck = await _auth.canCheckBiometrics;
+      final types = await _auth.getAvailableBiometrics();
+      AppLogger.info(
+        'biometric',
+        '可用性检查：isDeviceSupported=$deviceSupported，'
+            'canCheckBiometrics=$canCheck，'
+            'availableTypes=${types.map((t) => t.name).toList()}',
+      );
+      if (!deviceSupported && !canCheck) {
+        return const BiometricStatus(BiometricAvailability.notSupported);
+      }
+      if (types.isEmpty) {
+        // 有硬件但没录入指纹：提示用户去系统设置录入，先用 PIN。
+        return const BiometricStatus(BiometricAvailability.notEnrolled);
+      }
+      return BiometricStatus(BiometricAvailability.available, types);
+    } catch (e, st) {
+      AppLogger.error('biometric', '可用性检查抛异常', e, st);
+      return const BiometricStatus(BiometricAvailability.error);
     }
   }
 
-  Future<bool> authenticateBiometric() async {
+  /// 调系统指纹验证。结果分类返回，锁屏据此提示或回退 PIN；
+  /// 不再像旧版那样把一切失败吞成一个 false 让用户觉得没反应。
+  Future<BiometricAuthResult> authenticateBiometric() async {
+    AppLogger.info('biometric', '指纹验证开始');
     try {
-      return await _auth.authenticate(
-        localizedReason: '解锁 Todays',
-        options: const AuthenticationOptions(biometricOnly: true),
+      final ok = await _auth.authenticate(
+        localizedReason: '使用指纹解锁 Todays',
+        options: const AuthenticationOptions(
+          biometricOnly: true,
+          // 验证途中切到后台再回来时不直接判失败。
+          stickyAuth: true,
+          // 普通解锁不需要“确认”步骤，指纹对上即通过。
+          sensitiveTransaction: false,
+        ),
       );
-    } catch (_) {
-      return false;
+      if (ok) {
+        AppLogger.info('biometric', '指纹验证成功');
+        return const BiometricAuthResult(BiometricAuthOutcome.success);
+      }
+      AppLogger.info('biometric', '指纹验证未通过或被取消');
+      return const BiometricAuthResult(
+        BiometricAuthOutcome.cancelled,
+        '指纹验证未通过，可重试或输入密码',
+      );
+    } on PlatformException catch (e, st) {
+      AppLogger.error(
+        'biometric',
+        '指纹验证抛 PlatformException：code=${e.code}，message=${e.message}',
+        e,
+        st,
+      );
+      return switch (e.code) {
+        'NotAvailable' || 'NotEnrolled' => const BiometricAuthResult(
+            BiometricAuthOutcome.notAvailable,
+            '这台设备还没有录入指纹，请使用密码解锁',
+          ),
+        'LockedOut' || 'PermanentlyLockedOut' => const BiometricAuthResult(
+            BiometricAuthOutcome.lockedOut,
+            '指纹尝试次数过多，已被系统暂时锁定，请使用密码解锁',
+          ),
+        _ => const BiometricAuthResult(
+            BiometricAuthOutcome.error,
+            '指纹验证调用失败，请使用密码解锁',
+          ),
+      };
+    } catch (e, st) {
+      AppLogger.error('biometric', '指纹验证抛异常', e, st);
+      return const BiometricAuthResult(
+        BiometricAuthOutcome.error,
+        '指纹验证调用失败，请使用密码解锁',
+      );
     }
   }
 }
