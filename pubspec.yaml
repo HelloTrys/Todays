@@ -1,7 +1,7 @@
 name: todays
 description: "Todays — 个人日记与心情日历 App：用日历记录时间，用颜色记录心情，用文字记录生活。"
 publish_to: "none"
-version: 0.1.7+13
+version: 0.1.8+14
 
 environment:
   sdk: ^3.5.0
@@ -51,6 +51,8 @@ dev_dependencies:
   # 显式声明为直接依赖（之前是 drift 带进来的传递依赖，
   # analyze 会报 depend_on_referenced_packages）。
   sqlite3: ^2.9.4
+  # 指纹测试替身需要 AuthMessages 类型（local_auth 的传递依赖，显式声明）
+  local_auth_platform_interface: ^1.0.10
 
 flutter:
   uses-material-design: true
