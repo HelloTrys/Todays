@@ -1,7 +1,7 @@
 name: todays
 description: "Todays — 个人日记与心情日历 App：用日历记录时间，用颜色记录心情，用文字记录生活。"
 publish_to: "none"
-version: 0.1.8+14
+version: 0.1.9+15
 
 environment:
   sdk: ^3.5.0
@@ -28,6 +28,10 @@ dependencies:
   timezone: ^0.10.0
   # 生物识别解锁
   local_auth: ^2.3.0
+  # 指纹弹窗中文文案（AndroidAuthMessages / IOSAuthMessages 在
+  # 平台包里，显式声明为直接依赖，避免 depend_on_referenced_packages）
+  local_auth_android: ^1.0.47
+  local_auth_darwin: ^1.4.3
   # 文件选择 / 分享（插件导入、备份导出）
   file_picker: ^8.0.0
   share_plus: ^10.0.0
