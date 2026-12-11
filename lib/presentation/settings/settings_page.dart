@@ -575,19 +575,30 @@ class _ReminderTileState extends ConsumerState<_ReminderTile> {
 
   /// 先排程、成功了再写库：排程失败时返回失败原因（null 即成功），
   /// 调用方按原因给不同的提示，不要把所有失败都叫“授权失败”。
+  ///
+  /// 整个流程包 try/catch：排程本身不抛异常，但读/写设置库
+  /// （Drift）可能抛——之前这里没有 catch，异常会直接从开关
+  /// onChanged / 时间选择器的异步回调里逃出去，变成未处理异常
+  /// （开关卡住、甚至闪退）。现在统一转成 schedulingFailed，
+  /// 调用方回滚 UI 并提示用户重试。
   Future<ReminderScheduleResult?> _apply(bool enabled, String time) async {
-    final repo = ref.read(settingsRepositoryProvider);
-    if (enabled) {
-      final text = await repo.get(SettingKeys.reminderText) ?? '';
-      final result =
-          await ReminderService.scheduleDaily(time: time, text: text);
-      if (!result.ok) return result;
-    } else {
-      await ReminderService.cancelDaily();
+    try {
+      final repo = ref.read(settingsRepositoryProvider);
+      if (enabled) {
+        final text = await repo.get(SettingKeys.reminderText) ?? '';
+        final result =
+            await ReminderService.scheduleDaily(time: time, text: text);
+        if (!result.ok) return result;
+      } else {
+        await ReminderService.cancelDaily();
+      }
+      await repo.set(SettingKeys.reminderEnabled, enabled.toString());
+      await repo.set(SettingKeys.reminderTime, time);
+      return null;
+    } catch (_) {
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.schedulingFailed);
     }
-    await repo.set(SettingKeys.reminderEnabled, enabled.toString());
-    await repo.set(SettingKeys.reminderTime, time);
-    return null;
   }
 
   /// 排程失败：开关拨回去，按失败原因给不同的提示。
