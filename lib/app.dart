@@ -7,6 +7,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/constants/moods.dart';
+import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/presentation/home/home_page.dart';
@@ -90,11 +91,10 @@ class _RootGateState extends ConsumerState<_RootGate> {
     // 才能把提醒补回来。静默执行，不弹权限框、不卡启动。
     try {
       final repo = ref.read(settingsRepositoryProvider);
-      final reminderOn =
-          await repo.get(SettingKeys.reminderEnabled) == 'true';
+      final reminderOn = await repo.get(SettingKeys.reminderEnabled) == 'true';
+      AppLogger.info('app', '启动检查每日提醒：enabled=$reminderOn');
       if (reminderOn) {
-        final time =
-            await repo.get(SettingKeys.reminderTime) ?? '20:00';
+        final time = await repo.get(SettingKeys.reminderTime) ?? '20:00';
         final text = await repo.get(SettingKeys.reminderText) ?? '';
         await ReminderService.ensureScheduled(
           enabled: true,
@@ -102,8 +102,9 @@ class _RootGateState extends ConsumerState<_RootGate> {
           text: text,
         );
       }
-    } catch (_) {
+    } catch (e, st) {
       // 提醒重排失败不影响进首页。
+      AppLogger.error('app', '启动重排每日提醒失败（已吞）', e, st);
     }
     if (!mounted) return;
     setState(() {
