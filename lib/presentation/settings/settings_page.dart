@@ -228,7 +228,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: '版本 0.1.4\n数据默认只保存在本地，不上传。',
+                subtitle: '版本 0.1.5\n数据默认只保存在本地，不上传。',
               ),
               _SettingsRow(
                 icon: Icons.open_in_browser_outlined,
