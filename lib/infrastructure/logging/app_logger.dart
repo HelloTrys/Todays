@@ -44,8 +44,9 @@ class AppLogBuffer {
   }
 }
 
-/// 隐藏导出入口的连点计数：关于页应用名称连续点超过 5 次
-/// （即第 6 次）才触发导出；点不够次数不触发，也不给任何提示。
+/// 隐藏导出入口的连点计数：关于卡片头部连续点超过 5 次
+/// （即第 6 次）才触发导出。计数逻辑本身不做 UI 提示；
+/// 设置页从第 3 次起显示还差几次，让用户知道点击已被计入。
 class LogExportTapCounter {
   LogExportTapCounter({
     this.requiredTaps = 6,
