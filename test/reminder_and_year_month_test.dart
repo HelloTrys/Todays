@@ -80,5 +80,53 @@ void main() {
         text: '',
       );
     });
+
+    test('通知小图标必须用专用纯白剪影 drawable，不能用启动图标', () {
+      // 启动图标是全彩 RGB 图，当通知 small icon 用会在部分机型上
+      // 渲染异常，极端时接收器里 notify() 抛异常杀进程（闹钟到点
+      // 通知不出来 + App 崩溃）。此测试锁死该约定。
+      expect(ReminderService.notificationIcon, '@drawable/ic_notification');
+      expect(ReminderService.notificationIcon, isNot(contains('mipmap')));
+      expect(ReminderService.notificationIcon, isNot(contains('ic_launcher')));
+    });
+
+    test('时间字符串非法时 scheduleDaily 不抛异常，只报排程失败', () async {
+      final result = await ReminderService.scheduleDaily(
+        time: 'abc',
+        text: '',
+      );
+      expect(result.ok, isFalse);
+      expect(result.failure, ReminderScheduleFailure.schedulingFailed);
+    });
+
+    test('并发调两次 sendTestReminder 不抛异常', () async {
+      final results = await Future.wait([
+        ReminderService.sendTestReminder(),
+        ReminderService.sendTestReminder(),
+      ]);
+      expect(results, hasLength(2));
+      for (final r in results) {
+        expect(r.ok, isFalse);
+        expect(r.failure, ReminderScheduleFailure.schedulingFailed);
+      }
+    });
+  });
+
+  group('ReminderService nextInstance 边界', () {
+    test('目标时间前 1 秒排今天，不跳到明天', () async {
+      await ReminderService.init();
+      final now = tz.TZDateTime(tz.local, 2026, 12, 8, 19, 59, 59);
+      expect(
+        ReminderService.nextInstance(20, 0, now),
+        tz.TZDateTime(tz.local, 2026, 12, 8, 20, 0),
+      );
+    });
+
+    test('resolveLocalLocation 不抛异常且偏移与设备一致', () {
+      final loc = ReminderService.resolveLocalLocation();
+      expect(loc.currentTimeZone.offset,
+          DateTime.now().timeZoneOffset.inMilliseconds);
+      expect(loc.name, isNotEmpty);
+    });
   });
 }
