@@ -15,6 +15,7 @@ import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/system/app_settings_opener.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/presentation/capsule/capsule_page.dart';
+import 'package:todays/presentation/onboarding/onboarding_page.dart';
 import 'package:todays/presentation/search/search_page.dart';
 import 'package:todays/presentation/settings/plugin_manager_page.dart';
 import 'package:todays/presentation/stats/stats_page.dart';
@@ -42,12 +43,36 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// 导航栏玻璃开关：ListView 滚动越过阈值后才挂载 BackdropFilter。
   final _glass = ScrollGlass();
 
-  /// 隐藏日志导出入口：关于区应用名称连续点超过 5 次（第 6 次）
-  /// 才触发；点不够次数不触发、也不弹任何提示。
+  /// 隐藏日志导出入口：关于卡片头部（图标 + 名称 + 版本整行）
+  /// 连续点超过 5 次（第 6 次）才触发。之前全程无反馈，用户
+  /// 分不清是没点够、计数被重置还是已经触发在等待；现在点到
+  /// 第 3 次起提示还差几次，触发瞬间提示正在打开。
   final _logExportTaps = LogExportTapCounter();
 
   Future<void> _onAboutAppNameTap() async {
-    if (!_logExportTaps.registerTap()) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (!_logExportTaps.registerTap()) {
+      final remaining = _logExportTaps.requiredTaps - _logExportTaps.count;
+      if (_logExportTaps.count >= 3) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('再点 $remaining 次导出日志'),
+              duration: const Duration(milliseconds: 900),
+            ),
+          );
+      }
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('正在打开日志导出…'),
+          duration: Duration(seconds: 2),
+        ),
+      );
     final result = await exportLogsToUserChosenFile();
     if (!mounted) return;
     final message = switch (result) {
@@ -55,9 +80,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       LogExportResult.cancelled => '已取消保存日志',
       LogExportResult.failed => '日志保存失败，请重试',
     };
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message)),
+      );
   }
 
   @override
@@ -240,15 +267,34 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
           _section(context, '关于'),
-          // 关于：一张卡片里两行——版本信息 + 查看更多，图标盒子、
-          // 字号、间距完全一致，不再是两张大小不同的卡片。
+          // 关于：一张卡片里三行——版本信息 + 查看新手引导 + 查看更多，
+          // 图标盒子、字号、间距完全一致。
           _SettingsCard(
             children: [
+              // 卡片头部整行（图标 + 名称 + 版本）都是日志导出的
+              // 连点触发区，纵向内边距比普通行略大，点起来更稳。
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: '版本 0.1.6\n数据默认只保存在本地，不上传。',
+                subtitle: '版本 0.1.7\n数据默认只保存在本地，不上传。',
+                verticalPadding: 14,
                 onTap: _onAboutAppNameTap,
+              ),
+              _SettingsRow(
+                icon: Icons.auto_stories_outlined,
+                title: '查看新手引导',
+                subtitle: '重新看一遍首次打开时的介绍',
+                trailing: Icon(Icons.chevron_right, size: 20, color: secondary),
+                onTap: () => pushPage(
+                  context,
+                  OnboardingPage(
+                    onDone: () {
+                      if (Navigator.of(context).canPop()) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                  ),
+                ),
               ),
               _SettingsRow(
                 icon: Icons.open_in_browser_outlined,
@@ -503,6 +549,7 @@ class _SettingsRow extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.onTap,
+    this.verticalPadding = 10,
   });
 
   final IconData icon;
@@ -511,6 +558,9 @@ class _SettingsRow extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
+  /// 行的纵向内边距；关于卡片头部需要更大的连点触发区时调大。
+  final double verticalPadding;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -518,7 +568,7 @@ class _SettingsRow extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: EdgeInsets.symmetric(vertical: verticalPadding),
         child: Row(
           children: [
             IconBox(icon: icon),
