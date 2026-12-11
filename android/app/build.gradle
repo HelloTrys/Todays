@@ -35,6 +35,13 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.debug
+            // Flutter Gradle 插件默认也会为 release 开启这两项；这里显式写明，
+            // 并确保 app 自己的 proguard-rules.pro 被引用。通知插件的
+            // Gson/TypeToken 保留规则就在那个文件里，缺了它 release 包
+            // 排程后读回通知会抛 “Missing type parameter”。
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
 }
