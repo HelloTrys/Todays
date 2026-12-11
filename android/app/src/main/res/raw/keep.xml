@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  release 构建开启 shrinkResources。通知小图标是通过字符串
+  "@drawable/ic_notification" 传给插件、再由原生代码按名称查找的，
+  资源收缩器看不到这条引用；自适应图标各层也一并显式保留，
+  避免被误删后出现通知图标或启动图标缺失。
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notification,@mipmap/ic_launcher,@mipmap/ic_launcher_round,@mipmap/ic_launcher_foreground,@mipmap/ic_launcher_background,@mipmap/ic_launcher_monochrome" />
