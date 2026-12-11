@@ -13,8 +13,10 @@ import 'package:todays/infrastructure/security/app_lock.dart';
 /// 图标盒 / PIN 圆点 / 主按钮上；数字键盘是实色面按键，不用
 /// BackdropFilter，避免和内容层风格脱节。
 ///
-/// - 数字键盘输入 PIN（4~6 位），圆点实时显示已输位数；
-/// - 输错圆点变红并抖动，显示“密码不对，请重试”并清空；
+/// - 数字键盘输入 PIN（4~6 位），圆点数量与密码位数一致
+///   （4 位 4 个、5 位 5 个），实时显示已输位数；
+/// - 没有“解锁”按钮，输满位数自动验证；输错圆点变红并抖动，
+///   显示“密码不对，请重试”并清空；
 /// - 指纹可用时打开后自动调一次系统指纹验证，键盘左下角有
 ///   指纹键可随时重试；未录入 / 不支持时给出明确提示回退 PIN，
 ///   不再静默没反应。
@@ -34,6 +36,13 @@ class _LockPageState extends State<LockPage>
   String? _error;
   bool _busy = false;
 
+  /// 已保存 PIN 的位数，决定圆点数量与自动验证时机。
+  /// null 表示还没读到，或旧版本设的 PIN 没存位数（先按 6 位
+  /// 显示，输满 4 位起逐位自动校验，解锁成功后回填位数）。
+  int? _pinLength;
+
+  int get _dotCount => _pinLength ?? 6;
+
   /// 指纹可用性；null 表示还在检查。
   BiometricStatus? _biometricStatus;
   bool _biometricBusy = false;
@@ -50,6 +59,13 @@ class _LockPageState extends State<LockPage>
     // 首帧之后再查指纹并自动验证，确保 Activity 已在前台，
     // 系统指纹弹窗能正常调起。
     WidgetsBinding.instance.addPostFrameCallback((_) => _initBiometric());
+    _loadPinLength();
+  }
+
+  Future<void> _loadPinLength() async {
+    final length = await widget.service.pinLength;
+    if (!mounted || length == null) return;
+    setState(() => _pinLength = length);
   }
 
   @override
@@ -84,6 +100,8 @@ class _LockPageState extends State<LockPage>
     }
   }
 
+  /// 输满位数自动验证（无解锁按钮）：对了直接进首页，
+  /// 错了圆点变红抖动并清空重输。
   Future<void> _submit() async {
     if (_busy || _pin.length < 4) return;
     setState(() => _busy = true);
@@ -102,15 +120,39 @@ class _LockPageState extends State<LockPage>
     }
   }
 
+  /// 旧版本 PIN 位数未知时：输满 4 位起每多一位静默校验一次，
+  /// 对了直接解锁（位数随之回填）；输满 6 位仍不对才报错清空。
+  Future<void> _tryLegacyVerify() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final ok = await widget.service.verifyPin(_pin);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) {
+      widget.onUnlocked();
+    } else if (_pin.length >= 6) {
+      HapticFeedback.heavyImpact();
+      _shakeController.forward(from: 0);
+      setState(() {
+        _error = '密码不对，请重试';
+        _pin = '';
+      });
+    }
+  }
+
   void _press(String digit) {
-    if (_busy || _pin.length >= 6) return;
+    if (_busy || _pin.length >= _dotCount) return;
     HapticFeedback.selectionClick();
     setState(() {
       _pin += digit;
       _error = null;
     });
-    // 6 位输满自动提交；4~5 位由下面的“解锁”按钮提交。
-    if (_pin.length >= 6) _submit();
+    // 输满密码位数自动验证，不再需要点“解锁”按钮。
+    if (_pinLength != null) {
+      if (_pin.length >= _pinLength!) _submit();
+    } else if (_pin.length >= 4) {
+      _tryLegacyVerify();
+    }
   }
 
   void _backspace() {
@@ -191,67 +233,74 @@ class _LockPageState extends State<LockPage>
                   PlainCard(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppTheme.paddingCard,
-                      vertical: 20,
+                      vertical: 16,
                     ),
-                    child: Column(
-                      children: [
-                        AnimatedBuilder(
-                          animation: _shakeController,
-                          builder: (context, child) {
-                            final t = _shakeController.value;
-                            final dx = math.sin(t * math.pi * 4) * 8 * (1 - t);
-                            return Transform.translate(
-                              offset: Offset(dx, 0),
-                              child: child,
-                            );
-                          },
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: List.generate(6, (i) {
-                              final filled = i < _pin.length;
-                              final hasError = _error != null && _pin.isEmpty;
-                              return AnimatedContainer(
-                                duration: const Duration(milliseconds: 150),
-                                margin:
-                                    const EdgeInsets.symmetric(horizontal: 7),
-                                width: 14,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: filled
-                                      ? theme.colorScheme.primary
-                                      : Colors.transparent,
-                                  border: Border.all(
-                                    color: hasError
-                                        ? theme.colorScheme.error
-                                        : filled
-                                            ? theme.colorScheme.primary
-                                            : (isDark
-                                                ? Colors.white.withOpacity(0.28)
-                                                : Colors.black
-                                                    .withOpacity(0.18)),
-                                    width: 1.5,
-                                  ),
-                                ),
+                    // 固定高度 + Stack：圆点在盒子正中间垂直居中，
+                    // 错误文案贴盒子底部，出现时不把圆点顶偏。
+                    child: SizedBox(
+                      height: 72,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          AnimatedBuilder(
+                            animation: _shakeController,
+                            builder: (context, child) {
+                              final t = _shakeController.value;
+                              final dx =
+                                  math.sin(t * math.pi * 4) * 8 * (1 - t);
+                              return Transform.translate(
+                                offset: Offset(dx, 0),
+                                child: child,
                               );
-                            }),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          height: 20,
-                          child: _error == null
-                              ? null
-                              : Text(
-                                  _error!,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: theme.colorScheme.error,
+                            },
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: List.generate(_dotCount, (i) {
+                                final filled = i < _pin.length;
+                                final hasError = _error != null && _pin.isEmpty;
+                                return AnimatedContainer(
+                                  key: ValueKey('pin-dot-$i'),
+                                  duration: const Duration(milliseconds: 150),
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 7),
+                                  width: 14,
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: filled
+                                        ? theme.colorScheme.primary
+                                        : Colors.transparent,
+                                    border: Border.all(
+                                      color: hasError
+                                          ? theme.colorScheme.error
+                                          : filled
+                                              ? theme.colorScheme.primary
+                                              : (isDark
+                                                  ? Colors.white
+                                                      .withOpacity(0.28)
+                                                  : Colors.black
+                                                      .withOpacity(0.18)),
+                                      width: 1.5,
+                                    ),
                                   ),
+                                );
+                              }),
+                            ),
+                          ),
+                          if (_error != null)
+                            Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Text(
+                                _error!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: theme.colorScheme.error,
                                 ),
-                        ),
-                      ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -271,24 +320,6 @@ class _LockPageState extends State<LockPage>
                       style: TextStyle(fontSize: 13, color: secondaryText),
                     ),
                   ],
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    height: 52,
-                    child: FilledButton(
-                      onPressed: (_pin.length >= 4 && !_busy) ? _submit : null,
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppTheme.radiusButton),
-                        ),
-                      ),
-                      child: const Text(
-                        '解锁',
-                        style: TextStyle(
-                            fontSize: 17, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ),
                   const SizedBox(height: 32),
                 ],
               ),
@@ -326,8 +357,9 @@ class _Keypad extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
-    final borderColor =
-        isDark ? Colors.white.withOpacity(0.10) : Colors.black.withOpacity(0.06);
+    final borderColor = isDark
+        ? Colors.white.withOpacity(0.10)
+        : Colors.black.withOpacity(0.06);
     final radius = BorderRadius.circular(AppTheme.radiusCard);
 
     Widget key({VoidCallback? onTap, required Widget child, String? label}) {
