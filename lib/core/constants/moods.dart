@@ -99,4 +99,13 @@ class SettingKeys {
   static const String subPurchaseId = 'sub_purchase_id';
   static const String subDeveloperMode = 'sub_developer_mode'; // 开发者模式
   static const String subPaywallIntroSeen = 'sub_paywall_intro_seen';
+  // 爱发电激活码（见 infrastructure/subscription/activation.dart）
+  static const String subDeviceId = 'sub_device_id'; // 随机 UUID 设备标识
+  static const String subActivationToken = 'sub_activation_token';
+  static const String subActivationPlan = 'sub_activation_plan';
+  static const String subActivationExpiryMs = 'sub_activation_expiry_ms';
+  static const String subActivationCheckedMs =
+      'sub_activation_checked_ms'; // 上次成功向后台核对状态的时间（节流）
+  static const String subActivationExpiredConfirmed =
+      'sub_activation_expired_confirmed'; // 后台已明确确认过期（不再宽限）
 }
