@@ -7,6 +7,7 @@ import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/domain/repositories/repositories.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 心情统计页：本周/本月/年度分布、最常心情、连续记录天数、日记总数。
 /// 年度心情图：365 天颜色矩阵，点击日期查看当日日记（跳回首页并选中该日）。
@@ -44,13 +45,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final now = DateTime.now();
     final year = now.year;
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('心情统计'),
+        title: Text(s.moodStats),
         flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: FutureBuilder<_Stats>(
@@ -60,7 +62,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError || !snapshot.hasData) {
-            return Center(child: Text('统计加载失败：${snapshot.error}'));
+            return Center(child: Text(s.statsLoadFailed(snapshot.error ?? '')));
           }
           final stats = snapshot.data!;
           return ListView(
@@ -69,7 +71,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             children: [
               _summaryRow(context, stats),
               const SizedBox(height: 20),
-              Text('$year 年心情分布',
+              Text(s.yearMoodDistribution(year),
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               ...stats.yearCounts.entries.map((e) {
@@ -79,7 +81,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     children: [
-                      SizedBox(width: 56, child: Text(def?.name ?? e.key)),
+                      SizedBox(
+                          width: 56,
+                          child: Text(def == null ? e.key : s.moodName(e.key))),
                       Expanded(
                         child: LinearProgressIndicator(
                           value: e.value / total,
@@ -95,14 +99,16 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       // 天数定宽右对齐：位数不同时进度条右缘仍在同一基线上。
                       SizedBox(
                         width: 48,
-                        child: Text('${e.value} 天', textAlign: TextAlign.right),
+                        child: Text(s.daysCount(e.value),
+                            textAlign: TextAlign.right),
                       ),
                     ],
                   ),
                 );
               }),
               const SizedBox(height: 20),
-              Text('年度心情图', style: Theme.of(context).textTheme.titleMedium),
+              Text(s.annualMoodMap,
+                  style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               // 年度心情图：整张纯色面板。
               PlainCard(
@@ -119,7 +125,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                 ),
               ),
               const SizedBox(height: 8),
-              Text('点击任意一天可回到首页查看当日日记',
+              Text(s.annualMoodMapHint,
                   style: Theme.of(context).textTheme.bodySmall),
             ],
           );
@@ -158,8 +164,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       yearCounts: counts,
       yearTotal: yearMoods.length,
       yearMoods: {for (final m in yearMoods) DateUtils2.dayOnly(m.date): m},
-      topMoodName:
-          topMood == null ? '—' : (Moods.byId(topMood!)?.name ?? topMood!),
+      topMoodId: topMood,
       streakDays: streak,
       totalEntries: totalEntries,
     );
@@ -190,13 +195,22 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   }
 
   Widget _summaryRow(BuildContext context, _Stats stats) {
+    final s = AppStrings.of(context);
+    final topMoodId = stats.topMoodId;
     return Row(
       children: [
-        _statCard(context, '连续记录', '${stats.streakDays} 天'),
+        _statCard(context, s.streak, s.daysCount(stats.streakDays)),
         const SizedBox(width: 12),
-        _statCard(context, '日记总数', '${stats.totalEntries} 篇'),
+        _statCard(context, s.totalEntries, s.entriesCount(stats.totalEntries)),
         const SizedBox(width: 12),
-        _statCard(context, '最常心情', stats.topMoodName),
+        _statCard(
+            context,
+            s.topMood,
+            topMoodId == null
+                ? '—'
+                : (Moods.byId(topMoodId) == null
+                    ? topMoodId
+                    : s.moodName(topMoodId))),
       ],
     );
   }
@@ -224,7 +238,7 @@ class _Stats {
     required this.yearCounts,
     required this.yearTotal,
     required this.yearMoods,
-    required this.topMoodName,
+    required this.topMoodId,
     required this.streakDays,
     required this.totalEntries,
   });
@@ -233,7 +247,7 @@ class _Stats {
   final Map<String, int> yearCounts;
   final int yearTotal;
   final Map<DateTime, DailyMood> yearMoods;
-  final String topMoodName;
+  final String? topMoodId;
   final int streakDays;
   final int totalEntries;
 }
