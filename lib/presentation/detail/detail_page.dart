@@ -7,6 +7,7 @@ import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
+import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 日记详情页：完整内容、图片大图查看、编辑、删除（二次确认）。
 class DetailPage extends ConsumerStatefulWidget {
@@ -51,6 +52,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             onPressed: () async {
               final entry = entryAsync.valueOrNull;
               if (entry == null) return;
+              // 只读模式：编辑锁定，弹付费墙（查看不受影响）。
+              if (!await guardWrite(context)) return;
+              if (!context.mounted) return;
               await pushPage(
                 context,
                 EditorPage(initialDate: entry.entryDate, editingEntry: entry),
@@ -66,6 +70,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               icon: const Icon(Icons.delete_outline),
               tooltip: s.delete,
               onPressed: () async {
+                // 只读模式：删除锁定，弹付费墙。
+                if (!await guardWrite(context)) return;
+                if (!context.mounted) return;
                 final confirmed = await showAppDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
