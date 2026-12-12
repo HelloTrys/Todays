@@ -5,6 +5,7 @@ import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
 import 'package:todays/presentation/home/widgets/mood_calendar.dart';
@@ -18,6 +19,7 @@ class HomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final selectedDate = ref.watch(selectedDateProvider);
     final month = ref.watch(visibleMonthProvider);
     final entriesAsync = ref.watch(entriesForSelectedDateProvider);
@@ -42,7 +44,7 @@ class HomePage extends ConsumerWidget {
                   const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.calendar_today_outlined),
-                    tooltip: '回到今天',
+                    tooltip: s.backToToday,
                     onPressed: () {
                       final today = DateUtils2.dayOnly(DateTime.now());
                       ref.read(selectedDateProvider.notifier).state = today;
@@ -52,7 +54,7 @@ class HomePage extends ConsumerWidget {
                   ),
                   IconButton(
                     icon: const Icon(Icons.settings_outlined),
-                    tooltip: '设置',
+                    tooltip: s.settings,
                     onPressed: () {
                       pushPage(context, const SettingsPage());
                     },
@@ -88,7 +90,7 @@ class HomePage extends ConsumerWidget {
             Expanded(
               child: entriesAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text('读取失败：$e')),
+                error: (e, _) => Center(child: Text(s.loadFailed(e))),
                 data: (entries) {
                   if (entries.isEmpty) {
                     return const _EmptyState();
@@ -142,6 +144,7 @@ class _ScaleFabState extends State<_ScaleFab> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return GestureDetector(
       onTapDown: (_) => setState(() => _scale = 0.92),
       onTapUp: (_) => setState(() => _scale = 1.0),
@@ -154,7 +157,7 @@ class _ScaleFabState extends State<_ScaleFab> {
         child: GlassFabShell(
           child: FloatingActionButton(
             onPressed: widget.onPressed,
-            tooltip: '写日记',
+            tooltip: s.writeDiary,
             backgroundColor:
                 Theme.of(context).colorScheme.primary.withOpacity(0.86),
             highlightElevation: 0,
@@ -180,6 +183,7 @@ class _DayHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final mood = moodAsync.valueOrNull;
     final moodDef = mood == null ? null : Moods.byId(mood.moodTypeId as String);
     final count = countAsync.valueOrNull?.length ?? 0;
@@ -188,11 +192,11 @@ class _DayHeader extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            DateUtils2.formatFull(date),
+            s.formatFull(date),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(width: 8),
-          Text(DateUtils2.weekdayZh(date),
+          Text(s.weekdayName(date),
               style: Theme.of(context).textTheme.bodySmall),
           const Spacer(),
           if (moodDef != null)
@@ -203,11 +207,12 @@ class _DayHeader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: moodDef.color.withOpacity(0.35)),
               ),
-              child: Text(moodDef.name,
+              child: Text(s.moodName(moodDef.id),
                   style: TextStyle(color: moodDef.color, fontSize: 13)),
             ),
           const SizedBox(width: 8),
-          Text('$count 篇日记', style: Theme.of(context).textTheme.bodySmall),
+          Text(s.diaryCount(count),
+              style: Theme.of(context).textTheme.bodySmall),
         ],
       ),
     );
@@ -220,6 +225,7 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 48),
@@ -230,7 +236,7 @@ class _EmptyState extends StatelessWidget {
                 size: 48, color: Theme.of(context).textTheme.bodySmall?.color),
             const SizedBox(height: 16),
             Text(
-              '今天还没有留下文字，写下此刻的想法吧。',
+              s.noDiaryToday,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
