@@ -3,6 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:todays/infrastructure/logging/app_logger.dart';
+import 'package:todays/infrastructure/system/app_settings_opener.dart';
 
 /// 每日提醒排程失败的原因（设置页据此给不同的提示，
 /// 不要把所有失败都叫“授权失败”）。
@@ -16,18 +17,42 @@ enum ReminderScheduleFailure {
   schedulingFailed,
 }
 
-/// 每日提醒排程结果：ok 为 true 即排程成功；
-/// 失败时 failure 说明是哪一种失败。
-class ReminderScheduleResult {
-  const ReminderScheduleResult._(this.ok, this.failure);
+/// 实际使用的闹钟模式。
+enum ReminderAlarmMode {
+  /// 已获精确闹钟权限：exactAllowWhileIdle，准时触发。
+  exact,
 
-  const ReminderScheduleResult.success() : this._(true, null);
+  /// 未获精确闹钟权限或状态未知：inexactAllowWhileIdle，
+  /// 系统可能合并或延迟触发。
+  inexact,
+}
+
+extension ReminderAlarmModeDetails on ReminderAlarmMode {
+  AndroidScheduleMode get androidScheduleMode => switch (this) {
+        ReminderAlarmMode.exact => AndroidScheduleMode.exactAllowWhileIdle,
+        ReminderAlarmMode.inexact => AndroidScheduleMode.inexactAllowWhileIdle,
+      };
+
+  String get logName => switch (this) {
+        ReminderAlarmMode.exact => 'exactAllowWhileIdle',
+        ReminderAlarmMode.inexact => 'inexactAllowWhileIdle',
+      };
+}
+
+/// 每日提醒排程结果：ok 为 true 即排程成功；
+/// 失败时 failure 说明是哪一种失败，成功时 mode 说明实际模式。
+class ReminderScheduleResult {
+  const ReminderScheduleResult._(this.ok, this.failure, this.mode);
+
+  const ReminderScheduleResult.success({ReminderAlarmMode? mode})
+      : this._(true, null, mode);
 
   const ReminderScheduleResult.failure(ReminderScheduleFailure failure)
-      : this._(false, failure);
+      : this._(false, failure, null);
 
   final bool ok;
   final ReminderScheduleFailure? failure;
+  final ReminderAlarmMode? mode;
 }
 
 /// 每日提醒服务（本地通知，不依赖网络）。
@@ -88,15 +113,17 @@ class ReminderScheduleResult {
 /// - 正确的请求顺序（Android 13+ 通知权限 + Android 12+ 精确
 ///   闹钟权限）：先请求并**检查** POST_NOTIFICATIONS 的返回结果，
 ///   被拒就停下、明确提示、给去设置入口，绝不带着被拒的权限去
-///   排程；通过后再排程。当前仍用 `inexactAllowWhileIdle`，不需
-///   要精确闹钟权限（SCHEDULE_EXACT_ALARM 不用声明）；若以后
-///   切 exact/alarmClock 模式，顺序是：Manifest 声明
-///   SCHEDULE_EXACT_ALARM → 调 requestExactAlarmsPermission →
-///   检查 canScheduleExactAlarms → 未开则 fallback 到 inexact
-///   或提示用户去设置里开“闹钟与提醒”，绝不能直接调 exact
-///   排程等它抛 ExactAlarmPermissionException。
-/// - 小米 HyperOS 的电池优化/自启动限制与本次用户无关（用户是
-///   普通安卓手机），暂不处理；若以后有小米用户反馈再加引导。
+///   排程；通过后再排程。
+///
+/// 2026-12-12 提高提醒可靠性：Manifest 声明
+/// SCHEDULE_EXACT_ALARM 与 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS；
+/// 每次排程前经原生通道检查 canScheduleExactAlarms 与
+/// isIgnoringBatteryOptimizations，并把状态和实际模式写入日志。
+/// 已授权用 exactAllowWhileIdle；未授权或状态未知时降级
+/// inexactAllowWhileIdle，设置页展示状态并提供去系统设置开启的
+/// 入口。若权限在检查后被撤销、精确排程抛异常，也会立即用普通
+/// 模式重试，避免提醒直接丢失。电池优化豁免只降低 Doze / 待机
+/// 延迟概率，不能突破用户在系统设置里“强制停止”应用的硬限制。
 ///
 /// 所有入口都不抛异常（启动重排静默失败也不卡启动），调用方
 /// （设置页）据结果回滚 UI 并提示用户，而不是静默失败。
@@ -127,6 +154,16 @@ class ReminderService {
   static const String notificationIcon = '@drawable/ic_notification';
 
   static bool _tzReady = false;
+
+  /// 测试隔离：清掉静态初始化/权限 Future。widget 测试每个用例
+  /// 都有独立 FakeAsync 区，跨用例 await 上一个区里完成的 Future
+  /// 可能永远不恢复；正式运行不调用。
+  @visibleForTesting
+  static void resetForTesting() {
+    _initFuture = null;
+    _permissionFuture = null;
+    _tzReady = false;
+  }
 
   /// 初始化时区库 + 通知插件。成功返回 true；平台不可用
   /// （如测试环境）返回 false，不抛异常。
@@ -284,6 +321,87 @@ class ReminderService {
     return (ready: true, permissionGranted: granted);
   }
 
+  /// 根据精确闹钟权限选择排程模式。状态未知时保守降级普通模式，
+  /// 避免在未授权设备上直接调用 exact 排程抛异常。
+  @visibleForTesting
+  static ReminderAlarmMode alarmModeForStatus(
+    ReminderPermissionStatus? status,
+  ) {
+    return status?.exactAlarmsGranted == true
+        ? ReminderAlarmMode.exact
+        : ReminderAlarmMode.inexact;
+  }
+
+  /// 精确排程失败时是否应立即降级重试。普通模式失败没有更低的
+  /// 可靠性档位可退，继续抛给调用方按排程失败处理。
+  @visibleForTesting
+  static bool shouldFallbackAfterFailure(ReminderAlarmMode mode) {
+    return mode == ReminderAlarmMode.exact;
+  }
+
+  /// 统一执行每日提醒和自定义通知的 zonedSchedule。
+  ///
+  /// 排程前读取并记录精确闹钟、电池优化状态；精确模式若因权限
+  /// 刚被撤销等原因抛异常，立即以普通模式重试。返回最终实际
+  /// 使用的模式。
+  static Future<ReminderAlarmMode> _scheduleWithFallback({
+    required String operation,
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduledAt,
+    DateTimeComponents? matchDateTimeComponents,
+  }) async {
+    final status = await getReminderPermissionStatus();
+    final selectedMode = alarmModeForStatus(status);
+    AppLogger.info(
+      'reminder',
+      '$operation 权限与模式：'
+          'exactAlarmsGranted=${status?.exactAlarmsGranted ?? 'unknown'}，'
+          'batteryOptimizationIgnored='
+          '${status?.batteryOptimizationIgnored ?? 'unknown'}，'
+          'selectedMode=${selectedMode.logName}',
+    );
+
+    Future<void> schedule(ReminderAlarmMode mode) {
+      AppLogger.info(
+        'reminder',
+        '$operation 调用 zonedSchedule：id=$id，next=$scheduledAt，'
+            'mode=${mode.logName}，'
+            'dailyRepeat=${matchDateTimeComponents == DateTimeComponents.time}',
+      );
+      return _plugin.zonedSchedule(
+        id,
+        title,
+        body,
+        scheduledAt,
+        const NotificationDetails(
+          android: _dailyDetails,
+          iOS: DarwinNotificationDetails(),
+        ),
+        androidScheduleMode: mode.androidScheduleMode,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: matchDateTimeComponents,
+      );
+    }
+
+    try {
+      await schedule(selectedMode);
+      return selectedMode;
+    } catch (e, st) {
+      if (!shouldFallbackAfterFailure(selectedMode)) rethrow;
+      AppLogger.warn(
+        'reminder',
+        '$operation 精确模式排程失败，降级普通模式重试：$e',
+      );
+      AppLogger.error('reminder', '$operation 精确模式排程异常详情', e, st);
+      await schedule(ReminderAlarmMode.inexact);
+      AppLogger.info('reminder', '$operation 已降级普通模式排程成功');
+      return ReminderAlarmMode.inexact;
+    }
+  }
+
   /// 每天在 [time]（HH:mm）触发一次提醒。
   /// 成功返回 success；通知权限被拒返回
   /// notificationPermissionDenied；其他异常返回 schedulingFailed。
@@ -312,24 +430,17 @@ class ReminderService {
       final minute = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
       final scheduledAt =
           nextInstance(hour, minute, tz.TZDateTime.now(tz.local));
-      AppLogger.info('reminder',
-          'scheduleDaily 调用 zonedSchedule：id=1001，next=$scheduledAt，mode=inexactAllowWhileIdle，dailyRepeat=true');
-      await _plugin.zonedSchedule(
-        1001,
-        'Todays',
-        text.isEmpty ? '今天过得怎么样？写下此刻的想法吧。' : text,
-        scheduledAt,
-        const NotificationDetails(
-          android: _dailyDetails,
-          iOS: DarwinNotificationDetails(),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
+      final mode = await _scheduleWithFallback(
+        operation: 'scheduleDaily',
+        id: 1001,
+        title: 'Todays',
+        body: text.isEmpty ? '今天过得怎么样？写下此刻的想法吧。' : text,
+        scheduledAt: scheduledAt,
         matchDateTimeComponents: DateTimeComponents.time,
       );
-      AppLogger.info('reminder', 'scheduleDaily 成功：next=$scheduledAt');
-      return const ReminderScheduleResult.success();
+      AppLogger.info('reminder',
+          'scheduleDaily 成功：next=$scheduledAt，mode=${mode.logName}');
+      return ReminderScheduleResult.success(mode: mode);
     } catch (e, st) {
       AppLogger.error('reminder', 'scheduleDaily 排程抛异常', e, st);
       return const ReminderScheduleResult.failure(
@@ -358,7 +469,7 @@ class ReminderService {
         requestPermission: false,
       );
       AppLogger.info('reminder',
-          'ensureScheduled 完成：ok=${result.ok}，failure=${result.failure}');
+          'ensureScheduled 完成：ok=${result.ok}，failure=${result.failure}，mode=${result.mode?.logName}');
     } catch (e, st) {
       AppLogger.error('reminder', 'ensureScheduled 抛异常（已吞，不卡启动）', e, st);
       // 启动重排失败不影响进首页；用户下次进设置页拨动开关时
@@ -366,44 +477,88 @@ class ReminderService {
     }
   }
 
-  /// 发一条 10 秒后到的测试提醒（一次性，走与每日提醒相同的
-  /// 闹钟 → ScheduledNotificationReceiver → 弹通知链路），
-  /// 供用户在设置页自测提醒到底通不通。返回排程结果
-  /// （权限被拒与排程失败分开报告）。
-  static Future<ReminderScheduleResult> sendTestReminder() async {
-    AppLogger.info('reminder', 'sendTestReminder 开始（10 秒后触发）');
+  /// 计算一次性自定义通知的下一次到点时间：今天的该时间已过
+  /// 就排明天。只按时分选时间时用它，避免把通知排到过去。
+  static DateTime nextOneOffTime({
+    required int hour,
+    required int minute,
+    required DateTime now,
+  }) {
+    var scheduled = DateTime(now.year, now.month, now.day, hour, minute);
+    if (!scheduled.isAfter(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
+  }
+
+  /// 发送一条用户自定义通知（一次性，走与每日提醒相同的渠道、
+  /// 白色小图标和精确/普通闹钟模式）。
+  ///
+  /// [scheduledAt] 为 null 时 3 秒后弹出，方便用户确认效果；
+  /// 不为 null 时按该时间弹出。标题为空时用 Todays，正文不能为空。
+  /// 日志只记录标题/正文长度、时间和模式，不记录正文内容。
+  static Future<ReminderScheduleResult> sendCustomNotification({
+    String title = '',
+    required String body,
+    DateTime? scheduledAt,
+  }) async {
+    final trimmedTitle = title.trim();
+    final trimmedBody = body.trim();
+    final immediate = scheduledAt == null;
+    AppLogger.info(
+      'reminder',
+      'sendCustomNotification 开始：immediate=$immediate，'
+          'titleLength=${trimmedTitle.length}，bodyLength=${trimmedBody.length}，'
+          'scheduledAt=$scheduledAt',
+    );
+    if (trimmedBody.isEmpty) {
+      AppLogger.warn('reminder', 'sendCustomNotification 失败：正文为空');
+      return const ReminderScheduleResult.failure(
+          ReminderScheduleFailure.schedulingFailed);
+    }
     final prep = await _prepare(requestPermission: true);
     if (!prep.ready) {
-      AppLogger.warn('reminder', 'sendTestReminder 失败：插件未就绪');
+      AppLogger.warn('reminder', 'sendCustomNotification 失败：插件未就绪');
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
     if (!prep.permissionGranted) {
-      AppLogger.warn('reminder', 'sendTestReminder 失败：通知权限被拒');
+      AppLogger.warn('reminder', 'sendCustomNotification 失败：通知权限被拒');
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.notificationPermissionDenied);
     }
     try {
-      final when = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10));
-      AppLogger.info('reminder',
-          'sendTestReminder 调用 zonedSchedule：id=1002，when=$when，mode=inexactAllowWhileIdle');
-      await _plugin.zonedSchedule(
-        1002,
-        'Todays',
-        '这是一条测试提醒：如果 10 秒后你看到了它，每日提醒就通了。',
-        when,
-        const NotificationDetails(
-          android: _dailyDetails,
-          iOS: DarwinNotificationDetails(),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
+      final now = tz.TZDateTime.now(tz.local);
+      var when = immediate
+          ? now.add(const Duration(seconds: 3))
+          : tz.TZDateTime.from(scheduledAt, tz.local);
+      if (!when.isAfter(now)) {
+        AppLogger.warn(
+          'reminder',
+          'sendCustomNotification 目标时间已过，改为 3 秒后发送：when=$when',
+        );
+        when = now.add(const Duration(seconds: 3));
+      }
+      // 每条自定义通知用不同 id，避免后发的覆盖先排的；
+      // 1001 固定给每日提醒，这里从时间戳派生且避开 1001。
+      var id = DateTime.now().millisecondsSinceEpoch % 1000000000;
+      if (id == 1001) id++;
+      final mode = await _scheduleWithFallback(
+        operation: 'sendCustomNotification',
+        id: id,
+        title: trimmedTitle.isEmpty ? 'Todays' : trimmedTitle,
+        body: trimmedBody,
+        scheduledAt: when,
       );
-      AppLogger.info('reminder', 'sendTestReminder 排程成功：when=$when');
-      return const ReminderScheduleResult.success();
+      AppLogger.info(
+        'reminder',
+        'sendCustomNotification 排程成功：id=$id，when=$when，'
+            'mode=${mode.logName}，titleLength=${trimmedTitle.length}，'
+            'bodyLength=${trimmedBody.length}',
+      );
+      return ReminderScheduleResult.success(mode: mode);
     } catch (e, st) {
-      AppLogger.error('reminder', 'sendTestReminder 排程抛异常', e, st);
+      AppLogger.error('reminder', 'sendCustomNotification 排程抛异常', e, st);
       return const ReminderScheduleResult.failure(
           ReminderScheduleFailure.schedulingFailed);
     }
