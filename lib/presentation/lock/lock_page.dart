@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 应用锁屏：启动时应用锁开启且已设 PIN 时先显示本页，验证通过才进首页。
 ///
@@ -114,7 +115,7 @@ class _LockPageState extends State<LockPage>
       HapticFeedback.heavyImpact();
       _shakeController.forward(from: 0);
       setState(() {
-        _error = '密码不对，请重试';
+        _error = AppStrings.of(context).wrongPin;
         _pin = '';
       });
     }
@@ -134,7 +135,7 @@ class _LockPageState extends State<LockPage>
       HapticFeedback.heavyImpact();
       _shakeController.forward(from: 0);
       setState(() {
-        _error = '密码不对，请重试';
+        _error = AppStrings.of(context).wrongPin;
         _pin = '';
       });
     }
@@ -166,16 +167,18 @@ class _LockPageState extends State<LockPage>
 
   /// 指纹不可用时的说明文案；可用或检查中返回 null。
   String? get _biometricHint {
+    final s = AppStrings.of(context);
     return switch (_biometricStatus?.availability) {
-      BiometricAvailability.notEnrolled => '这台设备还没有录入指纹，请使用密码解锁',
-      BiometricAvailability.notSupported => '这台设备不支持指纹解锁，请使用密码解锁',
-      BiometricAvailability.error => '指纹解锁暂不可用，请使用密码解锁',
+      BiometricAvailability.notEnrolled => s.fingerprintNotEnrolled,
+      BiometricAvailability.notSupported => s.fingerprintUnsupported,
+      BiometricAvailability.error => s.fingerprintUnavailable,
       _ => null,
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final secondaryText = theme.textTheme.bodySmall?.color;
@@ -218,13 +221,15 @@ class _LockPageState extends State<LockPage>
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    'Todays 已锁定',
+                    s.lockedTitle,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleLarge,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    biometricAvailable ? '输入密码，或使用指纹解锁' : '输入应用密码解锁',
+                    biometricAvailable
+                        ? s.unlockSubtitleFingerprint
+                        : s.unlockSubtitlePin,
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 14, color: secondaryText),
                   ),
@@ -354,6 +359,7 @@ class _Keypad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
@@ -413,7 +419,7 @@ class _Keypad extends StatelessWidget {
             if (onBiometric != null)
               key(
                 onTap: biometricBusy ? null : onBiometric,
-                label: '使用指纹解锁',
+                label: s.useFingerprint,
                 child: biometricBusy
                     ? SizedBox(
                         width: 24,
@@ -434,7 +440,7 @@ class _Keypad extends StatelessWidget {
             digitKey('0'),
             key(
               onTap: onBackspace,
-              label: '删除',
+              label: s.deleteDigit,
               child: Icon(
                 Icons.backspace_outlined,
                 size: 24,
