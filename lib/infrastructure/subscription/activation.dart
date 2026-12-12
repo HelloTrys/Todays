@@ -36,7 +36,7 @@ class SubscriptionChannelConfig {
 
   /// 当前 App 版本（与 pubspec version、关于页写死版本同步），
   /// 用于远程配置 min_version 的最低版本提示判断。
-  static const String currentVersion = '0.1.15';
+  static const String currentVersion = '0.1.16';
 
   /// 爱发电渠道价格（2026-12-12 用户确认：月付 ¥6/31 天、
   /// 年付一次付 ¥60/365 天，折合每月 ¥5）。
