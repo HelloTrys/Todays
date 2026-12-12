@@ -18,7 +18,6 @@ import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/capsule/capsule_page.dart';
-import 'package:todays/presentation/onboarding/onboarding_page.dart';
 import 'package:todays/presentation/search/search_page.dart';
 import 'package:todays/presentation/settings/plugin_manager_page.dart';
 import 'package:todays/presentation/stats/stats_page.dart';
@@ -323,8 +322,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
           _section(context, s.about),
-          // 关于：一张卡片四行——版本、联系我们、查看更多、
-          // 查看新手引导；图标盒子、字号、间距完全一致。
+          // 关于：一张卡片三行——版本、联系我们、查看更多；
+          // 图标盒子、字号、间距完全一致。首次启动引导只在
+          // 第一次打开时出现，设置里不设重看入口。
           _SettingsCard(
             children: [
               // 卡片头部整行（图标 + 名称 + 版本）都是日志导出的
@@ -332,7 +332,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: s.aboutVersion('0.1.15'),
+                subtitle: s.aboutVersion('0.1.16'),
                 onTap: _onAboutAppNameTap,
                 // 长按切换开发者模式（隐藏开关，见 _toggleDeveloperMode）。
                 onLongPress: _toggleDeveloperMode,
@@ -386,22 +386,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     );
                   }
                 },
-              ),
-              _SettingsRow(
-                icon: Icons.auto_stories_outlined,
-                title: s.viewOnboarding,
-                subtitle: s.viewOnboardingSubtitle,
-                trailing: const _SettingsValueChevron(),
-                onTap: () => pushPage(
-                  context,
-                  OnboardingPage(
-                    onDone: () {
-                      if (Navigator.of(context).canPop()) {
-                        Navigator.of(context).pop();
-                      }
-                    },
-                  ),
-                ),
               ),
             ],
           ),
@@ -802,32 +786,6 @@ class _SettingsActionButton extends StatelessWidget {
   }
 }
 
-/// 已开启状态的右侧标识：18 号对勾 + 14 号主色文字。
-class _SettingsEnabledBadge extends StatelessWidget {
-  const _SettingsEnabledBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final primary = Theme.of(context).colorScheme.primary;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.check_circle_outline, size: 18, color: primary),
-        const SizedBox(width: 4),
-        Text(
-          s.enabled,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: primary,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// 每日提醒开关与时间设置。
 class _ReminderTile extends ConsumerStatefulWidget {
   @override
@@ -1061,52 +1019,47 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
           trailing: const _SettingsValueChevron(),
           onTap: _showCustomNotificationSheet,
         ),
-        if (_permissionStatus != null) ...[
+        // 精确闹钟/电池优化：未开启才显示去开启行，
+        // 已开启/已豁免直接隐藏，不占位；从系统设置返回
+        // 刷新状态后即时消失。iOS 状态为空，整段不显示。
+        if (_permissionStatus != null &&
+            !_permissionStatus!.exactAlarmsGranted) ...[
           const Divider(indent: 56, height: 1),
           _SettingsRow(
             icon: Icons.alarm_on_outlined,
             title: s.exactAlarm,
-            subtitle: _permissionStatus!.exactAlarmsGranted
-                ? s.exactAlarmOn
-                : s.exactAlarmOff,
-            trailing: _permissionStatus!.exactAlarmsGranted
-                ? const _SettingsEnabledBadge()
-                : _SettingsActionButton(
-                    label: s.goEnable,
-                    onPressed: () => _openPermissionSettings(
-                      openExactAlarmSettings,
-                      s.exactAlarmOpenFailed,
-                    ),
-                  ),
-            onTap: _permissionStatus!.exactAlarmsGranted
-                ? null
-                : () => _openPermissionSettings(
-                      openExactAlarmSettings,
-                      s.exactAlarmOpenFailed,
-                    ),
+            subtitle: s.exactAlarmOff,
+            trailing: _SettingsActionButton(
+              label: s.goEnable,
+              onPressed: () => _openPermissionSettings(
+                openExactAlarmSettings,
+                s.exactAlarmOpenFailed,
+              ),
+            ),
+            onTap: () => _openPermissionSettings(
+              openExactAlarmSettings,
+              s.exactAlarmOpenFailed,
+            ),
           ),
+        ],
+        if (_permissionStatus != null &&
+            !_permissionStatus!.batteryOptimizationIgnored) ...[
           const Divider(indent: 56, height: 1),
           _SettingsRow(
             icon: Icons.battery_saver_outlined,
             title: s.batteryOptimization,
-            subtitle: _permissionStatus!.batteryOptimizationIgnored
-                ? s.batteryExempt
-                : s.batteryNotExempt,
-            trailing: _permissionStatus!.batteryOptimizationIgnored
-                ? const _SettingsEnabledBadge()
-                : _SettingsActionButton(
-                    label: s.goEnable,
-                    onPressed: () => _openPermissionSettings(
-                      openBatteryOptimizationSettings,
-                      s.batteryOpenFailed,
-                    ),
-                  ),
-            onTap: _permissionStatus!.batteryOptimizationIgnored
-                ? null
-                : () => _openPermissionSettings(
-                      openBatteryOptimizationSettings,
-                      s.batteryOpenFailed,
-                    ),
+            subtitle: s.batteryNotExempt,
+            trailing: _SettingsActionButton(
+              label: s.goEnable,
+              onPressed: () => _openPermissionSettings(
+                openBatteryOptimizationSettings,
+                s.batteryOpenFailed,
+              ),
+            ),
+            onTap: () => _openPermissionSettings(
+              openBatteryOptimizationSettings,
+              s.batteryOpenFailed,
+            ),
           ),
         ],
       ],
