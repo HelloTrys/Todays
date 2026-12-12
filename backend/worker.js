@@ -119,6 +119,8 @@ function virtualTodaysApp(env) {
     afdian_url: env?.AFDIAN_PAGE_URL || 'https://afdian.com/a/Cr4sh',
     announcement: env?.MAINTENANCE_NOTICE || '',
     min_app_version: env?.MIN_APP_VERSION || '',
+    latest_version: env?.LATEST_APP_VERSION || '',
+    force_update_message: env?.FORCE_UPDATE_MESSAGE || '',
     status: 'active', virtual: true,
   };
 }
@@ -128,6 +130,21 @@ async function hasAppsTable(env) {
     const row = await dbFirst(env.DB,
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'apps'");
     return !!row;
+  } catch { return false; }
+}
+
+async function hasTable(env, name) {
+  try {
+    const row = await dbFirst(env.DB,
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", name);
+    return !!row;
+  } catch { return false; }
+}
+
+async function hasColumn(env, table, column) {
+  try {
+    const rows = await dbAll(env.DB, `PRAGMA table_info(${table})`);
+    return rows.some((r) => r.name === column);
   } catch { return false; }
 }
 
@@ -531,15 +548,17 @@ async function insertCode(envOrDb, row) {
   const env = envOrDb?.DB ? envOrDb : null;
   const db = env ? env.DB : envOrDb;
   const withApp = env ? await hasAppsTable(env) : false;
+  const withNote = env ? await hasColumn(env, 'codes', 'note') : false;
   await dbRun(db,
     `INSERT INTO codes (id, code_hash, plan, duration_days, status, device_id,
        activated_at, expires_at, created_at, order_no, batch_id, channel,
-       account_id, expires_unused_at, code_last4${withApp ? ', app_id' : ''})
-     VALUES (?, ?, ?, ?, 'unused', NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?${withApp ? ', ?' : ''})`,
+       account_id, expires_unused_at, code_last4${withApp ? ', app_id' : ''}${withNote ? ', note' : ''})
+     VALUES (?, ?, ?, ?, 'unused', NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?${withApp ? ', ?' : ''}${withNote ? ', ?' : ''})`,
     row.id, row.codeHash, row.plan, row.durationDays, row.createdAt,
     row.orderNo ?? null, row.batchId ?? null, row.channel ?? null,
     row.accountId ?? null, row.expiresUnusedAt ?? null, row.codeLast4 ?? null,
-    ...(withApp ? [row.appId ?? DEFAULT_APP_ID] : []));
+    ...(withApp ? [row.appId ?? DEFAULT_APP_ID] : []),
+    ...(withNote ? [row.note ?? null] : []));
 }
 
 async function getCodeByHash(db, codeHash) {
@@ -914,6 +933,10 @@ async function handleConfig(request, env, nowMs) {
     maintenance_notice: app.announcement ?? env.MAINTENANCE_NOTICE ?? '',
     min_version: app.min_app_version ?? env.MIN_APP_VERSION ?? '',
     min_app_version: app.min_app_version ?? env.MIN_APP_VERSION ?? '',
+    latest_version: app.latest_version ?? env.LATEST_APP_VERSION ?? '',
+    force_update: !!(app.min_app_version ?? env.MIN_APP_VERSION),
+    force_update_message: app.force_update_message ??
+      env.FORCE_UPDATE_MESSAGE ?? '',
   });
 }
 
@@ -1295,6 +1318,8 @@ function publicApp(app, plans) {
     platform: app.platform ?? null, afdian_url: app.afdian_url ?? null,
     announcement: app.announcement ?? null,
     min_app_version: app.min_app_version ?? null,
+    latest_version: app.latest_version ?? null,
+    force_update_message: app.force_update_message ?? null,
     has_api_key: !!app.api_key, // 只报有无，绝不下发密钥
     status: app.status, created_at: app.created_at ?? null,
     plans: plans ? Object.values(plans) : undefined,
@@ -1351,6 +1376,8 @@ async function handleAdminAppSave(request, env, nowMs) {
       !validOptionalText(body.afdian_url, 256) ||
       !validOptionalText(body.announcement, 512) ||
       !validOptionalText(body.min_app_version, 32) ||
+      !validOptionalText(body.latest_version, 32) ||
+      !validOptionalText(body.force_update_message, 512) ||
       (body.status != null && !['active', 'disabled'].includes(body.status)) ||
       (body.plans != null && !Array.isArray(body.plans))) {
     return invalidRequest();
@@ -1358,6 +1385,7 @@ async function handleAdminAppSave(request, env, nowMs) {
   if (body.afdian_url && !/^https:\/\//.test(body.afdian_url)) return invalidRequest();
   const existing = await getApp(env, body.id);
   const nowIso = iso(nowMs);
+  const withOpsCols = await hasColumn(env, 'apps', 'latest_version');
   await dbRun(env.DB,
     `INSERT INTO apps (id, name, package_name, platform, afdian_url,
        announcement, min_app_version, api_key, status, created_at, updated_at)
@@ -1405,11 +1433,20 @@ async function handleAdminAppSave(request, env, nowMs) {
       item.afdian_plan_id !== undefined ? item.afdian_plan_id : cur.afdian_plan_id,
       body.id, item.plan);
   }
+  if (withOpsCols) {
+    await dbRun(env.DB,
+      'UPDATE apps SET latest_version = ?, force_update_message = ? WHERE id = ?',
+      body.latest_version ?? existing?.latest_version ?? null,
+      body.force_update_message ?? existing?.force_update_message ?? null,
+      body.id);
+  }
   await audit(env, existing ? 'app_update' : 'app_create', body.id,
     `name=${body.name} status=${body.status ?? existing?.status ?? 'active'}`,
     clientIp(request), nowMs, body.id);
   const app = await getApp(env, body.id);
-  return json({ ok: true, app: publicApp(app, await appPlans(env, body.id)) });
+  return json({ ok: true, app: publicApp(app, await appPlans(env, body.id)),
+    ...(withOpsCols ? {} : { warning: 'migration_required_for_version_fields',
+      detail: '最新版本/强制更新文案未保存，请先执行 migrations/0004_ops.sql' }) });
 }
 
 // ---------- 管理员：激活码 ----------
@@ -1430,7 +1467,7 @@ async function generateCodesBatch(env, nowMs, opts) {
           plan: opts.plan,
           durationDays: opts.durationDays ?? planDurationDays(env, opts.plan),
           createdAt: iso(nowMs), batchId,
-          channel: opts.channel ?? null,
+          channel: opts.channel ?? null, note: opts.note ?? null,
           expiresUnusedAt: opts.expiresUnusedAt ?? null,
           codeLast4: codeLast4(code),
         });
@@ -1453,6 +1490,7 @@ async function handleAdminGenerate(request, env, nowMs, fetchFn, deps) {
   }
   if (body.batch_id != null && !isValidShortText(body.batch_id, 64)) return invalidRequest();
   if (body.channel != null && !isValidShortText(body.channel, 32)) return invalidRequest();
+  if (body.note != null && !validOptionalText(body.note, 100)) return invalidRequest();
   let expiresUnusedAt = null;
   if (body.expires_unused_days != null) {
     if (!Number.isInteger(body.expires_unused_days) ||
@@ -1479,15 +1517,20 @@ async function handleAdminGenerate(request, env, nowMs, fetchFn, deps) {
   }
   const result = await generateCodesBatch(env, nowMs, {
     plan: body.plan, count: body.count, batchId: body.batch_id, appId: app.id,
-    channel: body.channel ?? 'manual', expiresUnusedAt, durationDays,
+    channel: body.channel ?? 'manual', note: body.note?.trim() || null,
+    expiresUnusedAt, durationDays,
   });
   if (!result) return json({ ok: false, error: 'generate_failed' }, 500);
   await audit(env, 'generate', result.batchId,
     `app=${app.id} plan=${body.plan} count=${body.count} channel=${body.channel ?? 'manual'}`,
     clientIp(request), nowMs, app.id);
+  const noteSaved = !body.note || await hasColumn(env, 'codes', 'note');
   const response = {
     ok: true, codes: result.codes, batch_id: result.batchId, app: app.id,
     plan: body.plan, channel: body.channel ?? 'manual',
+    note: body.note?.trim() || null,
+    ...(noteSaved ? {} : { warning: 'migration_required_for_note',
+      detail: '备注未保存，请先执行 migrations/0004_ops.sql' }),
   };
   // 可选一键补货到爱发电自动随机回复（append 默认；overwrite 需显式传）
   if (body.restock === true) {
@@ -1535,13 +1578,19 @@ async function handleAdminRevokeBatch(request, env, nowMs) {
   const body = await readJsonBody(request);
   if (!body || !isValidShortText(body.batch_id ?? '', 64)) return invalidRequest();
   const reason = isValidShortText(body.reason ?? '', 200) ? body.reason : null;
+  const before = await dbAll(env.DB,
+    `SELECT id, status, revoked_at, revoked_reason FROM codes
+     WHERE batch_id = ? AND status != 'revoked' LIMIT 500`, body.batch_id);
   const changes = await dbRun(env.DB,
     `UPDATE codes SET status = 'revoked', revoked_at = ?, revoked_reason = ?
      WHERE batch_id = ? AND status != 'revoked'`,
     iso(nowMs), reason, body.batch_id);
+  const undo = changes && before.length === changes
+    ? await createUndo(env, 'revoke', null, { codes: before }, nowMs) : null;
   await audit(env, 'revoke_batch', body.batch_id, `revoked=${changes}`,
     clientIp(request), nowMs);
-  return json({ ok: true, batch_id: body.batch_id, revoked: changes });
+  return json({ ok: true, batch_id: body.batch_id, revoked: changes,
+    ...(undo ?? {}) });
 }
 
 async function handleAdminRevokeIds(request, env, nowMs) {
@@ -1551,15 +1600,100 @@ async function handleAdminRevokeIds(request, env, nowMs) {
     return invalidRequest();
   }
   const reason = isValidShortText(body.reason ?? '', 200) ? body.reason : null;
+  const uniqIds = [...new Set(body.ids)];
+  const before = await dbAll(env.DB,
+    `SELECT id, status, revoked_at, revoked_reason FROM codes
+     WHERE id IN (${uniqIds.map(() => '?').join(',')}) AND status != 'revoked'`,
+    ...uniqIds);
   let revoked = 0;
-  for (const id of [...new Set(body.ids)]) {
+  for (const id of uniqIds) {
     revoked += await dbRun(env.DB,
       `UPDATE codes SET status = 'revoked', revoked_at = ?, revoked_reason = ?
        WHERE id = ? AND status != 'revoked'`, iso(nowMs), reason, id);
   }
+  const undo = revoked
+    ? await createUndo(env, 'revoke', null, { codes: before }, nowMs) : null;
   await audit(env, 'revoke_selected', null, `selected=${body.ids.length} revoked=${revoked}`,
     clientIp(request), nowMs);
-  return json({ ok: true, selected: body.ids.length, revoked });
+  return json({ ok: true, selected: body.ids.length, revoked, ...(undo ?? {}) });
+}
+
+
+// ---------- 批量操作撤销（60 秒窗口，快照存 admin_undo，0004 后可用） ----------
+const UNDO_WINDOW_MS = 60 * 1000;
+
+async function createUndo(env, action, appId, payload, nowMs) {
+  if (!(await hasTable(env, 'admin_undo'))) return null;
+  try {
+    await dbRun(env.DB, 'DELETE FROM admin_undo WHERE expires_at <= ?', iso(nowMs));
+    const id = crypto.randomUUID();
+    await dbRun(env.DB,
+      `INSERT INTO admin_undo (id, action, app_id, payload, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      id, action, appId ?? null, JSON.stringify(payload),
+      iso(nowMs), iso(nowMs + UNDO_WINDOW_MS));
+    return { undo_id: id, undo_expires_at: iso(nowMs + UNDO_WINDOW_MS),
+      undo_window_seconds: UNDO_WINDOW_MS / 1000 };
+  } catch { return null; }
+}
+
+async function handleAdminUndo(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || !isValidShortText(body.undo_id ?? '', 64)) return invalidRequest();
+  if (!(await hasTable(env, 'admin_undo'))) {
+    return json({ ok: false, error: 'migration_required',
+      detail: '撤销功能需先执行 migrations/0004_ops.sql' }, 409);
+  }
+  const row = await dbFirst(env.DB,
+    'SELECT * FROM admin_undo WHERE id = ?', body.undo_id);
+  if (!row) return json({ ok: false, error: 'undo_not_found' }, 404);
+  if (row.undone_at) return json({ ok: false, error: 'already_undone' }, 409);
+  if (Date.parse(row.expires_at) <= nowMs) {
+    return json({ ok: false, error: 'undo_expired' }, 410);
+  }
+  let payload;
+  try { payload = JSON.parse(row.payload); } catch {
+    return json({ ok: false, error: 'undo_payload_invalid' }, 500);
+  }
+  let restored = 0;
+  if (row.action === 'revoke') {
+    for (const c of payload.codes ?? []) {
+      restored += await dbRun(env.DB,
+        `UPDATE codes SET status = ?, revoked_at = ?, revoked_reason = ?
+         WHERE id = ? AND status = 'revoked'`,
+        c.status, c.revoked_at ?? null, c.revoked_reason ?? null, c.id);
+    }
+  } else if (row.action === 'delete') {
+    const withApp = await hasAppsTable(env);
+    const withNote = await hasColumn(env, 'codes', 'note');
+    for (const c of payload.codes ?? []) {
+      const cols = ['id', 'code_hash', 'plan', 'duration_days', 'status',
+        'device_id', 'activated_at', 'expires_at', 'created_at', 'order_no',
+        'batch_id', 'channel', 'account_id', 'expires_unused_at',
+        'transfer_count', 'last_transfer_at', 'code_last4', 'revoked_at',
+        'revoked_reason', 'restocked_at'];
+      if (withApp) cols.push('app_id');
+      if (withNote) cols.push('note');
+      try {
+        restored += await dbRun(env.DB,
+          `INSERT OR IGNORE INTO codes (${cols.join(', ')})
+           VALUES (${cols.map(() => '?').join(', ')})`,
+          ...cols.map((k) => c[k] ?? (k === 'app_id' ? DEFAULT_APP_ID : null)));
+      } catch { /* 单条恢复失败不阻断其余 */ }
+    }
+    for (const o of payload.order_links ?? []) {
+      await dbRun(env.DB,
+        `UPDATE orders SET matched_code_id = ?
+         WHERE out_trade_no = ? AND matched_code_id IS NULL`,
+        o.matched_code_id, o.out_trade_no);
+    }
+  }
+  await dbRun(env.DB, 'UPDATE admin_undo SET undone_at = ? WHERE id = ?',
+    iso(nowMs), row.id);
+  await audit(env, 'undo', row.id,
+    `action=${row.action} restored=${restored}`,
+    clientIp(request), nowMs, row.app_id);
+  return json({ ok: true, action: row.action, restored });
 }
 
 // 删除激活码记录：只有已作废 / 已过期（已激活到期、未用过期）可删，
@@ -1601,8 +1735,11 @@ async function handleAdminDeleteCodes(request, env, nowMs) {
   const where = `WHERE ${DELETABLE_CODE_SQL}${appCond}${idCond}`;
   const whereParams = [nowIso, nowIso, ...appParams, ...idParams];
   const rows = await dbAll(env.DB,
-    `SELECT id, code_last4, plan, status, expires_at, expires_unused_at${migrated ? ', app_id' : ''} FROM codes ${where}`,
-    ...whereParams);
+    `SELECT * FROM codes ${where}`, ...whereParams);
+  const orderLinks = rows.length ? await dbAll(env.DB,
+    `SELECT out_trade_no, matched_code_id FROM orders
+     WHERE matched_code_id IN (SELECT id FROM codes ${where})`,
+    ...whereParams) : [];
   if (rows.length) {
     // 订单保留：先把后四位快照写进 reply_last4，再解除关联
     await dbRun(env.DB,
@@ -1647,8 +1784,12 @@ async function handleAdminDeleteCodes(request, env, nowMs) {
         (rows.length > 50 ? `；等共 ${rows.length} 条` : '')
       : ''),
     clientIp(request), nowMs, auditApp);
+  const undo = deleted && rows.length <= 500
+    ? await createUndo(env, 'delete', auditApp,
+      { codes: rows, order_links: orderLinks }, nowMs) : null;
   return json({ ok: true, mode,
-    selected: cleanup ? deleted : selected, deleted, skipped });
+    selected: cleanup ? deleted : selected, deleted, skipped,
+    ...(undo ?? {}) });
 }
 
 // 手动延期：已激活的往到期日加天数（已过期从现在起算），未激活的加到码时长。
@@ -1708,6 +1849,7 @@ function publicCodeRow(row, nowMs) {
     code_last4: row.code_last4, plan: row.plan, status: row.status,
     display_status: displayStatus, duration_days: row.duration_days,
     device_id: row.device_id, batch_id: row.batch_id, channel: row.channel,
+    note: row.note ?? null,
     order_no: row.order_no, created_at: row.created_at,
     activated_at: row.activated_at, expires_at: row.expires_at,
     expires_unused_at: row.expires_unused_at,
@@ -1739,9 +1881,12 @@ async function handleAdminCodesList(request, env, nowMs) {
   if (channel) { where.push('channel = ?'); params.push(channel.slice(0, 32)); }
   const q = (url.searchParams.get('q') ?? '').trim();
   if (q) {
-    // q 匹配后四位 / 设备 / 订单号 / 批次
-    where.push('(code_last4 = ? OR device_id LIKE ? OR order_no LIKE ? OR batch_id LIKE ?)');
-    params.push(q.toUpperCase().slice(-4), `%${q}%`, `%${q}%`, `%${q}%`);
+    // q 匹配后四位 / 设备 / 订单号 / 批次 / 备注（0004 后）
+    const withNote = await hasColumn(env, 'codes', 'note');
+    where.push('(code_last4 = ? OR device_id LIKE ? OR order_no LIKE ? OR batch_id LIKE ?' +
+      (withNote ? ' OR note LIKE ?' : '') + ')');
+    params.push(q.toUpperCase().slice(-4), `%${q}%`, `%${q}%`, `%${q}%`,
+      ...(withNote ? [`%${q}%`] : []));
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const totalRow = await dbFirst(env.DB,
@@ -2034,6 +2179,52 @@ async function handleAdminStats(request, env, nowMs) {
   const syncRow = await dbFirst(env.DB, 'SELECT * FROM sync_state WHERE id = 1');
   const recentOrders = await queryOrders(env, nowMs, { limit: 5, appId: appFilter.appId });
 
+  // 库存预警中心：按应用×可购买套餐看未用库存，低于阈值集中提醒；
+  // 待处理事项汇总低库存、未激活订单、将到期、同步失败。
+  const inventoryByApp = [];
+  if (migrated) {
+    const invRows = await dbAll(env.DB,
+      `SELECT app_id, plan, COUNT(*) AS unused FROM codes
+       WHERE status = 'unused' GROUP BY app_id, plan`);
+    const invMap = new Map(invRows.map((r) =>
+      [`${r.app_id}:${r.plan}`, r.unused]));
+    for (const app of await listApps(env)) {
+      if (appFilter.appId && app.id !== appFilter.appId) continue;
+      if (app.status === 'disabled') continue;
+      const plans = await appPlans(env, app.id);
+      for (const plan of ['monthly', 'yearly']) {
+        if (!plans[plan]?.purchasable) continue;
+        const unused = invMap.get(`${app.id}:${plan}`) ?? 0;
+        inventoryByApp.push({ app_id: app.id, app_name: app.name, plan,
+          unused, threshold, low: unused < threshold });
+      }
+    }
+  }
+  const alerts = [];
+  for (const inv of inventoryByApp.filter((x) => x.low)) {
+    alerts.push({ type: 'low_stock', level: 'warn', app_id: inv.app_id,
+      plan: inv.plan,
+      text: `${inv.app_name} ${PLANS[inv.plan]?.label ?? inv.plan}库存不足：` +
+        `未用码仅 ${inv.unused} 个（阈值 ${threshold}），请尽快补码。` });
+  }
+  if ((unactivatedOrdersRow?.n ?? 0) > 0) {
+    alerts.push({ type: 'unactivated_orders', level: 'info',
+      count: unactivatedOrdersRow.n,
+      text: `有 ${unactivatedOrdersRow.n} 笔订单已发码未激活，可到订单页筛选查看。` });
+  }
+  if ((expiringRow?.n ?? 0) > 0) {
+    alerts.push({ type: 'expiring_7d', level: 'info', count: expiringRow.n,
+      text: `有 ${expiringRow.n} 个权益 7 天内到期，可到权益页生成续费码提醒用户。` });
+  }
+  if (syncRow?.last_error) {
+    alerts.push({ type: 'sync_failed', level: 'bad',
+      text: `上次爱发电同步失败：${syncRow.last_error}` });
+  }
+  if (!afdianConfigured(env)) {
+    alerts.push({ type: 'afdian_not_configured', level: 'bad',
+      text: '未配置爱发电凭据，订单同步与补货不可用。' });
+  }
+
   return json({
     ok: true, server_time: nowIso, app: appFilter.appId ?? 'all',
     total, by_status: byStatus, by_plan: byPlan,
@@ -2067,6 +2258,32 @@ async function handleAdminStats(request, env, nowMs) {
       } : null,
     },
     recent_orders: recentOrders,
+    inventory_by_app: inventoryByApp,
+    alerts,
+    revenue_detail: await (async () => {
+      const devRows = await dbAll(env.DB,
+        `SELECT device_id, COUNT(*) AS n,
+           SUM(CASE WHEN expires_at IS NOT NULL AND expires_at <= ? THEN 1 ELSE 0 END) AS expired_n,
+           SUM(CASE WHEN expires_at > ? THEN 1 ELSE 0 END) AS active_n
+         FROM codes ${cw(`status = 'used' AND device_id IS NOT NULL`)}
+         GROUP BY device_id`, nowIso, nowIso, ...codeParams);
+      const buyers = devRows.length;
+      const repeat = devRows.filter((d) => d.n >= 2).length;
+      const expiredDevs = devRows.filter((d) => d.expired_n > 0);
+      const renewed = expiredDevs.filter((d) => d.active_n > 0).length;
+      return {
+        avg_order_cny: revenue.avg_order_cny,
+        repeat_device_rate: buyers ? repeat / buyers : null,
+        repeat_devices: repeat, buyer_devices: buyers,
+        expiry_renewal_rate: expiredDevs.length
+          ? renewed / expiredDevs.length : null,
+        expired_devices: expiredDevs.length, renewed_devices: renewed,
+        plan_ranking: Object.entries(revenue.by_plan)
+          .map(([plan, amount]) => ({ plan, amount_cny: amount }))
+          .sort((a, b) => b.amount_cny - a.amount_cny),
+        note: '续费率为激活过 2 个及以上码的设备占比；到期续费转化为过期设备中当前仍有有效权益的占比。',
+      };
+    })(),
     periods,
     funnel: { generated: total, issued, activated: byStatus.used,
       active: activeRow?.n ?? 0 },
@@ -2145,7 +2362,7 @@ async function handleAdminOrders(request, env, nowMs) {
   });
   const feeRate = Math.min(0.5, Math.max(0, Number(env.AFDIAN_FEE_RATE) || 0.06));
   const grossCents = orders.reduce((a, o) => a + amountToCents(o.total_amount), 0);
-  return json({ ok: true, orders, summary: {
+  return json({ ok: true, orders, total: orders.length, summary: {
     count: orders.length, gross_cny: centsToYuan(grossCents),
     fee_estimate_cny: centsToYuan(grossCents * feeRate),
     net_estimate_cny: centsToYuan(grossCents * (1 - feeRate)),
@@ -2243,7 +2460,10 @@ async function handleAdminAudit(request, env) {
     ...params, parseLimit(url), parseOffset(url));
   const actions = await dbAll(env.DB,
     'SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action ORDER BY n DESC');
-  return json({ ok: true, audit: rows, actions });
+  const totalRow = await dbFirst(env.DB,
+    `SELECT COUNT(*) AS n FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`,
+    ...params);
+  return json({ ok: true, audit: rows, actions, total: totalRow?.n ?? rows.length });
 }
 
 // 订单退款标记：不改表结构，用审计记录标记/取消，列表用 EXISTS 读取。
@@ -2319,6 +2539,417 @@ async function handleAdminBackup(request, env, nowMs) {
     headers: { 'content-type': 'application/json; charset=utf-8',
       'content-disposition': 'attachment; filename="license-backup.json"' },
   });
+}
+
+
+// ---------- 设备视图 / 到期运营 / 报表 / 自测 ----------
+
+function deviceFlags(d) {
+  const flags = [];
+  if ((d.transfer_count ?? 0) >= 3) flags.push('转移频繁');
+  if ((d.codes ?? 0) >= 5) flags.push('多码激活');
+  if ((d.apps ?? 0) >= 3) flags.push('多应用');
+  return flags;
+}
+
+async function handleAdminDevices(request, env, nowMs) {
+  const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const migrated = await hasAppsTable(env);
+  const where = ['device_id IS NOT NULL'];
+  const params = [];
+  if (appFilter.appId && migrated) { where.push('app_id = ?'); params.push(appFilter.appId); }
+  const q = (url.searchParams.get('q') ?? '').trim();
+  if (q) { where.push('device_id LIKE ?'); params.push(`%${q.slice(0, 128)}%`); }
+  const onlyFlagged = url.searchParams.get('flagged') === '1';
+  const rows = await dbAll(env.DB,
+    `SELECT device_id,
+       COUNT(*) AS codes,
+       ${migrated ? 'COUNT(DISTINCT app_id)' : '1'} AS apps,
+       SUM(CASE WHEN status = 'used' AND expires_at > ? THEN 1 ELSE 0 END) AS active,
+       SUM(CASE WHEN status = 'used' AND expires_at IS NOT NULL AND expires_at <= ? THEN 1 ELSE 0 END) AS expired,
+       SUM(transfer_count) AS transfer_count,
+       MAX(expires_at) AS latest_expires_at,
+       MAX(activated_at) AS last_activated_at
+     FROM codes WHERE ${where.join(' AND ')}
+     GROUP BY device_id
+     ORDER BY last_activated_at DESC LIMIT ? OFFSET ?`,
+    iso(nowMs), iso(nowMs), ...params,
+    parseLimit(url), parseOffset(url));
+  let devices = rows.map((r) => ({ ...r, flags: deviceFlags(r) }));
+  if (onlyFlagged) devices = devices.filter((d) => d.flags.length);
+  const totalRow = await dbFirst(env.DB,
+    `SELECT COUNT(DISTINCT device_id) AS n FROM codes WHERE ${where.join(' AND ')}`,
+    ...params);
+  return json({ ok: true, devices, total: totalRow?.n ?? devices.length });
+}
+
+async function handleAdminDeviceDetail(request, env, nowMs) {
+  const url = new URL(request.url);
+  const deviceId = (url.searchParams.get('device_id') ?? '').trim();
+  if (!deviceId || deviceId.length > 128) return invalidRequest();
+  const rows = await dbAll(env.DB,
+    `SELECT * FROM codes WHERE device_id = ?
+     ORDER BY expires_at DESC LIMIT 200`, deviceId);
+  const summary = {
+    codes: rows.length,
+    apps: [...new Set(rows.map((r) => r.app_id ?? DEFAULT_APP_ID))],
+    active: rows.filter((r) => r.status === 'used' &&
+      Date.parse(r.expires_at) > nowMs).length,
+    transfer_count: rows.reduce((a, r) => a + (r.transfer_count ?? 0), 0),
+  };
+  summary.flags = deviceFlags({ codes: summary.codes,
+    apps: summary.apps.length, transfer_count: summary.transfer_count });
+  return json({ ok: true, device_id: deviceId, summary,
+    results: rows.map((r) => publicCodeRow(r, nowMs)) });
+}
+
+async function handleAdminExpiry(request, env, nowMs) {
+  const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const migrated = await hasAppsTable(env);
+  const appCond = appFilter.appId && migrated ? ' AND app_id = ?' : '';
+  const appParams = appCond ? [appFilter.appId] : [];
+  const days = [7, 30].includes(Number(url.searchParams.get('days')))
+    ? Number(url.searchParams.get('days')) : 7;
+  const expiring = await dbAll(env.DB,
+    `SELECT * FROM codes WHERE status = 'used' AND device_id IS NOT NULL
+       AND expires_at > ? AND expires_at <= ?${appCond}
+     ORDER BY expires_at ASC LIMIT 200`,
+    iso(nowMs), iso(nowMs + days * DAY_MS), ...appParams);
+  // 已过期未续费：该设备在同应用没有更新的有效权益
+  const expired = await dbAll(env.DB,
+    `SELECT * FROM codes c WHERE c.status = 'used'
+       AND c.expires_at IS NOT NULL AND c.expires_at <= ?
+       ${migrated ? 'AND (? IS NULL OR c.app_id = ?)' : ''}
+       AND NOT EXISTS (SELECT 1 FROM codes c2
+         WHERE c2.device_id = c.device_id AND c2.status = 'used'
+           AND c2.expires_at > ?
+           ${migrated ? 'AND c2.app_id = c.app_id' : ''})
+     ORDER BY c.expires_at DESC LIMIT 200`,
+    iso(nowMs),
+    ...(migrated ? [appFilter.appId, appFilter.appId] : []),
+    iso(nowMs));
+  return json({ ok: true, days,
+    expiring: expiring.map((r) => publicCodeRow(r, nowMs)),
+    expired_unrenewed: expired.map((r) => publicCodeRow(r, nowMs)) });
+}
+
+async function handleAdminRenewalCode(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || !isValidShortText(body.code_id ?? '', 64)) return invalidRequest();
+  const row = await getCodeById(env.DB, body.code_id);
+  if (!row) return json({ ok: false, error: 'code_not_found' }, 404);
+  const appId = row.app_id ?? DEFAULT_APP_ID;
+  const app = await getApp(env, appId);
+  const plans = await appPlans(env, appId);
+  const result = await generateCodesBatch(env, nowMs, {
+    plan: row.plan, count: 1, appId, channel: 'renewal',
+    note: '续费提醒', durationDays: plans[row.plan]?.duration_days,
+  });
+  if (!result) return json({ ok: false, error: 'generate_failed' }, 500);
+  const code = result.codes[0];
+  const expiryText = row.expires_at
+    ? row.expires_at.slice(0, 10) : '近期';
+  const message = `你好，你的 ${app?.name ?? appId} ${PLANS[row.plan]?.label ?? row.plan}` +
+    `将于 ${expiryText} 到期。续费激活码：${code}` +
+    `，在软件订阅页输入激活码即可续费。` +
+    (app?.afdian_url ? `也可以在这里购买：${app.afdian_url}` : '');
+  await audit(env, 'renewal_code', row.id,
+    `app=${appId} plan=${row.plan} last4=${row.code_last4 ?? ''}`,
+    clientIp(request), nowMs, appId);
+  return json({ ok: true, code, batch_id: result.batchId,
+    app: appId, plan: row.plan, message });
+}
+
+async function handleAdminMonthlyReport(request, env, nowMs) {
+  const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const month = url.searchParams.get('month') ??
+    shanghaiDateKey(nowMs).slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month)) return invalidRequest();
+  const migrated = await hasAppsTable(env);
+  const feeRate = Math.min(0.5, Math.max(0, Number(env.AFDIAN_FEE_RATE) || 0.06));
+  const orderRows = await dbAll(env.DB,
+    `SELECT out_trade_no, total_amount, order_time, created_at${migrated ? ', app_id' : ''}
+     FROM orders ${appFilter.appId && migrated ? 'WHERE app_id = ?' : ''}`,
+    ...(appFilter.appId && migrated ? [appFilter.appId] : []));
+  const refundedSet = new Set((await dbAll(env.DB,
+    `SELECT target FROM audit_log WHERE action = 'order_refund'`))
+    .map((r) => r.target));
+  const codeRows = await dbAll(env.DB,
+    `SELECT created_at, activated_at${migrated ? ', app_id' : ''} FROM codes
+     ${appFilter.appId && migrated ? 'WHERE app_id = ?' : ''}`,
+    ...(appFilter.appId && migrated ? [appFilter.appId] : []));
+  const byApp = new Map();
+  const bucket = (appId) => {
+    if (!byApp.has(appId)) {
+      byApp.set(appId, { month, app_id: appId, orders: 0, gross_cents: 0,
+        refunds: 0, activations: 0, codes_generated: 0 });
+    }
+    return byApp.get(appId);
+  };
+  for (const o of orderRows) {
+    const t = Date.parse(o.order_time ?? o.created_at);
+    if (!Number.isFinite(t) || shanghaiDateKey(t).slice(0, 7) !== month) continue;
+    const b = bucket(o.app_id ?? DEFAULT_APP_ID);
+    b.orders++;
+    b.gross_cents += amountToCents(o.total_amount);
+    if (refundedSet.has(o.out_trade_no)) b.refunds++;
+  }
+  for (const c of codeRows) {
+    const b = bucket(c.app_id ?? DEFAULT_APP_ID);
+    if (c.created_at && shanghaiDateKey(Date.parse(c.created_at)).slice(0, 7) === month) {
+      b.codes_generated++;
+    }
+    if (c.activated_at &&
+        shanghaiDateKey(Date.parse(c.activated_at)).slice(0, 7) === month) {
+      b.activations++;
+    }
+  }
+  const header = ['month', 'app_id', 'orders', 'gross_cny', 'fee_estimate_cny',
+    'net_estimate_cny', 'refunds', 'activations', 'codes_generated'];
+  const lines = [header.join(',')];
+  for (const b of [...byApp.values()].sort((a, b2) => a.app_id.localeCompare(b2.app_id))) {
+    lines.push([b.month, b.app_id, b.orders, centsToYuan(b.gross_cents),
+      centsToYuan(b.gross_cents * feeRate),
+      centsToYuan(b.gross_cents * (1 - feeRate)),
+      b.refunds, b.activations, b.codes_generated].map(csvEscape).join(','));
+  }
+  await audit(env, 'monthly_report', month,
+    `app=${appFilter.appId ?? 'all'} rows=${lines.length - 1}`,
+    clientIp(request), nowMs, appFilter.appId);
+  return new Response(lines.join('\n'), {
+    headers: { 'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="monthly-report-${month}.csv"` },
+  });
+}
+
+async function handleAdminSelftest(request, env, nowMs) {
+  const body = await readJsonBody(request).catch(() => null);
+  const { app, errorResult } = await resolveRequestApp(env, request, body ?? {});
+  if (errorResult) return json(errorResult.body, errorResult.status);
+  const checks = [];
+  const run = async (name, fn) => {
+    const start = Date.now();
+    try {
+      const detail = await fn();
+      checks.push({ name, ok: true, ms: Date.now() - start, detail });
+    } catch (err) {
+      checks.push({ name, ok: false, ms: Date.now() - start,
+        detail: String(err?.message ?? err).slice(0, 200) });
+    }
+  };
+  await run('数据库连接', async () => {
+    const r = await dbFirst(env.DB, 'SELECT COUNT(*) AS n FROM codes');
+    return `激活码表可读，共 ${r?.n ?? 0} 条`;
+  });
+  await run('应用与套餐配置', async () => {
+    const plans = await appPlans(env, app.id);
+    const purchasable = Object.values(plans).filter((x) => x.purchasable);
+    if (!purchasable.length) throw new Error('没有可购买套餐');
+    return `${app.name}，可购买套餐 ${purchasable.length} 个`;
+  });
+  await run('激活校验（测试码，不消耗真实码）', async () => {
+    const testCode = generateCode('monthly', app.id);
+    const normalized = normalizeCode(testCode);
+    if (!normalized || codePlanChar(normalized) !== 'M') {
+      throw new Error('测试码格式校验失败');
+    }
+    const existing = await findCodeByPlaintext(env, normalized);
+    if (existing) throw new Error('测试码与已有码冲突（极小概率，重试即可）');
+    return '码格式、哈希与查库路径正常，未写入任何数据';
+  });
+  await run('密钥配置', async () => {
+    const missing = ['ADMIN_SECRET', 'TOKEN_SECRET', 'CODE_PEPPER']
+      .filter((k) => !env[k]);
+    if (missing.length) throw new Error(`缺少 ${missing.join('、')}`);
+    return '三个密钥均已配置（不显示值）';
+  });
+  await run('爱发电同步状态', async () => {
+    if (!afdianConfigured(env)) return '未配置凭据，同步与补货不可用（不影响激活）';
+    const syncRow = await dbFirst(env.DB,
+      'SELECT * FROM sync_state WHERE id = 1').catch(() => null);
+    if (syncRow?.last_error) throw new Error(`上次同步失败：${syncRow.last_error}`);
+    return syncRow?.last_success_at
+      ? `上次同步成功 ${syncRow.last_success_at}` : '已配置，尚未同步过';
+  });
+  await run('迁移状态', async () => {
+    const parts = [];
+    parts.push(await hasAppsTable(env) ? '多应用表已建' : '多应用表未建（执行 0003）');
+    parts.push(await hasColumn(env, 'codes', 'note')
+      ? '备注/撤销表已建' : '备注/撤销未迁移（执行 0004）');
+    return parts.join('；');
+  });
+  const ok = checks.every((c) => c.ok);
+  await audit(env, 'selftest', app.id,
+    `ok=${ok} checks=${checks.map((c) => `${c.name}:${c.ok ? 'ok' : 'fail'}`).join(',')}`,
+    clientIp(request), nowMs, app.id);
+  return json({ ok, app: app.id, server_time: iso(nowMs), checks });
+}
+
+
+// ---------- 导入 / 登录历史 / 同步日志 / 数据清理 ----------
+
+async function handleAdminImportCodes(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || typeof body.text !== 'string' || body.text.length > 200000) {
+    return invalidRequest();
+  }
+  if (body.plan != null && !(body.plan in PLANS)) return invalidRequest();
+  if (body.note != null && !validOptionalText(body.note, 100)) return invalidRequest();
+  const { app, errorResult } = await resolveRequestApp(env, request, body);
+  if (errorResult) return json(errorResult.body, errorResult.status);
+  const plans = await appPlans(env, app.id);
+  const lines = body.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (!lines.length || lines.length > 1000) return invalidRequest();
+  const batchId = `import-${iso(nowMs).slice(0, 10).replace(/-/g, '')}-` +
+    crypto.randomUUID().slice(0, 8);
+  let imported = 0;
+  const duplicates = [];
+  const invalid = [];
+  const seen = new Set();
+  for (const line of lines) {
+    const extracted = extractCode(line);
+    const normalized = extracted ? normalizeCode(extracted) : null;
+    if (!normalized) { invalid.push(line.slice(0, 64)); continue; }
+    if (seen.has(normalized)) { duplicates.push(codeLast4(normalized)); continue; }
+    seen.add(normalized);
+    let plan = body.plan;
+    if (!plan) {
+      const ch = codePlanChar(normalized);
+      plan = Object.keys(PLANS).find((k) => PLANS[k].prefix === ch);
+    }
+    if (!plan) { invalid.push(line.slice(0, 64)); continue; }
+    const existing = await findCodeByPlaintext(env, normalized);
+    if (existing) { duplicates.push(codeLast4(normalized)); continue; }
+    try {
+      await insertCode(env, {
+        appId: app.id, id: crypto.randomUUID(),
+        codeHash: await hashCode(normalized, env.CODE_PEPPER),
+        plan, durationDays: plans[plan]?.duration_days ??
+          planDurationDays(env, plan),
+        createdAt: iso(nowMs), batchId, channel: 'import',
+        note: body.note?.trim() || null,
+        codeLast4: codeLast4(normalized),
+      });
+      imported++;
+    } catch (err) {
+      if (/unique|constraint/i.test(String(err?.message ?? err))) {
+        duplicates.push(codeLast4(normalized));
+      } else throw err;
+    }
+  }
+  await audit(env, 'import_codes', batchId,
+    `app=${app.id} imported=${imported} duplicates=${duplicates.length} invalid=${invalid.length}`,
+    clientIp(request), nowMs, app.id);
+  return json({ ok: true, batch_id: batchId, app: app.id, imported,
+    duplicates: duplicates.length, duplicate_last4: duplicates.slice(0, 50),
+    invalid: invalid.length, invalid_lines: invalid.slice(0, 20) });
+}
+
+async function handleAdminLoginHistory(request, env, nowMs) {
+  const migrated = await hasAppsTable(env);
+  const rows = await dbAll(env.DB,
+    `SELECT action, ip, created_at${migrated ? ', app_id' : ''} FROM audit_log
+     WHERE action IN ('login_success', 'login_failed', 'login_rate_limited', 'logout')
+     ORDER BY id DESC LIMIT 50`);
+  const failRow = await dbFirst(env.DB,
+    `SELECT COUNT(*) AS n FROM attempts
+     WHERE key LIKE 'ip:%' AND created_at > ?`,
+    nowMs - RATE_LIMIT_WINDOW_MS);
+  const recentFails = failRow?.n ?? 0;
+  return json({ ok: true,
+    history: rows.map((r) => ({ action: r.action, ip: r.ip,
+      created_at: r.created_at,
+      result: r.action === 'login_success' ? '成功'
+        : r.action === 'logout' ? '退出'
+        : r.action === 'login_rate_limited' ? '被锁定拦截' : '失败' })),
+    lock: { window_minutes: RATE_LIMIT_WINDOW_MS / 60000,
+      max_failures: RATE_LIMIT_MAX_FAILURES,
+      recent_ip_failures: recentFails,
+      note: '同一 IP 或设备 10 分钟内失败 10 次后锁定，锁定期内正确口令也会被拒。' } });
+}
+
+async function handleAdminSyncLog(request, env, nowMs) {
+  const syncRow = await dbFirst(env.DB,
+    'SELECT * FROM sync_state WHERE id = 1').catch(() => null);
+  const rows = await dbAll(env.DB,
+    `SELECT action, detail, created_at FROM audit_log
+     WHERE action IN ('sync', 'restock') ORDER BY id DESC LIMIT 30`);
+  return json({ ok: true,
+    configured: afdianConfigured(env),
+    state: syncRow ? { last_started_at: syncRow.last_started_at,
+      last_success_at: syncRow.last_success_at,
+      last_error: syncRow.last_error,
+      last_result: syncRow.last_result
+        ? JSON.parse(syncRow.last_result) : null } : null,
+    log: rows });
+}
+
+async function autoArchiveEnabled(env) {
+  try {
+    const row = await dbFirst(env.DB,
+      `SELECT detail FROM audit_log WHERE action = 'setting_auto_archive'
+       ORDER BY id DESC LIMIT 1`);
+    return row?.detail === 'on';
+  } catch { return false; }
+}
+
+async function archiveExpiredCodes(env, nowMs, olderDays = 90) {
+  const cutoff = iso(nowMs - olderDays * DAY_MS);
+  const rows = await dbAll(env.DB,
+    `SELECT id FROM codes WHERE
+       (status = 'revoked' AND revoked_at IS NOT NULL AND revoked_at <= ?)
+       OR (status = 'used' AND expires_at IS NOT NULL AND expires_at <= ?)
+       OR (status = 'unused' AND expires_unused_at IS NOT NULL
+           AND expires_unused_at <= ?)
+     LIMIT 1000`, cutoff, cutoff, cutoff);
+  if (!rows.length) return 0;
+  const ids = rows.map((r) => r.id);
+  const ph = ids.map(() => '?').join(',');
+  await dbRun(env.DB,
+    `UPDATE orders SET matched_code_id = NULL
+     WHERE matched_code_id IN (${ph})`, ...ids);
+  return dbRun(env.DB, `DELETE FROM codes WHERE id IN (${ph})`, ...ids);
+}
+
+async function handleAdminMaintenance(request, env, nowMs) {
+  if (request.method === 'GET') {
+    return json({ ok: true, auto_archive: await autoArchiveEnabled(env) });
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== 'object') return invalidRequest();
+  const result = { ok: true };
+  if (typeof body.auto_archive === 'boolean') {
+    await audit(env, 'setting_auto_archive', null,
+      body.auto_archive ? 'on' : 'off', clientIp(request), nowMs);
+    result.auto_archive = body.auto_archive;
+  }
+  if (body.cleanup_audit_days != null) {
+    const days = body.cleanup_audit_days;
+    if (!Number.isInteger(days) || days < 7 || days > 3650) {
+      return invalidRequest();
+    }
+    result.audit_deleted = await dbRun(env.DB,
+      `DELETE FROM audit_log WHERE created_at <= ?
+       AND action != 'setting_auto_archive'`,
+      iso(nowMs - days * DAY_MS));
+    await audit(env, 'cleanup_audit', null,
+      `keep_days=${days} deleted=${result.audit_deleted}`,
+      clientIp(request), nowMs);
+  }
+  if (body.archive_now === true) {
+    result.archived = await archiveExpiredCodes(env, nowMs, 90);
+    await audit(env, 'archive_expired', null,
+      `archived=${result.archived} older_than_days=90`,
+      clientIp(request), nowMs);
+  }
+  result.auto_archive = await autoArchiveEnabled(env);
+  return json(result);
 }
 
 // ---------- 管理员网页（/admin，自包含 HTML/CSS/JS，无外部 CDN） ----------
@@ -2710,6 +3341,21 @@ table.tbl .sub{font-size:12px;color:var(--muted)}
 .skel{border-radius:6px}
 table.tbl.skel-tbl td{height:48px}
 table.tbl.skel-tbl.tall td{height:64px}
+
+.undo-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:90;background:#1c1c1e;color:#fff;border-radius:14px;padding:12px 16px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.25);font-size:14px;max-width:calc(100vw - 32px)}
+.undo-toast button{background:transparent;color:#5AC8FA;border:0;font-weight:600;padding:4px 2px;height:auto}
+.pager{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 20px;flex-wrap:wrap}
+.pager .pg-info{font-size:13px;color:var(--muted)}
+.pager select{width:auto}
+html[data-theme="dark"]{color-scheme:dark;--bg:#000000;--surface:#1C1C1E;--sidebar:rgba(28,28,30,.82);--text:#ffffff;--muted:#AEAEB2;--faint:#8E8E93;--primary:#0A84FF;--on-primary:#ffffff;--accent:#0A84FF;--border:rgba(255,255,255,.12);--divider:rgba(255,255,255,.08);--hover:#2C2C2E;--selected:#2C2C2E;--input-bg:#2C2C2E;--input-border:transparent;--shadow:none}
+html[data-theme="light"]{color-scheme:light;--bg:#F2F2F7;--surface:#ffffff;--sidebar:rgba(242,242,247,.82);--text:#000000;--muted:#8E8E93;--faint:#AEAEB2;--primary:#007AFF;--on-primary:#ffffff;--accent:#007AFF;--border:rgba(0,0,0,.06);--divider:rgba(0,0,0,.06);--hover:#F2F2F7;--selected:#E5E5EA;--input-bg:#F2F2F7;--input-border:transparent}
+
+.side-group-toggle{display:flex;justify-content:space-between;align-items:center;width:100%;background:transparent;border:0;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);margin:22px 10px 8px;padding:0 2px;text-align:left}
+.side-group-toggle .sg-chev{transition:transform .18s;color:var(--faint)}
+.side-group-toggle.closed .sg-chev{transform:rotate(-90deg)}
+.side-items.closed{display:none}
+nav.tabs.side-nav .side-items{display:flex;flex-direction:column;gap:1px}
+nav.tabs.side-nav .side-items.closed{display:none}
 @media (max-width:899px){
   main{padding:20px 20px 56px}
   .topbar-inner{padding:0 20px}
@@ -2792,19 +3438,7 @@ function adminAppPage() {
 <select id="appSwitch" style="display:none" aria-hidden="true">
 <option value="all">全部应用</option></select>
 </div>
-<nav class="tabs side-nav">
-<div class="side-group">概览</div>
-<button data-tab="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>仪表盘</button>
-<div class="side-group">运营</div>
-<button data-tab="codes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 4l3 3M14 7l3 3"/></svg>激活码</button>
-<button data-tab="orders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path d="M9 8h6M9 12h6"/></svg>订单</button>
-<button data-tab="ent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>权益</button>
-<div class="side-group">管理</div>
-<button data-tab="apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>应用</button>
-<button data-tab="audit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>审计</button>
-<button data-tab="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>系统</button>
-<!-- 预留分组扩展位：新功能按组加 side-group + data-tab 按钮即可 -->
-</nav>
+<nav class="tabs side-nav"><button type="button" class="side-group-toggle" data-group="overview" aria-expanded="true"><span>概览</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="overview"><button data-tab="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>仪表盘</button><button data-tab="dash" data-anchor="dashAlerts" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>待处理</button></div><button type="button" class="side-group-toggle" data-group="license" aria-expanded="true"><span>授权</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="license"><button data-tab="codes" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 4l3 3M14 7l3 3"/></svg>激活码</button><button data-tab="ent" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>权益</button><button data-tab="devices" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>设备</button></div><button type="button" class="side-group-toggle" data-group="trade" aria-expanded="true"><span>交易</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="trade"><button data-tab="orders" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path d="M9 8h6M9 12h6"/></svg>订单</button><button data-tab="reports" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>报表</button><button data-tab="sync" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>爱发电同步</button></div><button type="button" class="side-group-toggle" data-group="apps" aria-expanded="true"><span>应用</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="apps"><button data-tab="apps" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>应用管理</button><button data-tab="apps" data-anchor="appAnnouncement" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l14-6v14L3 13z"/><path d="M7 13v6"/></svg>公告与版本</button></div><button type="button" class="side-group-toggle" data-group="system" aria-expanded="true"><span>系统</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="system"><button data-tab="system" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/></svg>系统状态</button><button data-tab="audit" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>审计日志</button><button data-tab="security" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>登录安全</button><button data-tab="sync" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>同步日志</button><button data-tab="selftest" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>接口自测</button><button data-tab="maintenance" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>备份与清理</button><button data-tab="appearance" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>外观设置</button></div></nav>
 <div class="sidebar-foot"><button id="logoutBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>退出登录</button></div>
 </aside>
 <div class="scrim" id="sidebarScrim"></div>
@@ -2814,6 +3448,9 @@ function adminAppPage() {
 <nav class="crumb"><span class="crumb-root">授权后台</span><span class="sep">/</span><span class="topbar-title" id="topbarTitle">仪表盘</span></nav>
 <div class="topbar-spacer"></div>
 <div class="global-search"><input id="globalSearch" type="search" placeholder="搜索激活码后四位 / 订单号" autocomplete="off"></div>
+<select id="themeSel" aria-label="外观" style="width:auto">
+<option value="system">跟随系统</option><option value="light">浅色</option>
+<option value="dark">深色</option></select>
 <button class="ghost small" id="logoutBtnTop">退出登录</button>
 </div></header>
 <main>
@@ -2828,6 +3465,9 @@ function adminAppPage() {
 <div class="sr-main"><div class="sr-title">立即同步爱发电</div>
 <div class="sr-sub" id="syncInfo"></div></div>
 <button class="ghost small" id="syncBtn">立即同步</button></div></div>
+<div class="group-title">收入细项</div>
+<div class="card"><div class="grid" id="revenueDetail"></div>
+<p class="muted" id="revenueDetailNote" style="margin:12px 2px 0"></p></div>
 <div class="group-title dash-g-act">激活</div>
 <div class="card dash-overview"><div id="overview" class="grid"></div>
 <p class="muted" id="rateNote" style="margin:12px 2px 0"></p></div>
@@ -2869,12 +3509,25 @@ function adminAppPage() {
 <div class="field"><label>批次（可空，自动生成）</label><input id="genBatch" placeholder="如 afdian-202612"></div>
 <div class="field"><label>渠道标记</label><input id="genChannel" value="afdian"></div>
 <div class="field"><label>未用码过期天数（可空 = 不过期）</label><input id="genExpireDays" type="number" min="1"></div>
+<div class="field"><label>备注 / 标签（可空，如渠道、活动名）</label><input id="genNote" placeholder="如 春节活动"></div>
 </div>
 <label class="check-row"><span class="cr-text"><span class="cr-title">生成后补货到爱发电</span>
 <span class="cr-sub" style="display:block">追加到对应方案的自动随机回复</span></span>
 <input type="checkbox" id="genRestock"></label>
 <button id="genBtn" style="width:100%">生成激活码</button>
 <div id="genResult" style="margin-top:14px"></div></div>
+<div class="group-title">导入已有激活码</div>
+<div class="card"><div class="field"><label>粘贴激活码（一行一个，可带说明文字）</label>
+<textarea id="importCodes" rows="4" placeholder="TODAYS-M-XXXX-XXXX-XXXX"></textarea></div>
+<div class="fields"><div class="field"><label>套餐（留空按码前缀识别）</label>
+<select id="importPlan"><option value="">按前缀识别</option>
+<option value="monthly">月付</option><option value="yearly">年付</option>
+<option value="quarterly">季付</option><option value="lifetime">终身</option>
+<option value="gift">赠送</option><option value="promo">活动</option>
+<option value="trial">试用</option></select></div>
+<div class="field"><label>备注（可空）</label><input id="importNote" placeholder="如 旧系统迁移"></div></div>
+<button id="importBtn" style="width:100%">导入并查重</button>
+<div id="importResult" style="margin-top:12px"></div></div>
 <div class="group-title">激活码列表</div>
 <div class="card"><div class="fields">
 <div class="field"><label>套餐</label><select id="fPlan"><option value="">全部套餐</option>
@@ -2885,12 +3538,13 @@ function adminAppPage() {
 <div class="field"><label>状态</label><select id="fStatus"><option value="">全部状态</option>
 <option value="unused">未激活</option><option value="used">已激活</option>
 <option value="expired">已过期</option><option value="revoked">已作废</option></select></div></div>
-<div class="fields"><div class="field"><label>搜索</label><input id="fQ" placeholder="后四位 / 设备 / 订单号 / 批次"></div>
+<div class="fields"><div class="field"><label>搜索</label><input id="fQ" placeholder="后四位 / 设备 / 订单号 / 批次 / 备注"></div>
 <div class="field"><label>批次</label><input id="fBatch" placeholder="输入批次号精确筛选"></div></div>
 <div class="row"><button id="searchCodesBtn">查询</button>
 <button class="ghost" id="exportBtn">导出 CSV</button>
 <button class="danger" id="revokeBatchBtn">整批作废</button>
-<button class="ghost" id="cleanupCodesBtn">一键清理已作废</button></div>
+<button class="ghost" id="cleanupCodesBtn">一键清理已作废</button>
+<button class="ghost" id="saveCodesFilterBtn">保存常用筛选</button></div>
 <p class="muted" style="margin:10px 0 0">已作废、已过期的记录可以删除；未使用和有效权益不能直接删，先作废再删。</p></div>
 <div class="card flush"><div class="bulk-bar" id="bulkBar">
 <span class="bulk-n" id="bulkN"></span>
@@ -2898,7 +3552,7 @@ function adminAppPage() {
 <button class="danger small" id="bulkDeleteBtn">删除选中</button>
 <button class="ghost small" id="bulkExportBtn">导出选中</button>
 <button class="ghost small" id="bulkClearBtn">取消选择</button></div>
-<div id="codesList"></div></div>
+<div id="codesList"></div><div class="pager" id="codesPager"></div></div>
 </section>
 
 <section id="tab-orders" style="display:none">
@@ -2915,12 +3569,13 @@ function adminAppPage() {
 <option value="yearly">年付</option><option value="quarterly">季付</option>
 <option value="lifetime">终身</option><option value="gift">赠送</option>
 <option value="promo">活动</option><option value="trial">试用</option></select></div></div>
-<button id="searchOrdersBtn" style="width:100%">查询订单</button></div>
+<div class="row"><button id="searchOrdersBtn">查询订单</button>
+<button class="ghost" id="saveOrdersFilterBtn">保存常用筛选</button></div></div>
 <div class="group-title">对账汇总（当前筛选）</div>
 <div class="card"><div class="grid" id="orderSummary"></div>
 <p class="muted" style="margin:12px 0 0">手续费与到手为按爱发电 6% 估算，实际以爱发电结算为准。</p></div>
 <div class="group-title">订单列表</div>
-<div class="card flush"><div id="ordersList"></div></div>
+<div class="card flush"><div id="ordersList"></div><div class="pager" id="ordersPager"></div></div>
 </section>
 
 <section id="tab-ent" style="display:none">
@@ -2932,9 +3587,23 @@ function adminAppPage() {
 <input id="entQ" placeholder="输入 device_id 或后四位"></div>
 <button id="entBtn" style="width:100%">查询权益</button>
 <div style="height:14px"></div>
-<div class="seg" id="entSeg"><button data-filter="expiring">7 天内到期</button><button data-filter="active">当前有效</button><button data-filter="expired">已过期</button></div>
+<div class="seg" id="entSeg"><button data-filter="expiring">7 天内到期</button><button data-filter="expiring30">30 天内到期</button><button data-filter="active">当前有效</button><button data-filter="expired">已过期</button><button data-filter="unrenewed">过期未续费</button></div>
 </div>
 <div id="entResult"></div>
+</section>
+
+<section id="tab-devices" style="display:none">
+<div class="group-title">设备搜索</div>
+<div class="card"><div class="fields">
+<div class="field"><label>device_id 关键词</label>
+<input id="deviceQ" placeholder="输入设备 ID 的一部分"></div>
+<div class="field"><label>只看异常</label><select id="deviceFlagged">
+<option value="">全部设备</option><option value="1">转移频繁 / 多码 / 多应用</option>
+</select></div></div>
+<button id="deviceSearchBtn" style="width:100%">查询设备</button></div>
+<div class="group-title">设备列表</div>
+<div class="card flush"><div id="devicesList"></div><div class="pager" id="devicesPager"></div></div>
+<div id="deviceDetail"></div>
 </section>
 
 <section id="tab-apps" style="display:none">
@@ -2962,7 +3631,9 @@ function adminAppPage() {
 <div class="field"><label>月付爱发电 plan_id（可空）</label><input id="appMonthlyPlanId"></div>
 <div class="field"><label>年付爱发电 plan_id（可空）</label><input id="appYearlyPlanId"></div>
 <div class="field"><label>公告（可空）</label><input id="appAnnouncement"></div>
-<div class="field"><label>最低版本（可空）</label><input id="appMinVersion"></div>
+<div class="field"><label>最低版本（可空，低于此版强制更新）</label><input id="appMinVersion"></div>
+<div class="field"><label>最新版本（可空）</label><input id="appLatestVersion"></div>
+<div class="field"><label>强制更新提示文案（可空）</label><input id="appForceMsg" placeholder="如 请更新到最新版后继续使用"></div>
 </div>
 <button id="appSaveBtn" style="width:100%">保存应用</button>
 <div id="appSaveResult" style="margin-top:12px"></div>
@@ -2977,20 +3648,63 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <div class="field"><label>搜索</label><input id="auditQ" placeholder="目标 / 详情关键词"></div></div>
 <button id="auditSearchBtn" style="width:100%">查询</button></div>
 <div class="group-title">最近操作</div>
-<div class="card flush"><div id="auditList"></div></div>
+<div class="card flush"><div id="auditList"></div><div class="pager" id="auditPager"></div></div>
 </section>
 
-<section id="tab-system" style="display:none">
-<div class="group-title">运行状态</div>
-<div class="card flush"><div id="systemInfo"></div></div>
+<section id="tab-reports" style="display:none">
+<div class="group-title">月度报表</div>
+<div class="card"><div class="fields">
+<div class="field"><label>月份</label><input id="reportMonth" type="month"></div></div>
+<button id="reportBtn" style="width:100%">下载月报 CSV</button>
+<p class="muted" style="margin:12px 0 0">按应用汇总订单、收入、手续费估算、退款、激活与生成数。</p></div>
+</section>
+<section id="tab-sync" style="display:none">
+<div class="group-title">同步状态与日志</div>
+<div class="card flush"><div id="syncLog"></div></div>
+</section>
+<section id="tab-security" style="display:none">
+<div class="group-title">登录记录与锁定</div>
+
+<div class="card flush"><div id="loginHistory"></div></div>
+</section>
+<section id="tab-selftest" style="display:none">
+<div class="group-title">接口自测</div>
+<div class="card"><p class="muted" style="margin:0 0 12px">检查数据库、套餐配置、激活校验路径、密钥与同步状态。测试码只做格式与哈希校验，不消耗真实码。</p>
+<button id="selftestBtn" style="width:100%">开始自测</button>
+<div id="selftestResult" style="margin-top:12px"></div></div>
+</section>
+<section id="tab-maintenance" style="display:none">
+<div class="group-title">数据保留与清理</div>
+<div class="card"><div class="fields">
+<div class="field"><label>审计日志保留天数</label>
+<input id="auditKeepDays" type="number" value="180" min="7"></div></div>
+<label class="check-row"><span class="cr-text"><span class="cr-title">过期码自动归档</span>
+<span class="cr-sub" style="display:block">默认关。开启后定时任务清理过期/作废超过 90 天的记录，审计里留痕。</span></span>
+<input type="checkbox" id="autoArchive"></label>
+<div class="row"><button id="cleanupBtn">按保留天数清理</button>
+<button class="ghost" id="archiveNowBtn">立即归档过期码</button></div>
+<div id="cleanupResult" style="margin-top:12px"></div></div>
 <div class="group-title">数据导出</div>
 <div class="card">
 <div class="row"><button id="backupBtn">下载全量备份 JSON</button>
 <button class="ghost" id="sysExportBtn">导出激活码 CSV</button></div>
 <p class="muted" style="margin:12px 0 0">备份含应用、套餐、激活码（只有哈希，还原不出原文）、订单与审计记录，不含任何密钥。建议定期下载一份存好。</p></div>
 </section>
+</section>
+<section id="tab-appearance" style="display:none">
+<div class="group-title">外观</div>
+<div class="card"><div class="field"><label>主题</label>
+<select id="themeSelPage"><option value="system">跟随系统</option>
+<option value="light">浅色</option><option value="dark">深色</option></select></div>
+<p class="muted" style="margin:12px 0 0">选择会保存在本机浏览器。快捷键：按 / 聚焦搜索，按 g 再按字母切页（d 仪表盘、c 激活码、o 订单、e 权益、v 设备、a 应用、l 审计、s 系统）。</p></div>
+</section>
+<section id="tab-system" style="display:none">
+<div class="group-title">运行状态</div>
+<div class="card flush"><div id="systemInfo"></div></div>
+</section>
 </main>
 </div></div>
+<div id="undoToast" class="undo-toast" style="display:none"></div>
 <div class="modal-scrim" id="modalScrim"><div class="modal-box" id="modalBox"></div></div>
 <script>
 var lastGenerated = null;
@@ -3124,6 +3838,8 @@ function renderAppsList() {
         id: a.id, name: a.name, package_name: a.package_name,
         platform: a.platform, afdian_url: a.afdian_url,
         announcement: a.announcement, min_app_version: a.min_app_version,
+        latest_version: a.latest_version,
+        force_update_message: a.force_update_message,
         status: disabling ? 'disabled' : 'active',
         plans: [
           { plan: 'monthly', price_cny: monthly.price_cny,
@@ -3163,6 +3879,8 @@ function renderAppsList() {
       document.getElementById('appYearlyPlanId').value = yearly.afdian_plan_id || '';
       document.getElementById('appAnnouncement').value = a.announcement || '';
       document.getElementById('appMinVersion').value = a.min_app_version || '';
+      document.getElementById('appLatestVersion').value = a.latest_version || '';
+      document.getElementById('appForceMsg').value = a.force_update_message || '';
       window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
     });
   });
@@ -3401,7 +4119,11 @@ var ACT_NAMES = { generate: '生成激活码', revoke: '作废激活码',
   export: '导出激活码', backup_export: '导出备份', app_create: '新建应用',
   app_update: '编辑应用', order_refund: '标记退款',
   order_refund_cancel: '取消退款标记', login_success: '管理员登录',
-  login_failed: '登录失败', logout: '退出登录' };
+  login_failed: '登录失败', login_rate_limited: '登录被锁定拦截',
+  logout: '退出登录', undo: '撤销操作', import_codes: '导入激活码',
+  renewal_code: '生成续费码', monthly_report: '导出月报',
+  selftest: '接口自测', cleanup_audit: '清理审计日志',
+  archive_expired: '归档过期码', setting_auto_archive: '自动归档设置' };
 function statusTag(c) {
   var map = { unused: ['未激活', 'orange'], used: ['已激活', 'green'],
     expired: ['已过期', 'gray'], expired_unused: ['未用已过期', 'gray'],
@@ -3576,6 +4298,176 @@ function ordersTable(orders) {
     '<th>下单时间</th><th>发出码</th><th>到期</th><th></th></tr></thead><tbody>' +
     orders.map(orderRow).join('') + '</tbody></table></div>';
 }
+
+var pageState = { codes: { page: 0, size: 50 }, orders: { page: 0, size: 50 },
+  audit: { page: 0, size: 50 }, devices: { page: 0, size: 50 } };
+function renderPager(elId, key, total, reload) {
+  var el = document.getElementById(elId);
+  if (!el) return;
+  var st = pageState[key];
+  var pages = Math.max(1, Math.ceil((total || 0) / st.size));
+  if (st.page >= pages) st.page = pages - 1;
+  el.innerHTML = '<span class="pg-info">共 ' + (total || 0) + ' 条 · 第 ' +
+    (st.page + 1) + ' / ' + pages + ' 页</span>' +
+    '<span class="row" style="margin:0"><select data-pg-size="' + key + '">' +
+    [20, 50, 100].map(function (n) {
+      return '<option value="' + n + '"' + (st.size === n ? ' selected' : '') +
+        '>每页 ' + n + '</option>';
+    }).join('') + '</select>' +
+    '<button class="ghost small" data-pg-prev="' + key + '"' +
+    (st.page <= 0 ? ' disabled' : '') + '>上一页</button>' +
+    '<button class="ghost small" data-pg-next="' + key + '"' +
+    (st.page >= pages - 1 ? ' disabled' : '') + '>下一页</button></span>';
+  el.querySelector('[data-pg-size]').addEventListener('change', function () {
+    st.size = Number(this.value); st.page = 0; reload();
+  });
+  var prev = el.querySelector('[data-pg-prev]');
+  var next = el.querySelector('[data-pg-next]');
+  if (prev) prev.addEventListener('click', function () { st.page--; reload(); });
+  if (next) next.addEventListener('click', function () { st.page++; reload(); });
+}
+var undoTimer = null;
+function showUndo(data, label) {
+  if (!data || !data.undo_id) return;
+  var toast = document.getElementById('undoToast');
+  var left = data.undo_window_seconds || 60;
+  toast.style.display = 'flex';
+  toast.innerHTML = '<span>' + esc(label) + '</span>' +
+    '<button type="button" id="undoBtn">撤销（' + left + 's）</button>';
+  clearInterval(undoTimer);
+  undoTimer = setInterval(function () {
+    left--;
+    var btn = document.getElementById('undoBtn');
+    if (!btn || left <= 0) {
+      clearInterval(undoTimer);
+      toast.style.display = 'none';
+      return;
+    }
+    btn.textContent = '撤销（' + left + 's）';
+  }, 1000);
+  document.getElementById('undoBtn').addEventListener('click', async function () {
+    clearInterval(undoTimer);
+    var r = await api('/admin/undo', { method: 'POST',
+      body: JSON.stringify({ undo_id: data.undo_id }) });
+    toast.innerHTML = '<span>' + (r.data.ok
+      ? '已撤销，恢复 ' + r.data.restored + ' 条。'
+      : '撤销失败：' + esc(r.data.error)) + '</span>';
+    setTimeout(function () { toast.style.display = 'none'; }, 2500);
+    loadCodes(); loadDash();
+  });
+}
+async function loadDevicesInner() {
+  var params = new URLSearchParams();
+  var q = document.getElementById('deviceQ').value.trim();
+  if (q) params.set('q', q);
+  if (document.getElementById('deviceFlagged').value) params.set('flagged', '1');
+  params.set('limit', String(pageState.devices.size));
+  params.set('offset', String(pageState.devices.page * pageState.devices.size));
+  if (currentApp !== 'all') params.set('app', currentApp);
+  var r = await api('/admin/devices?' + params.toString());
+  renderPager('devicesPager', 'devices', r.data.total, loadDevices);
+  document.getElementById('devicesList').innerHTML = r.data.devices.length
+    ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>设备</th>' +
+      '<th class="num">应用</th><th class="num">码</th><th class="num">有效</th>' +
+      '<th class="num">转移</th><th>最近到期</th><th>标记</th><th></th></tr></thead><tbody>' +
+      r.data.devices.map(function (d) {
+        return '<tr><td class="mono">' + esc(d.device_id) + '</td>' +
+          '<td class="num">' + d.apps + '</td><td class="num">' + d.codes + '</td>' +
+          '<td class="num">' + d.active + '</td>' +
+          '<td class="num">' + (d.transfer_count || 0) + '</td>' +
+          '<td>' + fmtTime(d.latest_expires_at) + '</td>' +
+          '<td>' + (d.flags.length
+            ? d.flags.map(function (f) {
+              return '<span class="tag orange">' + esc(f) + '</span>';
+            }).join(' ')
+            : '<span class="tag gray">正常</span>') + '</td>' +
+          '<td class="acts"><button class="ghost small" data-device="' +
+          esc(d.device_id) + '">查看</button></td></tr>';
+      }).join('') + '</tbody></table></div>'
+    : emptyBox('没有符合条件的设备。');
+  document.querySelectorAll('[data-device]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var d = await api('/admin/devices/detail?device_id=' +
+        encodeURIComponent(btn.getAttribute('data-device')));
+      var s = d.data.summary;
+      document.getElementById('deviceDetail').innerHTML =
+        '<div class="group-title">设备详情</div><div class="card flush">' +
+        '<p class="count-line">设备 ' + esc(d.data.device_id) + ' · 应用 ' +
+        esc(s.apps.join('、')) + ' · 有效权益 ' + s.active +
+        ' · 转移 ' + s.transfer_count + ' 次' +
+        (s.flags.length ? ' · ' + esc(s.flags.join('、')) : '') + '</p>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>激活码</th>' +
+        '<th>应用</th><th>套餐</th><th>状态</th><th>激活</th><th>到期</th>' +
+        '<th class="num">转移</th></tr></thead><tbody>' +
+        d.data.results.map(function (c) {
+          return '<tr><td class="mono">****' + esc(c.code_last4 || '????') +
+            '</td><td>' + esc(c.app_id) + '</td><td>' + planName(c.plan) +
+            '</td><td>' + statusTag(c) + '</td><td>' + fmtTime(c.activated_at) +
+            '</td><td>' + fmtTime(c.expires_at) + '</td>' +
+            '<td class="num">' + c.transfer_count + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+      document.getElementById('deviceDetail')
+        .scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+}
+function devicesSkeleton() {
+  document.getElementById('devicesList').innerHTML =
+    '<span class="sr-only" role="status">正在加载设备…</span>' +
+    skelTable(['设备', '应用', '码', '有效', '转移', '最近到期', '标记', ''], 6, true);
+}
+async function loadDevices() {
+  return runLoad('devices', devicesSkeleton, loadDevicesInner);
+}
+async function loadSystemExtras() {
+  try {
+    var lh = await api('/admin/login-history');
+    document.getElementById('loginHistory').innerHTML =
+      '<p class="count-line">登录安全 · ' + esc(lh.data.lock.note) +
+      ' 近 10 分钟失败尝试 ' + lh.data.lock.recent_ip_failures + ' 次。</p>' +
+      (lh.data.history.length
+        ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>结果</th>' +
+          '<th>IP</th><th>时间</th></tr></thead><tbody>' +
+          lh.data.history.map(function (h) {
+            return '<tr><td>' + esc(h.result) + '</td><td class="mono">' +
+              esc(h.ip || '-') + '</td><td>' + fmtTime(h.created_at) +
+              '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : emptyBox('暂无登录记录。'));
+  } catch (e) { /* 系统页主体已加载，附属区失败不阻断 */ }
+  try {
+    var sl = await api('/admin/sync-log');
+    var st = sl.data.state || {};
+    document.getElementById('syncLog').innerHTML =
+      '<p class="count-line">爱发电同步 · 上次成功 ' +
+      fmtTime(st.last_success_at) +
+      (st.last_error ? ' · 上次失败 ' + esc(st.last_error) : '') + '</p>' +
+      (sl.data.log.length
+        ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>操作</th>' +
+          '<th>详情</th><th>时间</th></tr></thead><tbody>' +
+          sl.data.log.map(function (x) {
+            return '<tr><td>' + esc(ACT_NAMES[x.action] || x.action) +
+              '</td><td>' + esc(x.detail || '-') + '</td><td>' +
+              fmtTime(x.created_at) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : emptyBox('暂无同步记录。')) +
+      '<div style="padding:12px 20px"><button class="ghost small" ' +
+      'id="syncRetryBtn">手动重试同步</button></div>';
+    var retry = document.getElementById('syncRetryBtn');
+    if (retry) retry.addEventListener('click', async function () {
+      var r = await busyBtn(retry, '同步中…', function () {
+        return api('/admin/sync', { method: 'POST', body: '{}' });
+      });
+      alert(r.data.ok ? '同步完成。' : '同步失败：' +
+        (r.data.detail || r.data.error));
+      loadSystemExtras(); loadDash();
+    });
+  } catch (e) {}
+  try {
+    var m = await api('/admin/maintenance');
+    document.getElementById('autoArchive').checked = !!m.data.auto_archive;
+  } catch (e) {}
+}
 async function loadDashInner() {
   var r = await api(withApp('/admin/codes/stats'));
   var s = r.data;
@@ -3588,14 +4480,11 @@ async function loadDashInner() {
     alerts += '<div class="warn">当前开启模式 B（webhook 自动发码）。' +
       '不要同时往爱发电自动随机回复里填预生成码，否则买家可叠加两份时长。</div>';
   }
-  s.low_stock.forEach(function (plan) {
-    alerts += '<div class="warn">库存不足：' + planName(plan) + '未用码仅 ' +
-      s.by_plan[plan].unused + ' 个（阈值 ' + s.low_stock_threshold +
-      '），请尽快补码。</div>';
+  (s.alerts || []).forEach(function (a) {
+    if (a.type === 'afdian_not_configured' || a.type === 'sync_failed') return;
+    alerts += '<div class="' + (a.level === 'bad' ? 'bad' : 'warn') + '">' +
+      esc(a.text) + '</div>';
   });
-  if (s.afdian.sync && s.afdian.sync.last_error) {
-    alerts += '<div class="bad">上次同步失败：' + esc(s.afdian.sync.last_error) + '</div>';
-  }
   document.getElementById('dashAlerts').innerHTML = alerts;
   var rev = s.revenue;
   var byPlanText = Object.keys(rev.by_plan).map(function (p) {
@@ -3613,6 +4502,22 @@ async function loadDashInner() {
     statCard(money(rev.pending_current_month_estimate_cny), '本月待结算估算', 7) +
     statCard(byPlanText, '按套餐拆分', 1);
   document.getElementById('revenueNote').textContent = rev.note;
+  var rd = s.revenue_detail || {};
+  var rankText = (rd.plan_ranking || []).map(function (x) {
+    return planName(x.plan) + ' ' + money(x.amount_cny);
+  }).join(' / ') || '-';
+  document.getElementById('revenueDetail').innerHTML =
+    statCard(money(rd.avg_order_cny), '客单价', 4) +
+    statCard(rd.repeat_device_rate == null ? '-'
+      : Math.round(rd.repeat_device_rate * 100) + '%',
+      '续费率（多码设备 ' + (rd.repeat_devices || 0) + '/' +
+      (rd.buyer_devices || 0) + '）', 1) +
+    statCard(rd.expiry_renewal_rate == null ? '-'
+      : Math.round(rd.expiry_renewal_rate * 100) + '%',
+      '到期续费转化（' + (rd.renewed_devices || 0) + '/' +
+      (rd.expired_devices || 0) + '）', 0) +
+    statCard(rankText, '按套餐收入排行', 2);
+  document.getElementById('revenueDetailNote').textContent = rd.note || '';
   var sync = s.afdian.sync;
   document.getElementById('syncInfo').textContent = sync
     ? '上次成功：' + fmtTime(sync.last_success_at) +
@@ -3718,9 +4623,11 @@ async function loadCodesInner() {
   if (q) params.set('q', q);
   var batch = document.getElementById('fBatch').value.trim();
   if (batch) params.set('batch_id', batch);
-  params.set('limit', '100');
+  params.set('limit', String(pageState.codes.size));
+  params.set('offset', String(pageState.codes.page * pageState.codes.size));
   if (currentApp !== 'all') params.set('app', currentApp);
   var r = await api('/admin/codes?' + params.toString());
+  renderPager('codesPager', 'codes', r.data.total, loadCodes);
   window._codesCache = r.data.codes;
   var rows = r.data.codes.map(function (c) {
     return '<tr><td><input type="checkbox" class="code-check" data-code-check="' + c.id + '"></td>' +
@@ -3728,7 +4635,8 @@ async function loadCodesInner() {
       '<td>' + esc(c.app_id || 'todays') + '</td>' +
       '<td>' + planName(c.plan) + '</td>' +
       '<td>' + statusTag(c) + (c.restocked_at ? '<span class="sub">已补货</span>' : '') + '</td>' +
-      '<td>' + esc(c.batch_id || '-') + '<span class="sub">' + esc(c.channel || '-') + '</span></td>' +
+      '<td>' + esc(c.batch_id || '-') + '<span class="sub">' + esc(c.channel || '-') +
+      (c.note ? ' · ' + esc(c.note) : '') + '</span></td>' +
       '<td class="mono">' + esc(c.device_id || '-') + '</td>' +
       '<td>' + fmtTime(c.expires_at) + '</td>' +
       '<td class="num">' + c.transfer_count + '</td>' +
@@ -3745,7 +4653,7 @@ async function loadCodesInner() {
         '">解绑</button>' : '') + '</td></tr>';
   }).join('');
   document.getElementById('codesList').innerHTML =
-    '<p class="count-line">共 ' + r.data.total + ' 个，显示前 100</p>' +
+    '<p class="count-line">共 ' + r.data.total + ' 个</p>' +
     (rows ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>激活码</th>' +
       '<th>应用</th><th>套餐</th><th>状态</th><th>批次 / 渠道</th><th>设备</th>' +
       '<th>到期</th><th class="num">转移</th><th></th></tr></thead><tbody>' + rows +
@@ -3778,7 +4686,8 @@ function bindCodeActions(root) {
       detailModal(planName(c.plan) + ' ****' + (c.code_last4 || '????'), [
         ['应用', c.app_id || 'todays'], ['状态', c.display_status || c.status],
         ['时长', c.duration_days + ' 天'], ['批次', c.batch_id || '-'],
-        ['渠道', c.channel || '-'], ['生成时间', fmtTime(c.created_at)],
+        ['渠道', c.channel || '-'], ['备注', c.note || '-'],
+        ['生成时间', fmtTime(c.created_at)],
         ['激活时间', fmtTime(c.activated_at)], ['到期时间', fmtTime(c.expires_at)],
         ['未用过期', fmtTime(c.expires_unused_at)],
         ['绑定设备', c.device_id || '-'], ['关联订单', c.order_no || '-'],
@@ -3836,6 +4745,25 @@ function bindCodeActions(root) {
           '只有已作废、已过期的记录能删，未使用和有效权益请先作废。', '知道了');
       }
       loadCodes(); loadDash();
+    });
+  });
+  root.querySelectorAll('[data-renewal]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var r = await busyBtn(btn, '生成中…', function () {
+        return api('/admin/expiry/renewal-code', { method: 'POST',
+          body: JSON.stringify({ code_id: btn.getAttribute('data-renewal') }) });
+      });
+      if (!r.data.ok) { alert('生成失败：' + r.data.error); return; }
+      detailModal('续费码已生成', [
+        ['激活码', r.data.code], ['套餐', planName(r.data.plan)],
+      ], '<div class="field"><label>发给用户的话术（可直接复制）</label>' +
+        '<textarea id="renewalMsg" rows="4" readonly>' +
+        esc(r.data.message) + '</textarea></div>' +
+        '<div class="row"><button id="copyRenewal">复制话术</button></div>');
+      document.getElementById('copyRenewal').addEventListener('click', async function () {
+        try { await navigator.clipboard.writeText(r.data.message); } catch (e) {}
+        this.textContent = '已复制';
+      });
     });
   });
   root.querySelectorAll('[data-unbind]').forEach(function (btn) {
@@ -3896,8 +4824,12 @@ async function loadOrdersInner() {
   var plan = document.getElementById('orderPlan').value;
   if (plan) params.set('plan', plan);
   if (currentApp !== 'all') params.set('app', currentApp);
-  params.set('limit', '100');
+  params.set('limit', String(pageState.orders.size));
+  params.set('offset', String(pageState.orders.page * pageState.orders.size));
   var r = await api('/admin/orders?' + params.toString());
+  renderPager('ordersPager', 'orders', Math.max(r.data.total || 0,
+    pageState.orders.page * pageState.orders.size + r.data.orders.length),
+    loadOrders);
   var sm = r.data.summary || {};
   document.getElementById('orderSummary').innerHTML =
     statCard(money(sm.gross_cny), '筛选内毛收入 · ' + (sm.count || 0) + ' 单', 2, true) +
@@ -3910,8 +4842,18 @@ async function loadOrdersInner() {
 }
 async function loadEntListInner(filter) {
   var box = document.getElementById('entResult');
-  var r = await api(withApp('/admin/entitlements?type=list&filter=' + filter));
-  var titles = { expiring: '7 天内到期', active: '当前有效', expired: '已过期' };
+  var titles = { expiring: '7 天内到期', expiring30: '30 天内到期',
+    active: '当前有效', expired: '已过期', unrenewed: '过期未续费' };
+  var results;
+  if (filter === 'expiring30' || filter === 'unrenewed') {
+    var er = await api(withApp('/admin/expiry?days=30'));
+    results = filter === 'expiring30' ? er.data.expiring
+      : er.data.expired_unrenewed;
+  } else {
+    var r = await api(withApp('/admin/entitlements?type=list&filter=' + filter));
+    results = r.data.results;
+  }
+  var r = { data: { results: results } };
   box.innerHTML = '<div class="group-title">' + titles[filter] + '（' +
     r.data.results.length + '）</div><div class="card flush">' +
     (r.data.results.length
@@ -3926,6 +4868,7 @@ async function loadEntListInner(filter) {
             '<td>' + fmtTime(c.expires_at) + '</td>' +
             '<td class="num">' + c.transfer_count + '</td>' +
             '<td class="acts">' +
+            '<button class="ghost small" data-renewal="' + c.id + '">生成续费码</button>' +
             '<button class="ghost small" data-extend="' + c.id + '" data-days="7">延期 7 天</button>' +
             '<button class="ghost small" data-extend="' + c.id + '" data-days="31">延期 31 天</button>' +
             '<button class="danger small" data-revoke="' + c.id + '">作废</button>' +
@@ -3960,13 +4903,15 @@ async function loadSystemInner() {
 }
 async function loadAuditInner() {
   var params = new URLSearchParams();
-  params.set('limit', '100');
+  params.set('limit', String(pageState.audit.size));
+  params.set('offset', String(pageState.audit.page * pageState.audit.size));
   var act = document.getElementById('auditAction').value;
   var q = document.getElementById('auditQ').value.trim();
   if (act) params.set('action', act);
   if (q) params.set('q', q);
   if (currentApp !== 'all') params.set('app', currentApp);
   var r = await api('/admin/audit?' + params.toString());
+  renderPager('auditPager', 'audit', r.data.total, loadAudit);
   var sel = document.getElementById('auditAction');
   if (!sel.dataset.populated && r.data.actions) {
     sel.dataset.populated = '1';
@@ -4000,7 +4945,8 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       b.classList.remove('on');
     });
     btn.classList.add('on');
-    ['dash', 'codes', 'orders', 'ent', 'apps', 'audit', 'system'].forEach(function (t) {
+    ['dash', 'codes', 'orders', 'ent', 'devices', 'apps', 'audit', 'system',
+      'reports', 'sync', 'security', 'selftest', 'maintenance', 'appearance'].forEach(function (t) {
       document.getElementById('tab-' + t).style.display =
         t === btn.getAttribute('data-tab') ? '' : 'none';
     });
@@ -4009,9 +4955,16 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       codes: ['激活码', '生成、查询与作废兑换码'],
       orders: ['订单', '爱发电订单与发码状态'],
       ent: ['权益', '按设备或后四位查询开通状态'],
+      devices: ['设备', '按设备看各应用订阅与异常标记'],
       apps: ['应用', '管理合集里的全部软件与套餐'],
-      audit: ['审计', '后台关键操作记录'],
-      system: ['系统', '运行状态与数据导出'] };
+      audit: ['审计日志', '后台关键操作记录'],
+      system: ['系统状态', '运行状态'],
+      reports: ['报表', '按月导出收入与激活报表'],
+      sync: ['爱发电同步', '同步状态、日志与手动重试'],
+      security: ['登录安全', '登录记录与失败锁定'],
+      selftest: ['接口自测', '一键检查接口与配置'],
+      maintenance: ['备份与清理', '数据保留、归档与导出'],
+      appearance: ['外观设置', '主题与快捷键'] };
     document.getElementById('pageTitle').textContent = heads[tab][0];
     document.getElementById('pageSub').textContent = heads[tab][1];
     document.getElementById('topbarTitle').textContent = heads[tab][0];
@@ -4022,6 +4975,18 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
     if (tab === 'apps') loadApps();
     if (tab === 'audit') loadAudit();
     if (tab === 'system') loadSystem();
+    if (tab === 'sync' || tab === 'security' || tab === 'maintenance') {
+      loadSystemExtras();
+    }
+    if (tab === 'devices') loadDevices();
+    var anchor = btn.getAttribute('data-anchor');
+    if (anchor) {
+      setTimeout(function () {
+        var el = document.getElementById(anchor);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (el && el.tagName === 'INPUT') el.focus();
+      }, 350);
+    }
   });
 });
 document.getElementById('logoutBtn').addEventListener('click', async function () {
@@ -4030,13 +4995,62 @@ document.getElementById('logoutBtn').addEventListener('click', async function ()
   });
   location.reload();
 });
-document.getElementById('globalSearch').addEventListener('keydown', function (e) {
+document.getElementById('globalSearch').addEventListener('keydown', async function (e) {
   if (e.key !== 'Enter') return;
   var q = this.value.trim();
   if (!q) return;
-  document.querySelector('nav.tabs button[data-tab="codes"]').click();
-  document.getElementById('fQ').value = q;
-  loadCodes();
+  var codesR = await api(withApp('/admin/codes?limit=10&q=' +
+    encodeURIComponent(q)));
+  var ordersR = await api(withApp('/admin/orders?limit=10&q=' +
+    encodeURIComponent(q)));
+  var codes = codesR.data.codes || [];
+  var orders = ordersR.data.orders || [];
+  if (!codes.length && !orders.length) {
+    detailModal('搜索结果', [['关键词', q], ['结果', '没有匹配的激活码或订单']]);
+    return;
+  }
+  openModal('<h3>搜索结果</h3>' +
+    codes.map(function (c, i) {
+      return '<div class="item"><div class="item-top"><div class="item-title">' +
+        planName(c.plan) + ' ****' + esc(c.code_last4 || '????') + '</div>' +
+        statusTag(c) + '</div><div class="item-sub">' + esc(c.app_id) +
+        ' · 设备 ' + esc(c.device_id || '-') + ' · 到期 ' +
+        fmtTime(c.expires_at) + '</div><div class="item-actions">' +
+        '<button class="ghost small" data-gs-code="' + i + '">查看详情</button>' +
+        '</div></div>';
+    }).join('') +
+    orders.map(function (o, i) {
+      return '<div class="item"><div class="item-top"><div class="item-title">订单 ' +
+        esc(o.out_trade_no) + '</div></div><div class="item-sub">' +
+        esc(o.buyer_name || '未知买家') + ' · ' + money(o.total_amount) +
+        ' · ' + (o.activated ? '已激活' : '未激活') +
+        '</div><div class="item-actions">' +
+        '<button class="ghost small" data-gs-order="' + i + '">查看详情</button>' +
+        '</div></div>';
+    }).join('') +
+    '<div class="row" style="margin-top:14px">' +
+    '<button class="ghost" onclick="closeModal()">关闭</button></div>');
+  document.querySelectorAll('[data-gs-code]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var c = codes[Number(btn.getAttribute('data-gs-code'))];
+      detailModal(planName(c.plan) + ' ****' + (c.code_last4 || '????'), [
+        ['应用', c.app_id], ['状态', c.display_status || c.status],
+        ['备注', c.note || '-'], ['批次', c.batch_id || '-'],
+        ['设备', c.device_id || '-'], ['到期', fmtTime(c.expires_at)],
+        ['订单', c.order_no || '-'], ['转移', c.transfer_count + ' 次']]);
+    });
+  });
+  document.querySelectorAll('[data-gs-order]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var o = orders[Number(btn.getAttribute('data-gs-order'))];
+      detailModal('订单详情', [
+        ['买家', o.buyer_name || '未知买家'], ['应用', o.app_id],
+        ['金额', money(o.total_amount)], ['订单号', o.out_trade_no],
+        ['发出码', o.code_last4 ? '****' + o.code_last4 : '未关联'],
+        ['激活状态', o.activated ? '已激活' : '未激活'],
+        ['到期', fmtTime(o.expires_at)]]);
+    });
+  });
 });
 document.getElementById('syncBtn').addEventListener('click', async function () {
   var btn = this;
@@ -4066,6 +5080,8 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   };
   var batch = document.getElementById('genBatch').value.trim();
   if (batch) body.batch_id = batch;
+  var genNote = document.getElementById('genNote').value.trim();
+  if (genNote) body.note = genNote;
   var expireDays = document.getElementById('genExpireDays').value;
   if (expireDays) body.expires_unused_days = Number(expireDays);
   var r = await busyBtn(document.getElementById('genBtn'), '生成中…', function () {
@@ -4094,7 +5110,20 @@ document.getElementById('genBtn').addEventListener('click', async function () {
     '<button class="ghost" id="dlTxt">下载 txt</button>' +
     '<button class="ghost" id="dlCsv">下载 csv</button>' +
     (restock && !(r.data.restock && r.data.restock.ok)
-      ? '<button id="retryRestock">重试补货 append</button>' : '') + '</div>';
+      ? '<button id="retryRestock">重试补货 append</button>' : '') +
+    '<button class="ghost" id="copyDeepLinks">复制深链</button></div>' +
+    '<p class="muted" style="margin:10px 0 0">深链形如 ' +
+    esc((r.data.app || 'todays')) + '://activate?code=激活码，' +
+    '用户点开可直达激活页（需 App 已注册该 scheme）。' +
+    (r.data.warning ? '注意：' + esc(r.data.detail) : '') + '</p>';
+  document.getElementById('copyDeepLinks').addEventListener('click', async function () {
+    var scheme = (lastGenerated.app || 'todays');
+    var text = lastGenerated.codes.map(function (c) {
+      return scheme + '://activate?code=' + encodeURIComponent(c);
+    }).join('\\n');
+    try { await navigator.clipboard.writeText(text); } catch (e) {}
+    this.textContent = '已复制深链';
+  });
   document.getElementById('copyCodes').addEventListener('click', async function () {
     var text = lastGenerated.codes.join('\\n');
     try { await navigator.clipboard.writeText(text); alert('已复制 ' +
@@ -4136,9 +5165,11 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   loadDash();
 });
 document.getElementById('searchCodesBtn').addEventListener('click', function () {
+  pageState.codes.page = 0;
   busyBtn(this, '查询中…', loadCodes);
 });
 document.getElementById('searchOrdersBtn').addEventListener('click', function () {
+  pageState.orders.page = 0;
   busyBtn(this, '查询中…', loadOrders);
 });
 document.getElementById('exportBtn').addEventListener('click', function () {
@@ -4161,7 +5192,7 @@ document.getElementById('revokeBatchBtn').addEventListener('click', async functi
       return api('/admin/codes/revoke-batch', { method: 'POST',
         body: JSON.stringify({ batch_id: batch }) });
     });
-  alert('已作废 ' + r.data.revoked + ' 个码。');
+  showUndo(r.data, '整批已作废 ' + r.data.revoked + ' 个码');
   loadCodes(); loadDash();
 });
 document.getElementById('entBtn').addEventListener('click', async function () {
@@ -4233,6 +5264,8 @@ document.getElementById('appSaveBtn').addEventListener('click', async function (
     status: document.getElementById('appStatus').value,
     announcement: txt('appAnnouncement'),
     min_app_version: txt('appMinVersion'),
+    latest_version: txt('appLatestVersion'),
+    force_update_message: txt('appForceMsg'),
     plans: [
       { plan: 'monthly', price_cny: num('appMonthlyPrice'),
         price_display: num('appMonthlyPrice') == null ? '' : '¥' + num('appMonthlyPrice'),
@@ -4321,7 +5354,7 @@ document.getElementById('bulkRevokeBtn').addEventListener('click', async functio
       return api('/admin/codes/revoke-ids', { method: 'POST',
         body: JSON.stringify({ ids: ids }) });
     });
-  await confirmBox('已作废 ' + r.data.revoked + ' 个', '', '知道了');
+  showUndo(r.data, '已作废 ' + r.data.revoked + ' 个码');
   loadCodes(); loadDash();
 });
 document.getElementById('bulkDeleteBtn').addEventListener('click', async function () {
@@ -4348,9 +5381,8 @@ document.getElementById('bulkDeleteBtn').addEventListener('click', async functio
       return api(withApp('/admin/codes/delete'), { method: 'POST',
         body: JSON.stringify({ ids: ids, mode: 'bulk' }) });
     });
-  await confirmBox('已删除 ' + r.data.deleted + ' 条',
-    r.data.skipped ? '跳过 ' + r.data.skipped + ' 条（未使用/有效权益或已不存在）。' : '',
-    '知道了');
+  showUndo(r.data, '已删除 ' + r.data.deleted + ' 条' +
+    (r.data.skipped ? '，跳过 ' + r.data.skipped + ' 条' : ''));
   loadCodes(); loadDash();
 });
 document.getElementById('cleanupCodesBtn').addEventListener('click', async function () {
@@ -4369,7 +5401,7 @@ document.getElementById('cleanupCodesBtn').addEventListener('click', async funct
       return api(withApp('/admin/codes/delete'), { method: 'POST',
         body: JSON.stringify({ cleanup: true }) });
     });
-  await confirmBox('已清理 ' + r.data.deleted + ' 条', '', '知道了');
+  showUndo(r.data, '已清理 ' + r.data.deleted + ' 条');
   loadCodes(); loadDash();
 });
 document.getElementById('bulkExportBtn').addEventListener('click', function () {
@@ -4411,6 +5443,187 @@ document.addEventListener('click', function (e) {
   document.getElementById('genRestock').checked = true;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
+
+document.getElementById('deviceSearchBtn').addEventListener('click', function () {
+  pageState.devices.page = 0;
+  busyBtn(this, '查询中…', loadDevices);
+});
+document.getElementById('importBtn').addEventListener('click', async function () {
+  var text = document.getElementById('importCodes').value;
+  if (!text.trim()) { alert('先粘贴要导入的激活码。'); return; }
+  var body = { text: text,
+    app: document.getElementById('genApp').value || 'todays' };
+  var plan = document.getElementById('importPlan').value;
+  if (plan) body.plan = plan;
+  var note = document.getElementById('importNote').value.trim();
+  if (note) body.note = note;
+  var r = await busyBtn(this, '导入中…', function () {
+    return api('/admin/codes/import', { method: 'POST',
+      body: JSON.stringify(body) });
+  });
+  var box = document.getElementById('importResult');
+  box.innerHTML = r.data.ok
+    ? '<div class="okbox">导入 ' + r.data.imported + ' 个，重复跳过 ' +
+      r.data.duplicates + ' 个' +
+      (r.data.duplicate_last4.length
+        ? '（后四位 ' + esc(r.data.duplicate_last4.join('、')) + '）' : '') +
+      '，无法识别 ' + r.data.invalid + ' 行。批次 ' +
+      esc(r.data.batch_id) + '。</div>'
+    : '<div class="bad">导入失败：' + esc(r.data.error) + '</div>';
+  if (r.data.ok) { loadCodes(); loadDash(); }
+});
+document.getElementById('selftestBtn').addEventListener('click', async function () {
+  var r = await busyBtn(this, '自测中…', function () {
+    return api('/admin/selftest', { method: 'POST',
+      body: JSON.stringify({ app: currentApp === 'all' ? 'todays' : currentApp }) });
+  });
+  document.getElementById('selftestResult').innerHTML =
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>检查项</th>' +
+    '<th>结果</th><th class="num">耗时</th><th>说明</th></tr></thead><tbody>' +
+    (r.data.checks || []).map(function (c) {
+      return '<tr><td>' + esc(c.name) + '</td><td>' +
+        (c.ok ? '<span class="tag green">通过</span>'
+          : '<span class="tag red">失败</span>') +
+        '</td><td class="num">' + c.ms + ' ms</td><td>' + esc(c.detail) +
+        '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+});
+document.getElementById('reportBtn').addEventListener('click', function () {
+  var month = document.getElementById('reportMonth').value;
+  var path = '/admin/reports/monthly' + (month ? '?month=' + month : '');
+  location.href = withApp(path);
+});
+document.getElementById('cleanupBtn').addEventListener('click', async function () {
+  var days = Number(document.getElementById('auditKeepDays').value);
+  if (!await confirmBox('清理审计日志？',
+    '删除 ' + days + ' 天前的审计记录，删掉后不可恢复。', '确认清理')) return;
+  var r = await busyBtn(this, '清理中…', function () {
+    return api('/admin/maintenance', { method: 'POST',
+      body: JSON.stringify({ cleanup_audit_days: days,
+        auto_archive: document.getElementById('autoArchive').checked }) });
+  });
+  document.getElementById('cleanupResult').innerHTML =
+    '<div class="okbox">已清理审计记录 ' + (r.data.audit_deleted || 0) +
+    ' 条，自动归档' + (r.data.auto_archive ? '已开启' : '已关闭') + '。</div>';
+});
+document.getElementById('archiveNowBtn').addEventListener('click', async function () {
+  if (!await confirmBox('归档过期码？',
+    '删除过期/作废超过 90 天的记录，审计里留痕。', '确认归档')) return;
+  var r = await busyBtn(this, '归档中…', function () {
+    return api('/admin/maintenance', { method: 'POST',
+      body: JSON.stringify({ archive_now: true,
+        auto_archive: document.getElementById('autoArchive').checked }) });
+  });
+  document.getElementById('cleanupResult').innerHTML =
+    '<div class="okbox">已归档 ' + (r.data.archived || 0) + ' 条。</div>';
+  loadDash();
+});
+document.getElementById('autoArchive').addEventListener('change', async function () {
+  await api('/admin/maintenance', { method: 'POST',
+    body: JSON.stringify({ auto_archive: this.checked }) });
+});
+// 常用筛选保存/恢复（本地）
+function saveFilter(key, ids) {
+  var data = {};
+  ids.forEach(function (id) { data[id] = document.getElementById(id).value; });
+  try { localStorage.setItem('admin-filter-' + key, JSON.stringify(data)); } catch (e) {}
+  alert('常用筛选已保存，下次打开自动带上。');
+}
+function restoreFilter(key, ids) {
+  try {
+    var data = JSON.parse(localStorage.getItem('admin-filter-' + key) || 'null');
+    if (!data) return;
+    ids.forEach(function (id) {
+      if (data[id] != null) document.getElementById(id).value = data[id];
+    });
+  } catch (e) {}
+}
+document.getElementById('saveCodesFilterBtn').addEventListener('click', function () {
+  saveFilter('codes', ['fPlan', 'fStatus', 'fQ', 'fBatch']);
+});
+document.getElementById('saveOrdersFilterBtn').addEventListener('click', function () {
+  saveFilter('orders', ['orderQ', 'orderFilter', 'orderPlan']);
+});
+restoreFilter('codes', ['fPlan', 'fStatus', 'fQ', 'fBatch']);
+restoreFilter('orders', ['orderQ', 'orderFilter', 'orderPlan']);
+// 外观三档
+function applyTheme(v) {
+  if (v === 'light' || v === 'dark') {
+    document.documentElement.setAttribute('data-theme', v);
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+  try { localStorage.setItem('admin-theme', v); } catch (e) {}
+}
+var savedTheme = 'system';
+try { savedTheme = localStorage.getItem('admin-theme') || 'system'; } catch (e) {}
+document.getElementById('themeSel').value = savedTheme;
+applyTheme(savedTheme);
+document.getElementById('themeSel').addEventListener('change', function () {
+  applyTheme(this.value);
+});
+// 快捷键：/ 聚焦搜索，g+字母切页（输入框内不触发）
+var gPending = false;
+document.addEventListener('keydown', function (e) {
+  var tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' ||
+      e.target.isContentEditable) return;
+  if (e.key === '/') {
+    e.preventDefault();
+    document.getElementById('globalSearch').focus();
+    return;
+  }
+  if (gPending) {
+    gPending = false;
+    var map = { d: 'dash', c: 'codes', o: 'orders', e: 'ent',
+      v: 'devices', a: 'apps', l: 'audit', s: 'system' };
+    var tab = map[e.key.toLowerCase()];
+    if (tab) {
+      var btn = document.querySelector('[data-tab="' + tab + '"]');
+      if (btn) btn.click();
+    }
+    return;
+  }
+  if (e.key.toLowerCase() === 'g') {
+    gPending = true;
+    setTimeout(function () { gPending = false; }, 800);
+  }
+});
+// 侧边栏分组折叠（记住展开状态）
+(function () {
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem('admin-nav-groups') || '{}'); }
+  catch (e) {}
+  document.querySelectorAll('.side-group-toggle').forEach(function (btn) {
+    var key = btn.getAttribute('data-group');
+    var items = document.querySelector('[data-group-items="' + key + '"]');
+    function apply(closed) {
+      btn.classList.toggle('closed', closed);
+      btn.setAttribute('aria-expanded', closed ? 'false' : 'true');
+      if (items) items.classList.toggle('closed', closed);
+    }
+    apply(saved[key] === 'closed');
+    btn.addEventListener('click', function () {
+      var closed = !btn.classList.contains('closed');
+      apply(closed);
+      saved[key] = closed ? 'closed' : 'open';
+      try {
+        localStorage.setItem('admin-nav-groups', JSON.stringify(saved));
+      } catch (e) {}
+    });
+  });
+})();
+var themePage = document.getElementById('themeSelPage');
+if (themePage) {
+  themePage.value = savedTheme;
+  themePage.addEventListener('change', function () {
+    document.getElementById('themeSel').value = this.value;
+    applyTheme(this.value);
+  });
+  document.getElementById('themeSel').addEventListener('change', function () {
+    themePage.value = this.value;
+  });
+}
 setBusy('tab-dash', true);
 dashSkeleton(); codesSkeleton(); ordersSkeleton(); entSkeleton();
 appsSkeleton(); auditSkeleton(); systemSkeleton();
@@ -4440,7 +5653,15 @@ async function handleScheduled(env, deps = {}) {
   const nowMs = deps.now ? deps.now() : Date.now();
   const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
   if (!env.DB || !env.CODE_PEPPER) return { ok: false, error: 'server_misconfigured' };
-  return syncAfdian(env, fetchFn, nowMs, { deps });
+  const result = await syncAfdian(env, fetchFn, nowMs, { deps });
+  if (await autoArchiveEnabled(env)) {
+    const archived = await archiveExpiredCodes(env, nowMs, 90);
+    if (archived) {
+      await audit(env, 'archive_expired', null,
+        `archived=${archived} older_than_days=90 auto=1`, null, nowMs);
+    }
+  }
+  return result;
 }
 
 // deps: { now?: () => ms, fetch?: fetchFn, sleep?: fn }，测试注入
@@ -4596,6 +5817,40 @@ async function routeAdmin(request, env, nowMs, path, method, fetchFn, deps) {
   }
   if (path === '/admin/audit' && method === 'GET') {
     return handleAdminAudit(request, env);
+  }
+  if (path === '/admin/devices' && method === 'GET') {
+    return handleAdminDevices(request, env, nowMs);
+  }
+  if (path === '/admin/devices/detail' && method === 'GET') {
+    return handleAdminDeviceDetail(request, env, nowMs);
+  }
+  if (path === '/admin/expiry' && method === 'GET') {
+    return handleAdminExpiry(request, env, nowMs);
+  }
+  if (path === '/admin/expiry/renewal-code' && method === 'POST') {
+    return handleAdminRenewalCode(request, env, nowMs);
+  }
+  if (path === '/admin/reports/monthly' && method === 'GET') {
+    return handleAdminMonthlyReport(request, env, nowMs);
+  }
+  if (path === '/admin/selftest' && method === 'POST') {
+    return handleAdminSelftest(request, env, nowMs);
+  }
+  if (path === '/admin/undo' && method === 'POST') {
+    return handleAdminUndo(request, env, nowMs);
+  }
+  if (path === '/admin/codes/import' && method === 'POST') {
+    return handleAdminImportCodes(request, env, nowMs);
+  }
+  if (path === '/admin/login-history' && method === 'GET') {
+    return handleAdminLoginHistory(request, env, nowMs);
+  }
+  if (path === '/admin/sync-log' && method === 'GET') {
+    return handleAdminSyncLog(request, env, nowMs);
+  }
+  if (path === '/admin/maintenance' &&
+      (method === 'GET' || method === 'POST')) {
+    return handleAdminMaintenance(request, env, nowMs);
   }
   return json({ ok: false, error: 'not_found' }, 404);
 }
