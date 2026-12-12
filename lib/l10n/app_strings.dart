@@ -367,10 +367,38 @@ class AppStrings {
   String get trialActivated => _s('trialActivated');
   String get trialNotActivatedBanner => _s('trialNotActivatedBanner');
   String get goActivate => _s('goActivate');
-  String get confirmPurchase => _s('confirmPurchase');
-  String get subscribeDirectly => _s('subscribeDirectly');
-  String get planYearlyNote => _s('planYearlyNote');
-  String get planMonthlyNote => _s('planMonthlyNote');
+  String get confirmSubscribe => _s('confirmSubscribe');
+  String get planTrial => _s('planTrial');
+  String get trialFreePrice => _s('trialFreePrice');
+  String get trialCardNote => _s('trialCardNote');
+  String get trialEndedBadge => _s('trialEndedBadge');
+  String get planYearlyNoteAfdian => _s('planYearlyNoteAfdian');
+  String get planMonthlyNoteAfdian => _s('planMonthlyNoteAfdian');
+  String get planYearlyNotePlay => _s('planYearlyNotePlay');
+  String get planMonthlyNotePlay => _s('planMonthlyNotePlay');
+  String get subscriptionTermsAfdian => _s('subscriptionTermsAfdian');
+  String get enterActivationCode => _s('enterActivationCode');
+  String get activationCodeHint => _s('activationCodeHint');
+  String get activateCode => _s('activateCode');
+  String get buyCodeOnAfdian => _s('buyCodeOnAfdian');
+  String get transferToThisDevice => _s('transferToThisDevice');
+  String activationSuccess(String date) =>
+      _s('activationSuccess').replaceAll('{date}', date);
+  String get codeInvalidFormat => _s('codeInvalidFormat');
+  String get codeEmpty => _s('codeEmpty');
+  String get codeTooShort => _s('codeTooShort');
+  String get codeTooLong => _s('codeTooLong');
+  String get codeInvalidChars => _s('codeInvalidChars');
+  String get activationCodeHelp => _s('activationCodeHelp');
+  String get restoreOrTransfer => _s('restoreOrTransfer');
+  String updateRequired(String version) =>
+      _s('updateRequired').replaceAll('{version}', version);
+  String get codeNotFound => _s('codeNotFound');
+  String get codeUsedOtherDevice => _s('codeUsedOtherDevice');
+  String get codeRevoked => _s('codeRevoked');
+  String get codeRateLimited => _s('codeRateLimited');
+  String get codeNetworkError => _s('codeNetworkError');
+  String get codeUnknownError => _s('codeUnknownError');
   String get paywallTitle => _s('paywallTitle');
   String get paywallSubtitleTrial => _s('paywallSubtitleTrial');
   String trialDaysLeft(int n) => _s('trialDaysLeft').replaceAll('{n}', '$n');
@@ -698,10 +726,38 @@ const Map<String, String> _zhMap = {
   'trialActivated': '7 天免费试用已激活',
   'trialNotActivatedBanner': '7 天免费试用尚未激活',
   'goActivate': '去激活',
-  'confirmPurchase': '确认购买',
-  'subscribeDirectly': '直接订阅',
-  'planYearlyNote': '适合长期记录',
-  'planMonthlyNote': '按月灵活续订',
+  'confirmSubscribe': '确认订阅',
+  'planTrial': '7 天免费试用',
+  'trialFreePrice': '免费',
+  'trialCardNote': '无需付款，手动激活当天开始计时',
+  'trialEndedBadge': '试用已结束',
+  'planYearlyNoteAfdian': '爱发电付款，折合每月 ¥5，到期手动续费',
+  'planMonthlyNoteAfdian': '爱发电付款，到期手动续费',
+  'planYearlyNotePlay': '谷歌订阅，自动续费',
+  'planMonthlyNotePlay': '谷歌订阅，自动续费',
+  'subscriptionTermsAfdian':
+      '7 天试用免费、无需付款，手动激活当天开始计时。月付/年付通过爱发电购买激活码开通，到期后需手动续费购买新激活码，不会自动扣款。',
+  'enterActivationCode': '输入激活码',
+  'activationCodeHint': '粘贴或输入激活码',
+  'activateCode': '激活',
+  'buyCodeOnAfdian': '去爱发电购买激活码',
+  'transferToThisDevice': '转移到本机',
+  'activationSuccess': '激活成功，全部功能已开放，到期日 {date}',
+  'codeInvalidFormat': '激活码格式不对，请检查后重试',
+  'codeEmpty': '请先输入激活码',
+  'codeTooShort': '激活码太短了，请检查是否漏粘贴',
+  'codeTooLong': '激活码太长了，请检查是否多粘贴了内容',
+  'codeInvalidChars': '激活码只能是字母和数字，请删掉多余符号',
+  'activationCodeHelp':
+      '卸载重装、换手机或清数据后，输入原来的激活码恢复；已在其他设备使用的，点“恢复 / 转移到本机”。也可以输入爱发电订单号恢复。',
+  'restoreOrTransfer': '恢复 / 转移到本机',
+  'updateRequired': '当前版本过低，请升级到 {version} 或更高版本',
+  'codeNotFound': '激活码不存在，请核对后重试',
+  'codeUsedOtherDevice': '这个激活码已在其他设备使用。可以转移到本机，原设备将失效。',
+  'codeRevoked': '这个激活码已作废，请重新购买或联系我们',
+  'codeRateLimited': '尝试太频繁，请稍后再试',
+  'codeNetworkError': '网络连接失败，请检查网络后重试',
+  'codeUnknownError': '激活失败，请稍后再试',
   'paywallTitle': '继续记录你的每一天',
   'paywallSubtitleTrial': '试用期间全功能开放，结束前订阅可无缝继续。',
   'trialDaysLeft': '免费试用还剩 {n} 天',
@@ -717,7 +773,7 @@ const Map<String, String> _zhMap = {
   'pricePerYear': '{price} / 年',
   'yearlyBadge': '更划算',
   'subscribeNow': '订阅',
-  'startTrial': '手动激活 7 天免费试用',
+  'startTrial': '开始 7 天免费试用',
   'restorePurchase': '恢复订阅',
   'subscriptionTerms':
       '手动激活后 7 天内全功能开放。订阅通过 Google Play 扣款并自动续费，可随时在 Google Play 订阅管理中取消。价格以商店显示为准。',
@@ -1037,10 +1093,40 @@ const Map<String, String> _enMap = {
   'trialActivated': 'Your 7-day free trial is active',
   'trialNotActivatedBanner': 'Your 7-day free trial is not activated',
   'goActivate': 'Activate',
-  'confirmPurchase': 'Confirm purchase',
-  'subscribeDirectly': 'Subscribe now',
-  'planYearlyNote': 'Best for long-term journaling',
-  'planMonthlyNote': 'Flexible month to month',
+  'confirmSubscribe': 'Confirm subscription',
+  'planTrial': '7-day free trial',
+  'trialFreePrice': 'Free',
+  'trialCardNote': 'No payment needed. Starts the day you activate it.',
+  'trialEndedBadge': 'Trial ended',
+  'planYearlyNoteAfdian': 'Pay on Afdian (¥5/mo), renew manually',
+  'planMonthlyNoteAfdian': 'Pay on Afdian, renew manually',
+  'planYearlyNotePlay': 'Google subscription, auto-renews',
+  'planMonthlyNotePlay': 'Google subscription, auto-renews',
+  'subscriptionTermsAfdian':
+      'The 7-day trial is free with no payment, and starts the day you activate it. Monthly and yearly plans are activated with a code bought on Afdian; when it expires you renew manually with a new code — nothing is charged automatically.',
+  'enterActivationCode': 'Enter activation code',
+  'activationCodeHint': 'Paste or type your activation code',
+  'activateCode': 'Activate',
+  'buyCodeOnAfdian': 'Buy a code on Afdian',
+  'transferToThisDevice': 'Transfer to this device',
+  'activationSuccess': 'Activated — everything is unlocked until {date}',
+  'codeInvalidFormat': 'That code format looks wrong. Check it and try again.',
+  'codeEmpty': 'Enter your activation code first.',
+  'codeTooShort': 'That code is too short — part of it may be missing.',
+  'codeTooLong': 'That code is too long — extra text may be included.',
+  'codeInvalidChars':
+      'Codes use letters and numbers only. Remove extra symbols.',
+  'activationCodeHelp':
+      'After reinstalling, switching phones or clearing data, enter your original code to restore. If it is in use on another device, tap "Restore / transfer here". An Afdian order number works too.',
+  'restoreOrTransfer': 'Restore / transfer here',
+  'updateRequired': 'Please update to version {version} or later.',
+  'codeNotFound': 'Activation code not found. Check it and try again.',
+  'codeUsedOtherDevice':
+      'This code is already in use on another device. You can transfer it here; the other device will lose access.',
+  'codeRevoked': 'This code has been revoked. Buy a new one or contact us.',
+  'codeRateLimited': 'Too many attempts. Please try again later.',
+  'codeNetworkError': 'Network error. Check your connection and try again.',
+  'codeUnknownError': 'Activation failed. Please try again later.',
   'paywallTitle': 'Keep recording every day',
   'paywallSubtitleTrial':
       'Everything is unlocked during your trial. Subscribe before it ends to continue seamlessly.',
@@ -1058,7 +1144,7 @@ const Map<String, String> _enMap = {
   'pricePerYear': '{price} / year',
   'yearlyBadge': 'Best value',
   'subscribeNow': 'Subscribe',
-  'startTrial': 'Activate 7-day free trial',
+  'startTrial': 'Start 7-day free trial',
   'restorePurchase': 'Restore subscription',
   'subscriptionTerms':
       'Everything unlocks for 7 days after manual activation. Subscriptions are billed through Google Play and renew automatically; cancel anytime in Google Play. Prices are as shown in the store.',
