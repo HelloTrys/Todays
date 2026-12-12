@@ -28,6 +28,22 @@ class AppTheme {
   static const double paddingPage = 20;
   static const double paddingCard = 16;
 
+  /// 行首图标与设置行统一规格：图标盒 44、字形 22、行高至少 64
+  /// （上下内边距各 10），右侧控件统一在 44 高的区域内垂直居中。
+  static const double iconBoxSize = 44;
+  static const double iconBoxRadius = 14;
+  static const double iconGlyphSize = 22;
+  static const double settingsRowMinHeight = 64;
+  static const double settingsRowVerticalPadding = 10;
+  static const double settingsTrailingHeight = 44;
+  static const double settingsChevronSize = 20;
+
+  /// 按钮统一规格：普通按钮高 48、圆角 16；设置行内紧凑按钮
+  /// 高 36、圆角 12，避免把 64 高的设置行撑高。
+  static const double buttonHeight = 48;
+  static const double compactButtonHeight = 36;
+  static const double compactButtonRadius = 12;
+
   /// 状态栏 overlay：全程透明，图标亮度按主题适配。
   ///
   /// 浅色主题用深色图标（statusBarBrightness light 表示状态栏底色浅），
@@ -89,10 +105,8 @@ class AppTheme {
             fontSize: 28, fontWeight: FontWeight.w700, color: _lightText),
         titleMedium: TextStyle(
             fontSize: 20, fontWeight: FontWeight.w600, color: _lightText),
-        bodyLarge: TextStyle(
-            fontSize: 16, height: 1.6, color: _lightText),
-        bodyMedium: TextStyle(
-            fontSize: 14, height: 1.6, color: _lightText),
+        bodyLarge: TextStyle(fontSize: 16, height: 1.6, color: _lightText),
+        bodyMedium: TextStyle(fontSize: 14, height: 1.6, color: _lightText),
         bodySmall: TextStyle(fontSize: 12, color: _lightSecondaryText),
       ),
       cardTheme: CardTheme(
@@ -157,6 +171,10 @@ class AppTheme {
             borderRadius: BorderRadius.circular(radiusButton),
           ),
           foregroundColor: _accent,
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -165,7 +183,25 @@ class AppTheme {
             borderRadius: BorderRadius.circular(radiusButton),
           ),
           elevation: 0,
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radiusButton),
+          ),
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      switchTheme: const SwitchThemeData(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: _accent,
@@ -213,6 +249,14 @@ class AppTheme {
         // 左右 20：与全页边距基线对齐。之前是 EdgeInsets.zero，导致
         // 底部选项单（主题/每周起始日）里的文字直接贴到弹窗边缘。
         contentPadding: EdgeInsets.symmetric(horizontal: 20),
+        minTileHeight: settingsRowMinHeight,
+        horizontalTitleGap: 12,
+        titleTextStyle: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+          color: _lightText,
+        ),
+        subtitleTextStyle: TextStyle(fontSize: 13, color: _lightSecondaryText),
       ),
       appBarTheme: const AppBarTheme(
         // 透明 AppBar：导航栏底色由各页 flexibleSpace 的
@@ -246,10 +290,8 @@ class AppTheme {
             fontSize: 28, fontWeight: FontWeight.w700, color: _darkText),
         titleMedium: TextStyle(
             fontSize: 20, fontWeight: FontWeight.w600, color: _darkText),
-        bodyLarge: TextStyle(
-            fontSize: 16, height: 1.6, color: _darkText),
-        bodyMedium: TextStyle(
-            fontSize: 14, height: 1.6, color: _darkText),
+        bodyLarge: TextStyle(fontSize: 16, height: 1.6, color: _darkText),
+        bodyMedium: TextStyle(fontSize: 14, height: 1.6, color: _darkText),
         bodySmall: TextStyle(fontSize: 12, color: _darkSecondaryText),
       ),
       cardTheme: CardTheme(
@@ -314,6 +356,10 @@ class AppTheme {
             borderRadius: BorderRadius.circular(radiusButton),
           ),
           foregroundColor: _accent,
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -322,7 +368,25 @@ class AppTheme {
             borderRadius: BorderRadius.circular(radiusButton),
           ),
           elevation: 0,
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radiusButton),
+          ),
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      switchTheme: const SwitchThemeData(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: _accent,
@@ -370,6 +434,14 @@ class AppTheme {
         // 左右 20：与全页边距基线对齐。之前是 EdgeInsets.zero，导致
         // 底部选项单（主题/每周起始日）里的文字直接贴到弹窗边缘。
         contentPadding: EdgeInsets.symmetric(horizontal: 20),
+        minTileHeight: settingsRowMinHeight,
+        horizontalTitleGap: 12,
+        titleTextStyle: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+          color: _darkText,
+        ),
+        subtitleTextStyle: TextStyle(fontSize: 13, color: _darkSecondaryText),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
