@@ -265,7 +265,10 @@ class _SubscriptionBanner extends ConsumerWidget {
     final s = AppStrings.of(context);
     final entitlement = ref.watch(entitlementProvider);
     final String? text;
-    if (entitlement.isReadOnly) {
+    if (entitlement.status == EntitlementStatus.notStarted &&
+        !entitlement.developerMode) {
+      text = s.trialNotActivatedBanner;
+    } else if (entitlement.isReadOnly) {
       text = s.readOnlyBanner;
     } else if (entitlement.status == EntitlementStatus.trial &&
         !entitlement.developerMode &&
@@ -285,8 +288,7 @@ class _SubscriptionBanner extends ConsumerWidget {
         child: Row(
           children: [
             Icon(Icons.workspace_premium_outlined,
-                size: AppTheme.iconGlyphSize,
-                color: theme.colorScheme.primary),
+                size: AppTheme.iconGlyphSize, color: theme.colorScheme.primary),
             const SizedBox(width: 12),
             Expanded(
               child: Text(text,
@@ -294,7 +296,10 @@ class _SubscriptionBanner extends ConsumerWidget {
                       fontSize: 14, fontWeight: FontWeight.w500)),
             ),
             Text(
-              s.viewSubscription,
+              entitlement.status == EntitlementStatus.notStarted &&
+                      !entitlement.developerMode
+                  ? s.goActivate
+                  : s.viewSubscription,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
