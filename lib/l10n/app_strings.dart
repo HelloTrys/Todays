@@ -93,7 +93,8 @@ class AppStrings {
       : const ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
   String hourLabel(int h) => isZh ? '$h 时' : '$h';
-  String minuteLabel(int m) => isZh ? '$m 分' : '$m';
+  String minuteLabel(int m) =>
+      isZh ? '${m.toString().padLeft(2, '0')} 分' : m.toString().padLeft(2, '0');
 
   // ---- 心情 ----
   String moodName(String id) => _s('mood_$id');
@@ -212,6 +213,8 @@ class AppStrings {
   String get biometricLockedOut => _s('biometricLockedOut');
   String get fingerprintLockedOut => _s('fingerprintLockedOut');
   String get fingerprintFailed => _s('fingerprintFailed');
+  String get fingerprintNotPassed => _s('fingerprintNotPassed');
+  String get pluginUninstalledMsg => _s('pluginUninstalledMsg');
 
   // ---- 设置 ----
   String get appearance => _s('appearance');
@@ -482,6 +485,8 @@ const Map<String, String> _zhMap = {
   'biometricLockedOut': '生物识别已被锁定，请先锁定再解锁屏幕后重试',
   'fingerprintLockedOut': '指纹尝试次数过多，已被系统暂时锁定，请使用密码解锁',
   'fingerprintFailed': '指纹验证调用失败，请使用密码解锁',
+  'fingerprintNotPassed': '指纹验证未通过，可重试或输入密码',
+  'pluginUninstalledMsg': '已删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。',
   'appearance': '外观',
   'theme': '主题',
   'language': '语言',
@@ -746,6 +751,10 @@ const Map<String, String> _enMap = {
   'fingerprintLockedOut':
       'Too many attempts. Fingerprint is temporarily locked — unlock with your PIN.',
   'fingerprintFailed': 'Fingerprint unlock failed. Unlock with your PIN.',
+  'fingerprintNotPassed':
+      'Fingerprint not verified. Try again or enter your PIN.',
+  'pluginUninstalledMsg':
+      'Plugin code, permissions and its stored data were deleted. Your diary and moods are not affected.',
   'appearance': 'Appearance',
   'theme': 'Theme',
   'language': 'Language',
