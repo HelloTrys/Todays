@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/infrastructure/subscription/activation.dart';
 import 'package:todays/infrastructure/subscription/entitlement.dart';
 
-/// 权益服务单例（测试可覆盖为替身商店）。
+/// 权益服务单例（测试可覆盖为替身商店/替身激活接口）。
 final entitlementServiceProvider = Provider<EntitlementService>((ref) {
   final service = EntitlementService(
     settings: ref.watch(settingsRepositoryProvider),
     store: PlayBillingStore(),
+    activationApi: HttpActivationApi(),
   );
   ref.onDispose(service.dispose);
   return service;
@@ -57,6 +59,32 @@ class EntitlementNotifier extends StateNotifier<EntitlementState> {
   Future<bool> buy(SubscriptionPlan plan) => _service.buy(plan);
 
   Future<void> restore() => _service.restore();
+
+  /// 输入爱发电激活码激活，成功权益立即生效。
+  Future<ActivationResult> activateWithCode(String code) async {
+    final result = await _service.activateWithCode(code);
+    state = _service.state;
+    return result;
+  }
+
+  /// 把已在其他设备使用的激活码转移到本机。
+  Future<ActivationResult> restoreWithCode(String code) async {
+    final result = await _service.restoreWithCode(code);
+    state = _service.state;
+    return result;
+  }
+
+  /// 打开订阅页时节流向后台核对激活码状态。
+  Future<void> refreshActivationStatus() async {
+    await _service.refreshActivationStatus();
+    state = _service.state;
+  }
+
+  /// 打开订阅页时节流拉取远程配置（失败用本地兜底）。
+  Future<void> refreshRemoteConfig() async {
+    await _service.refreshRemoteConfig();
+    state = _service.state;
+  }
 
   Future<bool> toggleDeveloperMode() async {
     final on = await _service.toggleDeveloperMode();
