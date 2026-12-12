@@ -31,6 +31,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
     _glass.dispose();
     super.dispose();
   }
+
   final Map<String, List<String>> _runLogs = {};
   final Map<String, dynamic> _runResults = {};
 
@@ -260,17 +261,23 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                           // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppTheme.paddingCard),
-                          leading: const IconBox(
-                              icon: Icons.extension_outlined),
+                          leading:
+                              const IconBox(icon: Icons.extension_outlined),
                           title: Text(plugin.name),
                           subtitle: Text(
                               'v${plugin.version} · ${plugin.description}'),
-                          trailing: Switch(
-                            value: plugin.enabled,
-                            onChanged: (v) async {
-                              await _manager.setEnabled(plugin.id, v);
-                              await _load();
-                            },
+                          trailing: SizedBox(
+                            width: 52,
+                            height: AppTheme.settingsTrailingHeight,
+                            child: Center(
+                              child: Switch(
+                                value: plugin.enabled,
+                                onChanged: (v) async {
+                                  await _manager.setEnabled(plugin.id, v);
+                                  await _load();
+                                },
+                              ),
+                            ),
                           ),
                           onTap: () => _showDetail(plugin),
                           onLongPress: () async {
