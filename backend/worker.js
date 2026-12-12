@@ -191,7 +191,7 @@ async function resolveRequestApp(env, request, body) {
 
 // 爱发电 plan_id -> { app, plan }。AFDIAN_PLAN_MAP 支持两种值：
 // 旧格式 "plan_id": "monthly"（归 todays）；新格式
-// "plan_id": {"app":"wordmemory","plan":"monthly"}（per-app）。
+// "plan_id": {"app":"myapp","plan":"monthly"}（per-app）。
 function afdianMapping(env, afdianPlanId) {
   if (!afdianPlanId) return null;
   for (const [plan, info] of Object.entries(PLANS)) {
@@ -2689,9 +2689,9 @@ function adminAppPage() {
 <div class="group-title">新建 / 编辑应用</div>
 <div class="card"><div class="fields fields-3">
 <div class="field"><label>应用 slug（小写字母/数字/连字符）</label>
-<input id="appId" placeholder="如 wordmemory"></div>
-<div class="field"><label>名称</label><input id="appName" placeholder="如 WordMemory"></div>
-<div class="field"><label>包名</label><input id="appPackage" placeholder="com.example.app"></div>
+<input id="appId" placeholder="myapp"></div>
+<div class="field"><label>名称</label><input id="appName" placeholder="My App"></div>
+<div class="field"><label>包名</label><input id="appPackage" placeholder="com.example.myapp"></div>
 <div class="field"><label>平台</label><input id="appPlatform" placeholder="android"></div>
 <div class="field"><label>爱发电购买链接</label>
 <input id="appAfdian" placeholder="https://afdian.com/a/..."></div>
