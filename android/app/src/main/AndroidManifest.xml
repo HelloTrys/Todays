@@ -65,6 +65,9 @@
     <!-- 电池优化豁免：允许从设置页请求系统把 Todays 加入豁免名单，
          减少 Doze / 应用待机延迟或压制提醒的概率。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 订阅付费：Google Play Billing 需要（Billing 库也会合并声明，
+         这里显式写明不依赖合并细节）。 -->
+    <uses-permission android:name="com.android.vending.BILLING" />
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
          https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
