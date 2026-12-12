@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/infrastructure/subscription/activation.dart';
 import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/l10n/app_strings.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// 打开付费墙。[gate] 为 true 时是过期拦截页：
 /// 订阅成功直接放行，点右上角原有的叉则只读进入
@@ -26,15 +29,33 @@ Future<bool> guardWrite(BuildContext context) async {
   return container.read(entitlementProvider).canWrite;
 }
 
+/// 订阅页三张方案卡：7 天免费试用 / 月付 / 年付。
+enum _PlanChoice { trial, monthly, yearly }
+
 /// 订阅页：参考大型软件订阅页的一屏范式——
-/// 顶部简洁标题与一句价值主张，方形方案卡横向并列可左右
-/// 滑动，权益清单简洁列在卡片下方，底部固定主按钮与恢复
-/// 入口，右上角只有一个叉关闭，条款小字在最底部。
+/// 顶部简洁标题与一句价值主张，三张方形方案卡横向并列可
+/// 左右滑动（试用/月付/年付），权益清单简洁列在卡片下方，
+/// 底部一个正常大小的确认按钮（文字随选中卡变化），
+/// 恢复订阅是按钮下方的小字，右上角只有一个叉关闭，
+/// 条款小字在最底部。不设“继续使用”按钮。
 ///
-/// 7 天试用必须手动激活：未激活时主按钮是“手动激活”，
-/// 点击确认当天才起算；未激活可点叉只读浏览，不自动倒计时。
+/// 渠道（见 SubscriptionChannelConfig）：爱发电渠道显示
+/// “输入激活码 / 去爱发电购买激活码”入口，月付/年付写明
+/// 爱发电付款、到期手动续费；Play 渠道关闭爱发电入口，
+/// 写明谷歌订阅自动续费（Play 政策要求数字商品走
+/// Google Play Billing，不得引导外部付款）。
+///
+/// 7 天试用必须手动激活：未激活用户默认选中试用卡，
+/// 点确认当天才起算；试用已结束的试用卡变灰不可选。
 class PaywallPage extends ConsumerStatefulWidget {
-  const PaywallPage({super.key, this.gate = false, this.onReadOnlyEnter});
+  const PaywallPage({
+    super.key,
+    this.gate = false,
+    this.onReadOnlyEnter,
+    this.afdianEnabled = SubscriptionChannelConfig.afdianEnabled,
+    this.openExternalUrl,
+    this.initialActivationCode,
+  });
 
   /// 过期拦截模式：点右上角叉只读进入。
   final bool gate;
@@ -42,26 +63,67 @@ class PaywallPage extends ConsumerStatefulWidget {
   /// 拦截页作为根页面时点叉只读进入的回调（不能 pop 时用）。
   final VoidCallback? onReadOnlyEnter;
 
+  /// 爱发电渠道开关（默认读渠道配置，测试可覆盖）。
+  final bool afdianEnabled;
+
+  /// 打开外部链接（默认 url_launcher，测试可注入替身）。
+  final Future<bool> Function(Uri uri)? openExternalUrl;
+
+  /// 深链预填的激活码（todays://activate?code= 解析结果，
+  /// 见 parseActivationDeepLink）：打开页面即弹出输入框预填。
+  final String? initialActivationCode;
+
   @override
   ConsumerState<PaywallPage> createState() => _PaywallPageState();
 }
 
 class _PaywallPageState extends ConsumerState<PaywallPage> {
-  static const _plans = [SubscriptionPlan.yearly, SubscriptionPlan.monthly];
+  static const _choices = [
+    _PlanChoice.trial,
+    _PlanChoice.monthly,
+    _PlanChoice.yearly,
+  ];
 
-  SubscriptionPlan _selected = SubscriptionPlan.yearly;
+  _PlanChoice _selected = _PlanChoice.yearly;
+  int _pageIndex = 2;
   bool _busy = false;
+  bool _userInteracted = false;
+  bool _initialSelectionSynced = false;
   StreamSubscription<SubscriptionNotice>? _noticeSub;
 
-  /// 方形方案卡横向滑动：viewportFraction 让两张卡并列可见，
-  /// 向左滑切到月付，向右滑回年付，停稳后同步选中态。
-  final _planController = PageController(viewportFraction: 0.54);
+  /// 方形方案卡横向滑动：viewportFraction 让相邻卡露出大半，
+  /// 暗示可左右滑动，停稳后同步选中态（试用已结束的灰卡
+  /// 滑到也不可选，选中态保持不变）。
+  late final PageController _planController;
 
   @override
   void initState() {
     super.initState();
+    final entitlement = ref.read(entitlementProvider);
+    // 未激活默认选中试用卡；其余（试用中/已结束/已订阅）
+    // 默认年付。权益还没加载完时先按试用卡占位，
+    // 加载完在 build 里同步一次（用户没操作过才同步）。
+    if (!entitlement.loaded ||
+        entitlement.status == EntitlementStatus.notStarted) {
+      _selected = _PlanChoice.trial;
+      _pageIndex = 0;
+    }
+    _planController =
+        PageController(viewportFraction: 0.54, initialPage: _pageIndex);
     _noticeSub =
         ref.read(entitlementProvider.notifier).notices.listen(_onNotice);
+    // 打开订阅页时节流核对激活码状态 + 拉远程配置，
+    // 都不阻塞页面，失败用本地状态/常量兜底。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(entitlementProvider.notifier);
+      unawaited(notifier.refreshActivationStatus());
+      unawaited(notifier.refreshRemoteConfig());
+      if (widget.initialActivationCode != null && widget.afdianEnabled) {
+        unawaited(_showActivationCodeDialog(
+            initialCode: widget.initialActivationCode));
+      }
+    });
   }
 
   @override
@@ -69,6 +131,37 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     _noticeSub?.cancel();
     _planController.dispose();
     super.dispose();
+  }
+
+  /// 权益加载完成后同步默认选中（只同步一次、用户没操作过）；
+  /// 试用已结束时若选中在试用卡，改选年付。
+  void _syncInitialSelection(EntitlementState entitlement) {
+    if (!entitlement.loaded || _userInteracted) return;
+    final trialEnded = entitlement.trialEnded(DateTime.now());
+    if (!_initialSelectionSynced) {
+      _initialSelectionSynced = true;
+      final target =
+          entitlement.status == EntitlementStatus.notStarted && !trialEnded
+              ? _PlanChoice.trial
+              : _PlanChoice.yearly;
+      if (target != _selected) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _userInteracted) return;
+          setState(() {
+            _selected = target;
+            _pageIndex = _choices.indexOf(target);
+          });
+          if (_planController.hasClients) {
+            _planController.jumpToPage(_pageIndex);
+          }
+        });
+      }
+    } else if (trialEnded && _selected == _PlanChoice.trial) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _selected = _PlanChoice.yearly);
+      });
+    }
   }
 
   void _onNotice(SubscriptionNotice notice) {
@@ -122,29 +215,88 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     // 切到首页（此时已是试用全功能，不是只读）。
     if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop(false);
+    } else if (widget.onReadOnlyEnter != null) {
+      widget.onReadOnlyEnter!();
     } else {
-      widget.onReadOnlyEnter?.call();
+      // 页面关不掉时把选中切到年付，按钮变成确认订阅。
+      _tapChoice(2);
     }
   }
 
-  Future<void> _subscribe() async {
-    setState(() => _busy = true);
-    await ref.read(entitlementProvider.notifier).buy(_selected);
-    if (mounted) setState(() => _busy = false);
+  /// 确认按钮：选中试用卡激活试用；选中月付/年付时，
+  /// 爱发电渠道跳爱发电买激活码，Play 渠道拉起谷歌订阅。
+  Future<void> _confirm() async {
+    switch (_selected) {
+      case _PlanChoice.trial:
+        await _activateTrial();
+      case _PlanChoice.monthly:
+      case _PlanChoice.yearly:
+        if (widget.afdianEnabled) {
+          await _openAfdian();
+        } else {
+          setState(() => _busy = true);
+          await ref.read(entitlementProvider.notifier).buy(
+                _selected == _PlanChoice.monthly
+                    ? SubscriptionPlan.monthly
+                    : SubscriptionPlan.yearly,
+              );
+          if (mounted) setState(() => _busy = false);
+        }
+    }
   }
 
+  Future<void> _openAfdian() async {
+    // 远程配置下发链接优先，拉不到用本地占位常量兜底。
+    final uri = Uri.parse(
+        ref.read(entitlementProvider).remoteConfig?.afdianPurchaseUrl ??
+            SubscriptionChannelConfig.afdianPurchaseUrl);
+    final opener = widget.openExternalUrl ??
+        (Uri u) => launchUrl(u, mode: LaunchMode.externalApplication);
+    var ok = false;
+    try {
+      ok = await opener(uri);
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(AppStrings.of(context).openLinkFailed)),
+        );
+    }
+  }
+
+  /// 恢复订阅（按钮下方小字）：爱发电渠道打开激活码输入
+  /// （含转移到本机），Play 渠道走商店恢复购买。
   Future<void> _restore() async {
+    if (widget.afdianEnabled) {
+      await _showActivationCodeDialog();
+      return;
+    }
     setState(() => _busy = true);
     await ref.read(entitlementProvider.notifier).restore();
     if (mounted) setState(() => _busy = false);
   }
 
-  void _selectPlan(int index) {
-    setState(() => _selected = _plans[index]);
+  void _onPageChanged(int index, {required bool trialEnded}) {
+    _userInteracted = true;
+    setState(() {
+      _pageIndex = index;
+      // 试用已结束的灰卡滑到也不可选，选中态保持不变。
+      if (!(_choices[index] == _PlanChoice.trial && trialEnded)) {
+        _selected = _choices[index];
+      }
+    });
   }
 
-  void _tapPlan(int index) {
-    _selectPlan(index);
+  void _tapChoice(int index) {
+    _userInteracted = true;
+    setState(() {
+      _selected = _choices[index];
+      _pageIndex = index;
+    });
     _planController.animateToPage(
       index,
       duration: const Duration(milliseconds: 280),
@@ -152,14 +304,40 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     );
   }
 
+  /// 输入激活码弹窗：支持粘贴，自动去空格转大写，
+  /// 格式不对本地拦截；后台错误按错误码给明确提示，
+  /// 异设备时提供“转移到本机”。
+  Future<void> _showActivationCodeDialog({String? initialCode}) async {
+    final result = await showDialog<ActivationResult>(
+      context: context,
+      builder: (dialogContext) =>
+          _ActivationCodeDialog(initialCode: initialCode),
+    );
+    if (!mounted || result == null || !result.ok) return;
+    final s = AppStrings.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(
+            s.activationSuccess(s.formatFull(result.expiresAt!.toLocal()))),
+      ));
+    // 激活成功权益立即生效，关闭付费墙直接使用。
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(false);
+    } else {
+      widget.onReadOnlyEnter?.call();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final entitlement = ref.watch(entitlementProvider);
+    _syncInitialSelection(entitlement);
     final now = DateTime.now();
-    final notStarted = entitlement.status == EntitlementStatus.notStarted &&
-        !entitlement.developerMode;
+    final trialEnded = entitlement.trialEnded(now);
+    final trialActive = entitlement.status == EntitlementStatus.trial;
 
     final String subtitle;
     if (entitlement.developerMode) {
@@ -170,7 +348,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                 null
             ? s.subscribedSubtitle
             : '${s.subscribedSubtitle}\n'
-                '${s.subscriptionExpiresOn(s.formatFull(entitlement.subscriptionExpiresAt!))}',
+                '${s.subscriptionExpiresOn(s.formatFull(entitlement.subscriptionExpiresAt!.toLocal()))}',
         EntitlementStatus.trial =>
           '${s.trialDaysLeft(entitlement.trialDaysLeft(now))} · '
               '${s.paywallSubtitleTrial}',
@@ -238,20 +416,66 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                                 color: theme.textTheme.bodySmall?.color,
                               ),
                             ),
+                            // 远程维护公告 / 最低版本提示（有才显示，
+                            // 不阻塞任何功能）。
+                            if (entitlement.remoteConfig?.maintenanceNotice !=
+                                null) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                entitlement.remoteConfig!.maintenanceNotice!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ],
+                            if (entitlement.remoteConfig?.updateRequired ??
+                                false) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                s.updateRequired(
+                                    entitlement.remoteConfig!.minVersion!),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 20),
-                            // 方形方案卡：横向并列、左右滑动切换。
+                            // 三张方形方案卡：横向并列、左右滑动切换。
                             _PlanPager(
                               controller: _planController,
                               selected: _selected,
-                              yearlyPrice: s.pricePerYear(
-                                  entitlement.priceOf(SubscriptionPlan.yearly)),
-                              monthlyPrice: s.pricePerMonth(entitlement
-                                  .priceOf(SubscriptionPlan.monthly)),
-                              onPageChanged: _selectPlan,
-                              onTapPlan: _tapPlan,
+                              trialEnded: trialEnded,
+                              trialActive: trialActive,
+                              trialDaysLeft: entitlement.trialDaysLeft(now),
+                              afdianEnabled: widget.afdianEnabled,
+                              // 爱发电渠道显示爱发电定价（¥6/¥48），
+                              // Play 渠道显示商店本地化价格/占位价。
+                              // 远程配置价格优先，本地定价兜底；
+                              // Play 渠道显示商店价/占位价。
+                              yearlyPrice: s.pricePerYear(widget.afdianEnabled
+                                  ? (entitlement.remoteConfig?.yearlyPrice ??
+                                      SubscriptionChannelConfig
+                                          .afdianYearlyPrice)
+                                  : entitlement
+                                      .priceOf(SubscriptionPlan.yearly)),
+                              monthlyPrice: s.pricePerMonth(widget.afdianEnabled
+                                  ? (entitlement.remoteConfig?.monthlyPrice ??
+                                      SubscriptionChannelConfig
+                                          .afdianMonthlyPrice)
+                                  : entitlement
+                                      .priceOf(SubscriptionPlan.monthly)),
+                              onPageChanged: (index) =>
+                                  _onPageChanged(index, trialEnded: trialEnded),
+                              onTapChoice: _tapChoice,
                             ),
                             const SizedBox(height: 10),
-                            _PlanDots(selectedIndex: _plans.indexOf(_selected)),
+                            _PlanDots(selectedIndex: _pageIndex),
                             const SizedBox(height: 18),
                             // 权益清单精简为核心三条，列在卡片下方。
                             _FeatureRow(text: s.paywallFeatureWrite),
@@ -259,16 +483,13 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                             _FeatureRow(
                                 text: s.paywallFeatureLocal, last: true),
                             const SizedBox(height: 22),
-                            // 底部主按钮：未激活先手动激活试用，
-                            // 其余状态确认购买选中方案。
+                            // 底部确认按钮（正常大小）：文字随选中卡
+                            // 变化——试用卡“开始 7 天免费试用”，
+                            // 月付/年付“确认订阅”。
                             SizedBox(
                               height: 52,
                               child: FilledButton(
-                                onPressed: _busy
-                                    ? null
-                                    : (notStarted
-                                        ? _activateTrial
-                                        : _subscribe),
+                                onPressed: _busy ? null : _confirm,
                                 style: FilledButton.styleFrom(
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(
@@ -285,42 +506,58 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                                         child: CircularProgressIndicator(
                                             strokeWidth: 2),
                                       )
-                                    : Text(notStarted
+                                    : Text(_selected == _PlanChoice.trial
                                         ? s.startTrial
-                                        : s.confirmPurchase),
+                                        : s.confirmSubscribe),
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            // 次级入口一行：未激活时可直接订阅，
-                            // 恢复订阅始终保留；层级低于主按钮。
-                            Row(
-                              children: [
-                                if (notStarted) ...[
+                            // 恢复订阅：确认按钮下方的小字入口。
+                            Center(
+                              child: TextButton(
+                                onPressed: _busy ? null : _restore,
+                                style: TextButton.styleFrom(
+                                  textStyle: const TextStyle(fontSize: 13),
+                                  foregroundColor:
+                                      theme.textTheme.bodySmall?.color,
+                                ),
+                                child: Text(s.restorePurchase),
+                              ),
+                            ),
+                            if (widget.afdianEnabled) ...[
+                              const SizedBox(height: 4),
+                              // 爱发电入口：输入激活码 / 去购买激活码。
+                              // Play 构建关闭渠道开关后整行不显示。
+                              Row(
+                                children: [
                                   Expanded(
                                     child: SizedBox(
                                       height: AppTheme.buttonHeight,
                                       child: OutlinedButton(
-                                        onPressed: _busy ? null : _subscribe,
-                                        child: Text(s.subscribeDirectly),
+                                        onPressed: _busy
+                                            ? null
+                                            : _showActivationCodeDialog,
+                                        child: Text(s.enterActivationCode),
                                       ),
                                     ),
                                   ),
                                   const SizedBox(width: 12),
-                                ],
-                                Expanded(
-                                  child: SizedBox(
-                                    height: AppTheme.buttonHeight,
-                                    child: OutlinedButton(
-                                      onPressed: _busy ? null : _restore,
-                                      child: Text(s.restorePurchase),
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: AppTheme.buttonHeight,
+                                      child: OutlinedButton(
+                                        onPressed: _busy ? null : _openAfdian,
+                                        child: Text(s.buyCodeOnAfdian),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 14),
                             Text(
-                              s.subscriptionTerms,
+                              widget.afdianEnabled
+                                  ? s.subscriptionTermsAfdian
+                                  : s.subscriptionTerms,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 12,
@@ -353,23 +590,178 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
   }
 }
 
-/// 方形方案卡横向分页：两张卡并列可见，左右滑动切换选中。
+/// 输入激活码弹窗。成功后以 ActivationResult 关闭弹窗，
+/// 由付费墙提示到期日并关闭；失败留在弹窗内显示原因。
+class _ActivationCodeDialog extends ConsumerStatefulWidget {
+  const _ActivationCodeDialog({this.initialCode});
+
+  final String? initialCode;
+
+  @override
+  ConsumerState<_ActivationCodeDialog> createState() =>
+      _ActivationCodeDialogState();
+}
+
+class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
+  late final _controller =
+      TextEditingController(text: widget.initialCode ?? '');
+  bool _busy = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _errorMessage(AppStrings s, ActivationError? error) => switch (error) {
+        ActivationError.codeNotFound => s.codeNotFound,
+        ActivationError.codeUsedOtherDevice => s.codeUsedOtherDevice,
+        ActivationError.codeRevoked => s.codeRevoked,
+        ActivationError.rateLimited => s.codeRateLimited,
+        ActivationError.invalidRequest => s.codeInvalidFormat,
+        ActivationError.network => s.codeNetworkError,
+        _ => s.codeUnknownError,
+      };
+
+  String _formatMessage(AppStrings s, ActivationCodeFormatError error) =>
+      switch (error) {
+        ActivationCodeFormatError.empty => s.codeEmpty,
+        ActivationCodeFormatError.tooShort => s.codeTooShort,
+        ActivationCodeFormatError.tooLong => s.codeTooLong,
+        ActivationCodeFormatError.invalidCharacters => s.codeInvalidChars,
+      };
+
+  Future<void> _submit({required bool transfer}) async {
+    final s = AppStrings.of(context);
+    final code = normalizeActivationCode(_controller.text);
+    final formatError = validateActivationCode(code);
+    // 恢复入口容错：不符合码格式的长输入按订单号发送，
+    // 不在本地拦截（服务层同样处理）。
+    final asOrderNo =
+        transfer && formatError != null && _controller.text.trim().length >= 6;
+    if (formatError != null && !asOrderNo) {
+      setState(() => _errorText = _formatMessage(s, formatError));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _errorText = null;
+    });
+    final notifier = ref.read(entitlementProvider.notifier);
+    // 传原文，服务层统一规范化/订单号判断。
+    final result = transfer
+        ? await notifier.restoreWithCode(_controller.text)
+        : await notifier.activateWithCode(_controller.text);
+    if (!mounted) return;
+    if (result.ok) {
+      Navigator.of(context).pop(result);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _errorText = _errorMessage(s, result.error);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    return AlertDialog(
+      title: Text(s.enterActivationCode),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            autocorrect: false,
+            enableSuggestions: false,
+            // 粘贴/输入时自动去空格转大写，所见即所发。
+            inputFormatters: [
+              TextInputFormatter.withFunction((oldValue, newValue) {
+                final text = normalizeActivationCode(newValue.text);
+                return TextEditingValue(
+                  text: text,
+                  selection: TextSelection.collapsed(offset: text.length),
+                );
+              }),
+            ],
+            decoration: InputDecoration(
+              hintText: s.activationCodeHint,
+              errorText: _errorText,
+              errorMaxLines: 3,
+            ),
+            onSubmitted: (_) {
+              if (!_busy) _submit(transfer: false);
+            },
+          ),
+          const SizedBox(height: 12),
+          // 恢复入口常驻：卸载重装/换机/清数据后靠激活码
+          // 或订单号恢复，异设备时转移到本机。
+          Text(
+            s.activationCodeHelp,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: Theme.of(context).textTheme.bodySmall?.color,
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _submit(transfer: true),
+            child: Text(s.restoreOrTransfer),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : () => _submit(transfer: false),
+          child: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(s.activateCode),
+        ),
+      ],
+    );
+  }
+}
+
+/// 三张方形方案卡横向分页：试用 / 月付 / 年付，
+/// 相邻卡露出大半，左右滑动切换选中。
 class _PlanPager extends StatelessWidget {
   const _PlanPager({
     required this.controller,
     required this.selected,
+    required this.trialEnded,
+    required this.trialActive,
+    required this.trialDaysLeft,
+    required this.afdianEnabled,
     required this.yearlyPrice,
     required this.monthlyPrice,
     required this.onPageChanged,
-    required this.onTapPlan,
+    required this.onTapChoice,
   });
 
   final PageController controller;
-  final SubscriptionPlan selected;
+  final _PlanChoice selected;
+  final bool trialEnded;
+  final bool trialActive;
+  final int trialDaysLeft;
+  final bool afdianEnabled;
   final String yearlyPrice;
   final String monthlyPrice;
   final ValueChanged<int> onPageChanged;
-  final ValueChanged<int> onTapPlan;
+  final ValueChanged<int> onTapChoice;
 
   @override
   Widget build(BuildContext context) {
@@ -377,29 +769,46 @@ class _PlanPager extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // 卡片为正方形：边长 = 分页宽度（viewportFraction 0.54）
-        // 减去卡片左右各 6 的间距，
-        // 两张并列、第二张露出大半，暗示可向左滑动。
+        // 减去卡片左右各 6 的间距，相邻卡露出大半暗示可滑动。
         final cardSide = constraints.maxWidth * 0.54 - 12;
         return SizedBox(
           height: cardSide,
           child: PageView(
             controller: controller,
+            // 相邻卡提前构建，滑动时不闪烁。
+            allowImplicitScrolling: true,
             onPageChanged: onPageChanged,
             children: [
               _PlanCard(
-                title: s.planYearly,
-                price: yearlyPrice,
-                note: s.planYearlyNote,
-                badge: s.yearlyBadge,
-                selected: selected == SubscriptionPlan.yearly,
-                onTap: () => onTapPlan(0),
+                title: s.planTrial,
+                price: s.trialFreePrice,
+                note: trialActive
+                    ? s.trialDaysLeft(trialDaysLeft)
+                    : s.trialCardNote,
+                badge: trialEnded ? s.trialEndedBadge : null,
+                selected: selected == _PlanChoice.trial,
+                // 试用已结束：变灰不可选。
+                enabled: !trialEnded,
+                onTap: () => onTapChoice(0),
               ),
               _PlanCard(
                 title: s.planMonthly,
                 price: monthlyPrice,
-                note: s.planMonthlyNote,
-                selected: selected == SubscriptionPlan.monthly,
-                onTap: () => onTapPlan(1),
+                note: afdianEnabled
+                    ? s.planMonthlyNoteAfdian
+                    : s.planMonthlyNotePlay,
+                selected: selected == _PlanChoice.monthly,
+                onTap: () => onTapChoice(1),
+              ),
+              _PlanCard(
+                title: s.planYearly,
+                price: yearlyPrice,
+                note: afdianEnabled
+                    ? s.planYearlyNoteAfdian
+                    : s.planYearlyNotePlay,
+                badge: s.yearlyBadge,
+                selected: selected == _PlanChoice.yearly,
+                onTap: () => onTapChoice(2),
               ),
             ],
           ),
@@ -420,7 +829,7 @@ class _PlanDots extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < 3; i++)
           AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -461,7 +870,8 @@ class _FeatureRow extends StatelessWidget {
 }
 
 /// 正方形方案卡：选中态主色边框 + 浅底色 + 对勾，
-/// 未选中实色卡片细边框；年付带“更划算”徽标。
+/// 未选中实色卡片细边框；年付带“更划算”徽标；
+/// 试用已结束时整卡变灰、不可点。
 class _PlanCard extends StatelessWidget {
   const _PlanCard({
     required this.title,
@@ -470,6 +880,7 @@ class _PlanCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badge,
+    this.enabled = true,
   });
 
   final String title;
@@ -478,6 +889,7 @@ class _PlanCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final String? badge;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -489,89 +901,98 @@ class _PlanCard extends StatelessWidget {
       primary.withOpacity(isDark ? 0.20 : 0.08),
       surface,
     );
+    final card = Material(
+      color: selected && enabled ? selectedSurface : surface,
+      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+            border: Border.all(
+              color: selected && enabled
+                  ? primary
+                  : (isDark
+                      ? Colors.white.withOpacity(0.10)
+                      : Colors.black.withOpacity(0.08)),
+              width: selected && enabled ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    selected && enabled
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    size: 22,
+                    color: selected && enabled
+                        ? primary
+                        : theme.textTheme.bodySmall?.color,
+                  ),
+                ],
+              ),
+              if (badge != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: enabled
+                        ? primary.withOpacity(isDark ? 0.24 : 0.12)
+                        : theme.textTheme.bodySmall?.color?.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    badge!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color:
+                          enabled ? primary : theme.textTheme.bodySmall?.color,
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              Text(
+                price,
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                note,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.25,
+                  color: theme.textTheme.bodySmall?.color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: AspectRatio(
         aspectRatio: 1,
-        child: Material(
-          color: selected ? selectedSurface : surface,
-          borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                border: Border.all(
-                  color: selected
-                      ? primary
-                      : (isDark
-                          ? Colors.white.withOpacity(0.10)
-                          : Colors.black.withOpacity(0.08)),
-                  width: selected ? 2 : 1,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(title,
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w700)),
-                      const Spacer(),
-                      Icon(
-                        selected
-                            ? Icons.check_circle
-                            : Icons.radio_button_unchecked,
-                        size: 22,
-                        color: selected
-                            ? primary
-                            : theme.textTheme.bodySmall?.color,
-                      ),
-                    ],
-                  ),
-                  if (badge != null) ...[
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: primary.withOpacity(isDark ? 0.24 : 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        badge!,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const Spacer(),
-                  Text(
-                    price,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    note,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: theme.textTheme.bodySmall?.color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: enabled ? card : Opacity(opacity: 0.45, child: card),
       ),
     );
   }
