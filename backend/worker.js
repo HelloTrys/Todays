@@ -1617,48 +1617,75 @@ async function handleAdminAudit(request, env) {
 // ---------- 管理员网页（/admin，自包含 HTML/CSS/JS，无外部 CDN） ----------
 
 const ADMIN_CSS = `
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f5f7;color:#1c1c1e;font-size:15px}
-header{background:#1c1c1e;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
-header h1{font-size:17px;margin:0}
-main{padding:14px;max-width:860px;margin:0 auto}
-.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
-.card h2{font-size:16px;margin:0 0 12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-.stat{background:#f5f5f7;border-radius:10px;padding:12px}
-.stat .n{font-size:24px;font-weight:700}
-.stat .t{color:#666;font-size:13px;margin-top:2px}
-.warn{background:#fff3e0;border:1px solid #ffb74d;border-radius:10px;padding:12px;margin-bottom:14px}
-.bad{background:#fdecea;border:1px solid #ef9a9a;border-radius:10px;padding:12px;margin-bottom:14px}
-.okbox{background:#e8f5e9;border:1px solid #a5d6a7;border-radius:10px;padding:12px;margin-bottom:14px}
-button{background:#0071e3;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:15px;cursor:pointer}
-button.ghost{background:#e8e8ed;color:#1c1c1e}
-button.danger{background:#d32f2f}
-button.small{padding:6px 10px;font-size:13px;border-radius:8px}
-input,select,textarea{width:100%;padding:10px;border:1px solid #ccc;border-radius:10px;font-size:15px;margin:4px 0 10px;background:#fff}
-label{font-size:13px;color:#555}
-nav.tabs{display:flex;gap:8px;overflow-x:auto;padding:12px 14px 0;max-width:860px;margin:0 auto}
-nav.tabs button{background:#e8e8ed;color:#1c1c1e;white-space:nowrap}
-nav.tabs button.on{background:#0071e3;color:#fff}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:8px 6px;border-bottom:1px solid #eee;text-align:left;vertical-align:top;word-break:break-all}
-.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:#e8e8ed}
-.tag.green{background:#c8e6c9}.tag.red{background:#ffcdd2}.tag.orange{background:#ffe0b2}.tag.gray{background:#e0e0e0}
+:root{color-scheme:light dark;--bg:#F2F2F7;--surface:#FFFFFF;--text:#1C1C1E;--muted:#8E8E93;--primary:#007AFF;--border:rgba(0,0,0,.06);--input-bg:#F2F2F7;--input-border:rgba(0,0,0,.08);--outline-border:rgba(0,0,0,.12);--glass:rgba(255,255,255,.72);--glass-border:rgba(0,0,0,.06);--shadow:0 4px 12px rgba(0,0,0,.05);--green:#34C759;--orange:#FF9500;--red:#FF3B30;--seg-bg:rgba(120,120,128,.12)}
+@media (prefers-color-scheme:dark){:root{--bg:#000000;--surface:#1C1C1E;--text:#F2F2F7;--border:rgba(255,255,255,.10);--input-bg:#2C2C2E;--input-border:rgba(255,255,255,.12);--outline-border:rgba(255,255,255,.16);--glass:rgba(28,28,30,.72);--glass-border:rgba(255,255,255,.10);--shadow:0 4px 12px rgba(0,0,0,.30);--seg-bg:rgba(120,120,128,.24)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:16px;line-height:1.6}
+header{position:sticky;top:0;z-index:10;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border-bottom:1px solid var(--glass-border)}
+.header-inner{max-width:960px;margin:0 auto;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header h1{font-size:17px;font-weight:600;margin:0;letter-spacing:0}
+main{max-width:960px;margin:0 auto;padding:20px 20px 40px}
+.page-title{font-size:28px;font-weight:700;line-height:1.25;margin:4px 0 16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px;margin-bottom:16px;box-shadow:var(--shadow)}
+.card h2{font-size:20px;font-weight:600;line-height:1.35;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+@media (min-width:760px){.grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
+.stat{background:var(--input-bg);border-radius:14px;padding:14px 16px;min-width:0}
+.stat .n{font-size:24px;font-weight:700;line-height:1.3;word-break:break-all}
+.stat .t{color:var(--muted);font-size:13px;margin-top:2px;line-height:1.45}
+.warn,.bad,.okbox{border-radius:14px;padding:12px 16px;margin-bottom:16px;font-size:15px;border:1px solid}
+.warn{background:rgba(255,149,0,.12);border-color:rgba(255,149,0,.35)}
+.bad{background:rgba(255,59,48,.10);border-color:rgba(255,59,48,.35)}
+.okbox{background:rgba(52,199,89,.12);border-color:rgba(52,199,89,.35)}
+button{appearance:none;background:var(--primary);color:#fff;border:1px solid transparent;border-radius:16px;min-height:48px;padding:0 20px;font-size:16px;font-weight:600;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:opacity .15s,transform .1s}
+button:active{opacity:.75;transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default;transform:none}
+button.ghost{background:var(--surface);color:var(--primary);border-color:var(--outline-border)}
+button.danger{background:var(--surface);color:var(--red);border-color:var(--outline-border)}
+button.small{min-height:36px;border-radius:12px;padding:0 14px;font-size:14px;min-width:64px}
+input,select,textarea{width:100%;min-height:48px;padding:12px 16px;border:1px solid var(--input-border);border-radius:14px;font-size:16px;font-family:inherit;margin:4px 0 12px;background:var(--input-bg);color:var(--text);outline:none;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);border-width:1.5px;padding:11.5px 15.5px}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--primary);vertical-align:-5px;margin:0 6px 0 0;padding:0}
+label{display:block;font-size:13px;color:var(--muted);line-height:1.5}
+nav.tabs{max-width:960px;margin:16px auto 0;padding:0 20px;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{flex:1 0 auto;min-height:44px;border-radius:12px;background:var(--seg-bg);color:var(--text);font-size:15px;padding:0 16px}
+nav.tabs button.on{background:var(--surface);color:var(--primary);border-color:var(--border);box-shadow:var(--shadow)}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.5;min-width:560px}
+td,th{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;word-break:break-all}
+th{color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;font-weight:600;line-height:1.5;background:rgba(0,122,255,.14);color:var(--primary);white-space:nowrap}
+.tag.green{background:rgba(52,199,89,.16);color:#248A3D}
+.tag.red{background:rgba(255,59,48,.14);color:#D70015}
+.tag.orange{background:rgba(255,149,0,.16);color:#C93400}
+.tag.gray{background:rgba(142,142,147,.16);color:var(--muted)}
+@media (prefers-color-scheme:dark){.tag.green{color:#30D158}.tag.red{color:#FF453A}.tag.orange{color:#FF9F0A}}
 .bars{display:flex;align-items:flex-end;gap:2px;height:90px;margin-top:8px}
-.bars .bar{flex:1;background:#0071e3;border-radius:3px 3px 0 0;min-height:2px}
-.bars .bar.rev{background:#34c759}
-.muted{color:#777;font-size:13px}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.row>*{flex:1}
+.bars .bar{flex:1;background:var(--primary);border-radius:3px 3px 0 0;min-height:2px}
+.bars .bar.rev{background:var(--green)}
+.muted{color:var(--muted);font-size:13px;line-height:1.55}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1;min-width:120px}
 .row button{flex:0 0 auto}
-textarea.codes{font-family:ui-monospace,monospace;height:160px}
+textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;height:180px;line-height:1.6}
+.login-wrap{max-width:400px;margin:0 auto;padding:48px 20px 40px}
+.login-icon{width:72px;height:72px;border-radius:20px;background:rgba(0,122,255,.14);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;margin:0 auto 16px}
+.login-wrap h2{text-align:center;font-size:28px;margin-bottom:8px}
+.login-wrap .muted{text-align:center;margin:0 0 20px}
+@media (max-width:560px){main{padding:16px 16px 32px}.header-inner{padding:12px 16px}nav.tabs{padding:0 16px}.page-title{font-size:26px}.grid{grid-template-columns:repeat(2,1fr)}.stat .n{font-size:20px}.row>*{flex:1 1 100%}.row button{flex:1 1 auto}}
 `;
 
 function adminLoginPage() {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Todays 后台登录</title><style>${ADMIN_CSS}</style></head><body>
-<header><h1>Todays 激活码后台</h1></header>
-<main><div class="card"><h2>管理员登录</h2>
+<header><div class="header-inner"><h1>Todays 激活码后台</h1></div></header>
+<main class="login-wrap"><div class="card"><div class="login-icon">T</div><h2>管理员登录</h2>
 <p class="muted">输入 ADMIN_SECRET 登录。登录后下发 12 小时签名会话 Cookie
 （HttpOnly），secret 本身不保存在浏览器里。</p>
 <label>ADMIN_SECRET</label>
@@ -1696,9 +1723,10 @@ document.getElementById('secret').addEventListener('keydown', function (e) {
 function adminAppPage() {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Todays 后台</title><style>${ADMIN_CSS}</style></head><body>
-<header><h1>Todays 激活码后台</h1>
-<button class="ghost small" id="logoutBtn">退出</button></header>
+<header><div class="header-inner"><h1>Todays 激活码后台</h1>
+<button class="ghost small" id="logoutBtn">退出</button></div></header>
 <nav class="tabs">
 <button data-tab="dash" class="on">仪表盘</button>
 <button data-tab="codes">激活码</button>
@@ -1707,6 +1735,7 @@ function adminAppPage() {
 <button data-tab="audit">审计日志</button>
 </nav>
 <main>
+<div class="page-title">激活码后台</div>
 <section id="tab-dash">
 <div id="dashAlerts"></div>
 <div class="card"><h2>收入（爱发电订单）</h2><div id="revenue" class="grid"></div>
@@ -1840,9 +1869,9 @@ function orderRow(o) {
 }
 function ordersTable(orders) {
   if (!orders.length) return '<p class="muted">暂无订单。配置爱发电凭据后点“立即同步”。</p>';
-  return '<table><tr><th>时间/订单号</th><th>买家</th><th>方案/金额</th>' +
+  return '<div class="table-wrap"><table><tr><th>时间/订单号</th><th>买家</th><th>方案/金额</th>' +
     '<th>发出码/状态</th><th>设备/到期</th></tr>' +
-    orders.map(orderRow).join('') + '</table>';
+    orders.map(orderRow).join('') + '</table></div>';
 }
 async function loadDash() {
   var r = await api('/admin/codes/stats');
@@ -1902,7 +1931,7 @@ async function loadDash() {
   document.getElementById('rateNote').textContent =
     '激活率口径：' + ov.activation_rate_note + '（已发 ' + ov.issued + ' 个）。';
   document.getElementById('inventory').innerHTML =
-    '<table><tr><th>套餐</th><th>未用库存</th><th>爱发电待发估算</th><th>本地未上架</th></tr>' +
+    '<div class="table-wrap"><table><tr><th>套餐</th><th>未用库存</th><th>爱发电待发估算</th><th>本地未上架</th></tr>' +
     ['monthly', 'yearly', 'quarterly', 'lifetime', 'gift', 'promo', 'trial']
       .map(function (p) {
         var inv = s.inventory[p];
@@ -1911,7 +1940,7 @@ async function loadDash() {
           (low ? '<span class="tag red">' + inv.unused + ' 低库存</span>' : inv.unused) +
           '</td><td>' + inv.afdian_pending + '</td><td>' + inv.local_unlisted +
           '</td></tr>';
-      }).join('') + '</table>' +
+      }).join('') + '</table></div>' +
     '<p class="muted">爱发电待发估算 = 已补货 append 但未关联订单的未用码；' +
     '同步滞后时可能偏高。</p>';
   document.getElementById('trendAct').innerHTML = barsHtml(s.trends.days, 'activations');
@@ -1944,8 +1973,8 @@ async function loadCodes() {
   }).join('');
   document.getElementById('codesList').innerHTML =
     '<p class="muted">共 ' + r.data.total + ' 个（显示前 100）</p>' +
-    '<table><tr><th>套餐/后四位</th><th>批次/渠道</th><th>设备/到期</th><th>操作</th></tr>' +
-    rows + '</table>';
+    '<div class="table-wrap"><table><tr><th>套餐/后四位</th><th>批次/渠道</th><th>设备/到期</th><th>操作</th></tr>' +
+    rows + '</table></div>';
   bindCodeActions(document.getElementById('codesList'));
 }
 function bindCodeActions(root) {
@@ -1978,12 +2007,12 @@ async function loadOrders() {
 async function loadAudit() {
   var r = await api('/admin/audit?limit=100');
   document.getElementById('auditList').innerHTML =
-    '<table><tr><th>时间</th><th>动作</th><th>目标</th><th>详情</th></tr>' +
+    '<div class="table-wrap"><table><tr><th>时间</th><th>动作</th><th>目标</th><th>详情</th></tr>' +
     r.data.audit.map(function (a) {
       return '<tr><td>' + fmtTime(a.created_at) + '</td><td>' + esc(a.action) +
         '</td><td>' + esc(a.target || '-') + '</td><td>' + esc(a.detail || '-') +
         '</td></tr>';
-    }).join('') + '</table>';
+    }).join('') + '</table></div>';
 }
 document.querySelectorAll('nav.tabs button').forEach(function (btn) {
   btn.addEventListener('click', function () {
@@ -2126,7 +2155,7 @@ document.getElementById('entBtn').addEventListener('click', async function () {
           ' 个旧码没有后四位记录（升级前生成），后四位查询不到它们，请用 device_id 查。'
         : '') + '</p>';
   } else {
-    htmlOut += '<table><tr><th>套餐/后四位</th><th>状态</th><th>设备</th>' +
+    htmlOut += '<div class="table-wrap"><table><tr><th>套餐/后四位</th><th>状态</th><th>设备</th>' +
       '<th>到期/转移</th><th>操作</th></tr>' + r.data.results.map(function (c) {
         return '<tr><td>' + planName(c.plan) + ' ****' + esc(c.code_last4 || '????') +
           '</td><td>' + statusTag(c) + '</td><td>' + esc(c.device_id || '-') +
@@ -2136,7 +2165,7 @@ document.getElementById('entBtn').addEventListener('click', async function () {
           '">作废</button> ' + (c.device_id
             ? '<button class="ghost small" data-unbind="' + c.id + '">解绑</button>'
             : '') + '</td></tr>';
-      }).join('') + '</table>';
+      }).join('') + '</table></div>';
   }
   box.innerHTML = htmlOut;
   bindCodeActions(box);
