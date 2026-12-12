@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 首次启动引导：4 页横向滑动，介绍 Todays 是干什么的。
 ///
@@ -23,25 +24,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
   final PageController _controller = PageController();
   int _page = 0;
 
-  static const List<_OnboardingContent> _pages = [
-    _OnboardingContent(
-      title: '每天写一点',
-      body: '在日历上写日记，一天可以写多篇，配图、加标签都可以，写下的每一天都会留在那一天。',
-    ),
-    _OnboardingContent(
-      title: '每天记一种心情',
-      body: '开心、平静、难过、焦虑……每天选一种心情，日历会用颜色记住它，翻一翻就知道这个月过得怎么样。',
-    ),
-    _OnboardingContent(
-      title: '回头看看这一年',
-      body: '年度心情图把 365 天排成一张图，心情统计告诉你哪种心情出现得最多，搜索能一下找到写过的那篇日记。',
-    ),
-    _OnboardingContent(
-      title: '数据只在你手里',
-      body: '日记默认只保存在手机本地，不上传。可以设应用锁、导出备份，还能写一封时光胶囊给未来的自己。',
-    ),
-  ];
-
   @override
   void dispose() {
     _controller.dispose();
@@ -55,7 +37,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   void _next() {
-    if (_page == _pages.length - 1) {
+    if (_page == AppStrings.of(context).onboardingPages.length - 1) {
       _finish();
     } else {
       _controller.nextPage(
@@ -67,8 +49,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final pages = s.onboardingPages;
     final theme = Theme.of(context);
-    final isLast = _page == _pages.length - 1;
+    final isLast = _page == pages.length - 1;
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: SafeArea(
@@ -89,12 +73,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         padding: const EdgeInsets.only(right: 20),
                         child: TextButton(
                           style: TextButton.styleFrom(
-                            padding:
-                                const EdgeInsets.only(left: 16, right: 8),
+                            padding: const EdgeInsets.only(left: 16, right: 8),
                           ),
                           onPressed: _finish,
                           child: Text(
-                            '跳过',
+                            s.skip,
                             style: TextStyle(
                               color: theme.textTheme.bodySmall?.color,
                               fontSize: 15,
@@ -107,10 +90,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Expanded(
               child: PageView.builder(
                 controller: _controller,
-                itemCount: _pages.length,
+                itemCount: pages.length,
                 onPageChanged: (i) => setState(() => _page = i),
                 itemBuilder: (context, index) {
-                  final content = _pages[index];
+                  final content = pages[index];
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 28),
                     child: Column(
@@ -152,7 +135,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         const SizedBox(height: 28),
                         // 大标题。
                         Text(
-                          content.title,
+                          content.$1,
                           style: TextStyle(
                             fontSize: 36,
                             height: 1.25,
@@ -163,7 +146,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         const SizedBox(height: 24),
                         // 说明文字：放大、行距放宽。
                         Text(
-                          content.body,
+                          content.$2,
                           style: TextStyle(
                             fontSize: 18,
                             height: 1.9,
@@ -181,7 +164,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
-                _pages.length,
+                pages.length,
                 (i) => AnimatedContainer(
                   duration: const Duration(milliseconds: 250),
                   margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -213,7 +196,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     ),
                   ),
                   child: Text(
-                    isLast ? '开始使用' : '下一步',
+                    isLast ? s.startUsing : s.next,
                     style: const TextStyle(
                         fontSize: 17, fontWeight: FontWeight.w600),
                   ),
@@ -226,14 +209,4 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
     );
   }
-}
-
-class _OnboardingContent {
-  const _OnboardingContent({
-    required this.title,
-    required this.body,
-  });
-
-  final String title;
-  final String body;
 }
