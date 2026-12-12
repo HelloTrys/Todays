@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/constants/moods.dart';
@@ -11,9 +12,11 @@ import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/l10n/app_strings.dart';
+import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/home/home_page.dart';
 import 'package:todays/presentation/lock/lock_page.dart';
 import 'package:todays/presentation/onboarding/onboarding_page.dart';
+import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 应用根组件：主题（浅色默认 / 深色 / 跟随系统）与首页。
 class TodaysApp extends ConsumerWidget {
@@ -71,6 +74,13 @@ class _RootGateState extends ConsumerState<_RootGate> {
   bool? _lockNeeded;
   bool _unlocked = false;
 
+  /// 试用介绍付费墙是否已展示过（首次启动引导后展示一次）。
+  bool _paywallIntroSeen = true;
+
+  /// 本次启动是否已选择只读进入（过期拦截页点“只读进入”后放行，
+  /// 下次打开仍先到付费墙）。
+  bool _enteredReadOnly = false;
+
   @override
   void initState() {
     super.initState();
@@ -109,11 +119,44 @@ class _RootGateState extends ConsumerState<_RootGate> {
       // 提醒重排失败不影响进首页。
       AppLogger.error('app', '启动重排每日提醒失败（已吞）', e, st);
     }
+    // 订阅权益：加载试用/订阅状态；引导已完成的用户（包括升级
+    // 上来的老用户）从现在开始 7 天试用。商店查询在后台进行，
+    // 不卡启动；权益加载失败内部已降级为试用中，不锁人。
+    try {
+      final notifier = ref.read(entitlementProvider.notifier);
+      await notifier.initialize();
+      final seen = prefs.getBool(OnboardingPage.seenKey) ?? false;
+      if (seen) {
+        await notifier.ensureTrialStarted();
+      }
+      final repo = ref.read(settingsRepositoryProvider);
+      _paywallIntroSeen =
+          await repo.get(SettingKeys.subPaywallIntroSeen) == 'true';
+    } catch (e, st) {
+      AppLogger.error('app', '订阅权益初始化失败（已降级）', e, st);
+      _paywallIntroSeen = true;
+    }
     if (!mounted) return;
     setState(() {
       _seenOnboarding = prefs.getBool(OnboardingPage.seenKey) ?? false;
       _lockNeeded = lockNeeded;
     });
+  }
+
+  Future<void> _onOnboardingDone() async {
+    setState(() => _seenOnboarding = true);
+    // 引导完成 → 开始 7 天试用 → 付费墙说明试用（只展示一次）。
+    try {
+      await ref.read(entitlementProvider.notifier).ensureTrialStarted();
+    } catch (_) {}
+    if (!mounted || _paywallIntroSeen) return;
+    _paywallIntroSeen = true;
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .set(SettingKeys.subPaywallIntroSeen, 'true');
+    } catch (_) {}
+    if (mounted) await showPaywall(context);
   }
 
   @override
@@ -126,14 +169,37 @@ class _RootGateState extends ConsumerState<_RootGate> {
           backgroundColor: Theme.of(context).scaffoldBackgroundColor);
     }
     if (!seen) {
-      return OnboardingPage(
-        onDone: () => setState(() => _seenOnboarding = true),
-      );
+      return OnboardingPage(onDone: _onOnboardingDone);
     }
     if (lockNeeded && !_unlocked) {
       return LockPage(
         service: AppLockService(ref.read(settingsRepositoryProvider)),
         onUnlocked: () => setState(() => _unlocked = true),
+      );
+    }
+    // 订阅权益门：试用介绍付费墙只展示一次（升级上来的老用户
+    // 也在这里补展示）；试用过期且未订阅时先到付费墙，
+    // 可选择只读进入。开发者模式/已订阅/试用中直接进首页。
+    final entitlement = ref.watch(entitlementProvider);
+    if (entitlement.loaded && !_paywallIntroSeen) {
+      _paywallIntroSeen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          await ref
+              .read(settingsRepositoryProvider)
+              .set(SettingKeys.subPaywallIntroSeen, 'true');
+        } catch (_) {}
+        if (context.mounted) await showPaywall(context);
+      });
+    }
+    if (entitlement.status == EntitlementStatus.expiredReadOnly &&
+        !entitlement.developerMode &&
+        !_enteredReadOnly) {
+      return PaywallPage(
+        gate: true,
+        // 拦截页本身就是根页面：订阅成功由购买流刷新状态后
+        // 这里自动切到首页；点“只读进入”走 onReadOnlyEnter。
+        onReadOnlyEnter: () => setState(() => _enteredReadOnly = true),
       );
     }
     return const HomePage();
