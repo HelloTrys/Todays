@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/l10n/app_strings.dart';
+import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
 import 'package:todays/presentation/home/widgets/mood_calendar.dart';
 import 'package:todays/presentation/settings/settings_page.dart';
+import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 首页：上方心情日历，下方日记列表，同一页面（需求文档 §五，不可颠倒）。
 ///
@@ -62,6 +65,8 @@ class HomePage extends ConsumerWidget {
                 ],
               ),
             ),
+            // ---- 订阅状态横幅：只读时常驻提示，试用剩 ≤2 天时提醒 ----
+            const _SubscriptionBanner(),
             // ---- 上半部分：心情日历（去掉外层盒子背景，直接平铺在页面背景上） ----
             Padding(
               padding:
@@ -118,6 +123,9 @@ class HomePage extends ConsumerWidget {
       // ---- 右下角悬浮新增按钮（按下时轻微缩小，给触感反馈） ----
       floatingActionButton: _ScaleFab(
         onPressed: () async {
+          // 只读模式：写新日记锁定，弹付费墙。
+          if (!await guardWrite(context)) return;
+          if (!context.mounted) return;
           await pushPage(
             context,
             EditorPage(initialDate: selectedDate),
@@ -239,6 +247,59 @@ class _EmptyState extends StatelessWidget {
               s.noDiaryToday,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 订阅状态横幅：只读模式常驻提示订阅恢复；试用剩 ≤2 天时
+/// 提醒。试用充足/已订阅/开发者模式不显示，不打扰记录。
+class _SubscriptionBanner extends ConsumerWidget {
+  const _SubscriptionBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
+    final entitlement = ref.watch(entitlementProvider);
+    final String? text;
+    if (entitlement.isReadOnly) {
+      text = s.readOnlyBanner;
+    } else if (entitlement.status == EntitlementStatus.trial &&
+        !entitlement.developerMode &&
+        entitlement.trialDaysLeft(DateTime.now()) <= 2) {
+      text = s.trialEndingBanner(entitlement.trialDaysLeft(DateTime.now()));
+    } else {
+      text = null;
+    }
+    if (text == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppTheme.paddingPage, 4, AppTheme.paddingPage, 8),
+      child: PlainCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        onTap: () => showPaywall(context),
+        child: Row(
+          children: [
+            Icon(Icons.workspace_premium_outlined,
+                size: AppTheme.iconGlyphSize,
+                color: theme.colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(text,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w500)),
+            ),
+            Text(
+              s.viewSubscription,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.primary,
+              ),
             ),
           ],
         ),
