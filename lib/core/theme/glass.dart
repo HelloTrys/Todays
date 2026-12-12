@@ -184,11 +184,13 @@ class NavGlassBackground extends StatelessWidget {
         return RepaintBoundary(
           child: ClipRect(
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
               child: Container(
                 decoration: BoxDecoration(
-                  color: (isDark ? const Color(0xFF1C1C1E) : Colors.white)
-                      .withOpacity(0.72),
+                  // 面色接近不透明，避免透出暗色遮罩后发灰；只保留
+                  // 轻微玻璃感，与卡片白 / 深色卡片面协调。
+                  color: (isDark ? const Color(0xFF242426) : Colors.white)
+                      .withOpacity(0.92),
                   border: Border(
                     bottom: BorderSide(
                       color: isDark
@@ -241,7 +243,10 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+    // 底部表单 / 弹窗面色调亮：亮色近纯白、深色用比卡片略亮的
+    // #242426，并把不透明度提到 0.96。旧值 0.82 会透出黑色遮罩，
+    // 语言 / 主题选项单因此发暗发灰；现在只留很轻的玻璃层次。
+    final surface = isDark ? const Color(0xFF242426) : Colors.white;
     return RepaintBoundary(
       child: ClipRRect(
         borderRadius: borderRadius,
@@ -249,11 +254,11 @@ class GlassPanel extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
           child: Container(
             decoration: BoxDecoration(
-              color: surface.withOpacity(0.82),
+              color: surface.withOpacity(0.96),
               border: Border.all(
                 color: isDark
-                    ? Colors.white.withOpacity(0.12)
-                    : Colors.black.withOpacity(0.08),
+                    ? Colors.white.withOpacity(0.14)
+                    : Colors.black.withOpacity(0.05),
               ),
               borderRadius: borderRadius,
             ),
@@ -279,6 +284,8 @@ Future<T?> showGlassBottomSheet<T>({
     context: context,
     isScrollControlled: isScrollControlled,
     backgroundColor: Colors.transparent,
+    // 遮罩调淡，避免把近白的表单面衬得发灰。
+    barrierColor: Colors.black.withOpacity(0.16),
     elevation: 0,
     builder: (context) => GlassPanel(
       borderRadius: const BorderRadius.vertical(
@@ -324,7 +331,7 @@ Future<T?> showAppDialog<T>({
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    barrierColor: Colors.black.withOpacity(0.32),
+    barrierColor: Colors.black.withOpacity(0.18),
     builder: builder,
   );
 }
