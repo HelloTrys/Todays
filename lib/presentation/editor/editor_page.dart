@@ -12,6 +12,7 @@ import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 新增 / 编辑日记页。
 ///
@@ -139,6 +140,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   Future<void> _save() async {
     if (_saving) return;
+    final s = AppStrings.of(context);
     // 先停掉草稿定时器：否则它可能在保存过程中再次把刚清掉的草稿写回来，
     // 下次新建日记时会把上一篇的内容恢复出来。
     _draftTimer?.cancel();
@@ -150,7 +152,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       if (content.isEmpty && title.isEmpty && _imagePaths.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('写点什么再保存吧')),
+            SnackBar(content: Text(s.writeSomethingFirst)),
           );
         }
         return;
@@ -185,7 +187,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       // 页面停在原地、没有任何提示，看起来就是“保存没反应”）。
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('保存失败：$e')),
+          SnackBar(content: Text(s.saveFailed(e))),
         );
       }
     } finally {
@@ -199,19 +201,20 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         _imagePaths.isEmpty) {
       return true;
     }
+    final s = AppStrings.of(context);
     final result = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('放弃编辑？'),
-        content: const Text('未保存的内容将丢失（草稿已自动保存，可下次继续）。'),
+        title: Text(s.discardEditTitle),
+        content: Text(s.discardEditBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('继续写'),
+            child: Text(s.keepWriting),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('放弃'),
+            child: Text(s.discard),
           ),
         ],
       ),
@@ -221,6 +224,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final moodTypesAsync = ref.watch(moodTypesProvider);
     final tagsAsync = ref.watch(allTagsProvider);
     return PopScope(
@@ -235,7 +239,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
         extendBodyBehindAppBar: true,
         appBar: AppBar(
-          title: Text(_isEditing ? '编辑日记' : '写日记'),
+          title: Text(_isEditing ? s.editDiary : s.writeDiary),
           flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
           actions: [
             TextButton(
@@ -244,7 +248,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                 padding: const EdgeInsets.only(left: 12, right: 20),
               ),
               onPressed: _saving ? null : _save,
-              child: const Text('保存'),
+              child: Text(s.save),
             ),
           ],
         ),
@@ -279,13 +283,13 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      DateUtils2.formatFull(_entryDate),
+                      s.formatFull(_entryDate),
                       style: const TextStyle(
                           fontSize: 16, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      DateUtils2.weekdayZh(_entryDate),
+                      s.weekdayName(_entryDate),
                       style: TextStyle(
                         fontSize: 14,
                         color: Theme.of(context).textTheme.bodySmall?.color,
@@ -304,11 +308,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             const Divider(height: 24),
             const SizedBox(height: 16),
             // 心情选择
-            Text('今天的心情', style: Theme.of(context).textTheme.titleMedium),
+            Text(s.todayMood, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             moodTypesAsync.when(
               loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text('心情加载失败：$e'),
+              error: (e, _) => Text(s.moodLoadFailed(e)),
               data: (types) => Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -322,7 +326,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                     duration: const Duration(milliseconds: 150),
                     curve: Curves.easeOut,
                     child: ChoiceChip(
-                      label: Text(type.name),
+                      label: Text(def != null ? s.moodName(def.id) : type.name),
                       selected: selected,
                       selectedColor: color.withOpacity(0.25),
                       onSelected: (_) {
@@ -339,8 +343,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             // 不再用卡片盒子把两块输入框框起来。
             TextField(
               controller: _titleController,
-              decoration: const InputDecoration(
-                hintText: '给今天起个标题',
+              decoration: InputDecoration(
+                hintText: s.titleHint,
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.zero,
               ),
@@ -350,8 +354,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             const Divider(height: 24),
             TextField(
               controller: _contentController,
-              decoration: const InputDecoration(
-                hintText: '写下此刻的想法…',
+              decoration: InputDecoration(
+                hintText: s.bodyHint,
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.zero,
               ),
@@ -361,11 +365,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             ),
             const SizedBox(height: 16),
             // 标签
-            Text('标签', style: Theme.of(context).textTheme.titleMedium),
+            Text(s.tags, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             tagsAsync.when(
               loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text('标签加载失败：$e'),
+              error: (e, _) => Text(s.tagLoadFailed(e)),
               data: (tags) => Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -387,7 +391,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                     );
                   }),
                   ActionChip(
-                    label: const Text('+ 自定义'),
+                    label: Text(s.customTag),
                     onPressed: () async {
                       final name = await _askTagName();
                       if (name != null && name.trim().isNotEmpty) {
@@ -405,7 +409,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             // 图片
             Row(
               children: [
-                Text('图片', style: Theme.of(context).textTheme.titleMedium),
+                Text(s.images, style: Theme.of(context).textTheme.titleMedium),
                 const Spacer(),
                 TextButton.icon(
                   // 标签文字右缘落在 20 基线上，与正文右缘对齐。
@@ -415,7 +419,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   onPressed: _pickImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined,
                       size: AppTheme.iconGlyphSize),
-                  label: const Text('从相册选择'),
+                  label: Text(s.pickFromAlbum),
                 ),
               ],
             ),
@@ -465,24 +469,25 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   }
 
   Future<String?> _askTagName() async {
+    final s = AppStrings.of(context);
     final controller = TextEditingController();
     return showAppDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('新建标签'),
+        title: Text(s.newTag),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '标签名'),
+          decoration: InputDecoration(hintText: s.tagName),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('确定'),
+            child: Text(s.confirm),
           ),
         ],
       ),
