@@ -219,16 +219,21 @@ class AppStrings {
   // ---- 设置 ----
   String get appearance => _s('appearance');
   String get theme => _s('theme');
+  String get themeSubtitle => _s('themeSubtitle');
   String get language => _s('language');
+  String get languageSubtitle => _s('languageSubtitle');
   String get followSystem => _s('followSystem');
   String get light => _s('light');
   String get dark => _s('dark');
   String get weekStartDay => _s('weekStartDay');
+  String get weekStartSubtitle => _s('weekStartSubtitle');
   String get monday => _s('monday');
   String get sunday => _s('sunday');
   String get records => _s('records');
   String get searchDiary => _s('searchDiary');
+  String get searchDiarySubtitle => _s('searchDiarySubtitle');
   String get moodStatsEntry => _s('moodStatsEntry');
+  String get moodStatsSubtitle => _s('moodStatsSubtitle');
   String get capsuleSubtitle => _s('capsuleSubtitle');
   String get reminderAndPrivacy => _s('reminderAndPrivacy');
   String get data => _s('data');
@@ -245,9 +250,16 @@ class AppStrings {
   String aboutVersion(String v) => _s('aboutVersion').replaceAll('{v}', v);
   String get viewOnboarding => _s('viewOnboarding');
   String get viewOnboardingSubtitle => _s('viewOnboardingSubtitle');
+  String get contactUs => _s('contactUs');
+  String get contactUsSubtitle => _s('contactUsSubtitle');
+  String get contactEmailSubject => _s('contactEmailSubject');
+  String get openMailFailed => _s('openMailFailed');
   String get viewMore => _s('viewMore');
+  String get viewMoreSubtitle => _s('viewMoreSubtitle');
   String get openLinkFailed => _s('openLinkFailed');
   String get reminderTime => _s('reminderTime');
+  String get reminderTimeSubtitle => _s('reminderTimeSubtitle');
+  String get dailyReminderOffSubtitle => _s('dailyReminderOffSubtitle');
   String get dailyReminder => _s('dailyReminder');
   String dailyReminderSubtitle(String time) =>
       _s('dailyReminderSubtitle').replaceAll('{time}', time);
@@ -349,10 +361,19 @@ class AppStrings {
 
   // ---- 订阅付费 ----
   String get subscription => _s('subscription');
+  String get subscriptionSection => _s('subscriptionSection');
+  String get trialNotActivatedSubtitle => _s('trialNotActivatedSubtitle');
+  String get paywallSubtitleNotStarted => _s('paywallSubtitleNotStarted');
+  String get trialActivated => _s('trialActivated');
+  String get trialNotActivatedBanner => _s('trialNotActivatedBanner');
+  String get goActivate => _s('goActivate');
+  String get confirmPurchase => _s('confirmPurchase');
+  String get subscribeDirectly => _s('subscribeDirectly');
+  String get planYearlyNote => _s('planYearlyNote');
+  String get planMonthlyNote => _s('planMonthlyNote');
   String get paywallTitle => _s('paywallTitle');
   String get paywallSubtitleTrial => _s('paywallSubtitleTrial');
-  String trialDaysLeft(int n) =>
-      _s('trialDaysLeft').replaceAll('{n}', '$n');
+  String trialDaysLeft(int n) => _s('trialDaysLeft').replaceAll('{n}', '$n');
   String get trialEndedSubtitle => _s('trialEndedSubtitle');
   String get subscribedSubtitle => _s('subscribedSubtitle');
   String subscriptionExpiresOn(String date) =>
@@ -369,8 +390,6 @@ class AppStrings {
   String get yearlyBadge => _s('yearlyBadge');
   String get subscribeNow => _s('subscribeNow');
   String get startTrial => _s('startTrial');
-  String get continueUsing => _s('continueUsing');
-  String get enterReadOnly => _s('enterReadOnly');
   String get restorePurchase => _s('restorePurchase');
   String get subscriptionTerms => _s('subscriptionTerms');
   String get paywallFeatureWrite => _s('paywallFeatureWrite');
@@ -532,23 +551,28 @@ const Map<String, String> _zhMap = {
   'pluginUninstalledMsg': '已删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。',
   'appearance': '外观',
   'theme': '主题',
+  'themeSubtitle': '选择浅色、深色或跟随系统',
   'language': '语言',
+  'languageSubtitle': '选择界面显示语言',
   'followSystem': '跟随系统',
   'light': '浅色',
   'dark': '深色',
   'weekStartDay': '每周起始日',
+  'weekStartSubtitle': '设置日历每周的开始日',
   'monday': '周一',
   'sunday': '周日',
   'records': '记录',
   'searchDiary': '搜索日记',
+  'searchDiarySubtitle': '按关键词和日期查找日记',
   'moodStatsEntry': '心情统计与年度心情图',
+  'moodStatsSubtitle': '查看心情分布和年度变化',
   'capsuleSubtitle': '写一封给未来自己的信',
-  'reminderAndPrivacy': '提醒与隐私',
+  'reminderAndPrivacy': '隐私',
   'data': '数据',
   'exportBackup': '导出备份（JSON）',
   'exportBackupSubtitle': '含日记、心情与标签，可分享保存',
   'restoreBackup': '从备份恢复',
-  'restoreBackupSubtitle': '选择 Todays 的 JSON 备份文件，重复数据自动跳过',
+  'restoreBackupSubtitle': '选择 JSON 备份，重复内容自动跳过',
   'restoredCount': '已恢复 {n} 篇日记',
   'restoreFailed': '恢复失败：{e}',
   'extensions': '扩展',
@@ -558,19 +582,26 @@ const Map<String, String> _zhMap = {
   'aboutVersion': '版本 {v} · 数据只保存在本地',
   'viewOnboarding': '查看新手引导',
   'viewOnboardingSubtitle': '重新看一遍首次打开时的介绍',
+  'contactUs': '联系我们',
+  'contactUsSubtitle': '通过邮件向我们反馈问题',
+  'contactEmailSubject': 'Todays 反馈',
+  'openMailFailed': '没有找到可用的邮件应用',
   'viewMore': '查看更多',
+  'viewMoreSubtitle': '打开官网了解更多',
   'openLinkFailed': '无法打开链接，请检查网络后重试',
   'reminderTime': '提醒时间',
+  'reminderTimeSubtitle': '选择每天收到提醒的时间',
+  'dailyReminderOffSubtitle': '已关闭，开启后每天提醒写日记',
   'dailyReminder': '每日提醒',
   'dailyReminderSubtitle': '每天 {time} 提醒你写日记',
   'turnedOff': '已关闭',
   'exactAlarm': '精确闹钟',
-  'exactAlarmOn': '已开启，提醒会准时到达',
-  'exactAlarmOff': '未开启，当前为普通模式，可能延迟',
+  'exactAlarmOn': '已开启，提醒准时到达',
+  'exactAlarmOff': '未开启，提醒可能延迟',
   'exactAlarmOpenFailed': '无法打开精确闹钟设置，请到系统设置里手动开启',
   'batteryOptimization': '电池优化',
   'batteryExempt': '已豁免，后台提醒更可靠',
-  'batteryNotExempt': '未豁免，系统省电可能延迟提醒',
+  'batteryNotExempt': '未豁免，提醒可能延迟',
   'batteryOpenFailed': '无法打开电池优化设置，请到系统设置里手动开启',
   'exactAlarmRescheduled': '精确闹钟已开启，每日提醒已准时安排',
   'notificationPermissionOff': '通知权限未开启，提醒弹不出来，请去设置里打开',
@@ -661,8 +692,18 @@ const Map<String, String> _zhMap = {
   'pluginRunLogError': '运行异常：{e}',
   'pluginApiFailed': 'API 调用失败：{e}',
   'subscription': 'Todays 订阅',
+  'subscriptionSection': '订阅',
+  'trialNotActivatedSubtitle': '尚未激活，点击开始 7 天免费试用',
+  'paywallSubtitleNotStarted': '试用尚未开始。点击确认后，才从今天起计算 7 天；现在可先只读浏览。',
+  'trialActivated': '7 天免费试用已激活',
+  'trialNotActivatedBanner': '7 天免费试用尚未激活',
+  'goActivate': '去激活',
+  'confirmPurchase': '确认购买',
+  'subscribeDirectly': '直接订阅',
+  'planYearlyNote': '适合长期记录',
+  'planMonthlyNote': '按月灵活续订',
   'paywallTitle': '继续记录你的每一天',
-  'paywallSubtitleTrial': '7 天免费试用，全功能开放。试用结束前订阅，不会中断你的记录。',
+  'paywallSubtitleTrial': '试用期间全功能开放，结束前订阅可无缝继续。',
   'trialDaysLeft': '免费试用还剩 {n} 天',
   'trialEndedSubtitle': '免费试用已结束。订阅后恢复全部功能；不订阅也可以只读查看和导出你的日记。',
   'subscribedSubtitle': '你已订阅，全部功能开放。',
@@ -676,12 +717,10 @@ const Map<String, String> _zhMap = {
   'pricePerYear': '{price} / 年',
   'yearlyBadge': '更划算',
   'subscribeNow': '订阅',
-  'startTrial': '开始 7 天免费试用',
-  'continueUsing': '继续使用',
-  'enterReadOnly': '只读进入',
-  'restorePurchase': '恢复购买',
+  'startTrial': '手动激活 7 天免费试用',
+  'restorePurchase': '恢复订阅',
   'subscriptionTerms':
-      '订阅通过 Google Play 扣款。7 天免费试用结束后将自动续费，可随时在 Google Play 订阅管理中取消，取消后当前周期内仍可使用。价格以商店显示为准。',
+      '手动激活后 7 天内全功能开放。订阅通过 Google Play 扣款并自动续费，可随时在 Google Play 订阅管理中取消。价格以商店显示为准。',
   'paywallFeatureWrite': '写日记、配图、加标签，不限篇数',
   'paywallFeatureMood': '心情日历、年度心情图与统计',
   'paywallFeatureExtras': '时光胶囊、自定义通知与插件',
@@ -837,23 +876,28 @@ const Map<String, String> _enMap = {
       'Plugin code, permissions and its stored data were deleted. Your diary and moods are not affected.',
   'appearance': 'Appearance',
   'theme': 'Theme',
+  'themeSubtitle': 'Choose light, dark or follow system',
   'language': 'Language',
+  'languageSubtitle': 'Choose the interface language',
   'followSystem': 'Follow system',
   'light': 'Light',
   'dark': 'Dark',
   'weekStartDay': 'Week starts on',
+  'weekStartSubtitle': 'Set the first day of each calendar week',
   'monday': 'Monday',
   'sunday': 'Sunday',
   'records': 'Your records',
   'searchDiary': 'Search entries',
+  'searchDiarySubtitle': 'Find entries by keyword and date',
   'moodStatsEntry': 'Mood stats & year in moods',
+  'moodStatsSubtitle': 'See mood patterns and yearly changes',
   'capsuleSubtitle': 'Write a letter to your future self',
-  'reminderAndPrivacy': 'Reminders & privacy',
+  'reminderAndPrivacy': 'Privacy',
   'data': 'Data',
   'exportBackup': 'Export backup (JSON)',
   'exportBackupSubtitle': 'Entries, moods and tags — share or save it',
   'restoreBackup': 'Restore from backup',
-  'restoreBackupSubtitle': 'Pick a Todays JSON backup; duplicates are skipped',
+  'restoreBackupSubtitle': 'Pick a JSON backup; duplicates are skipped',
   'restoredCount': 'Restored {n} entries',
   'restoreFailed': 'Restore failed: {e}',
   'extensions': 'Extensions',
@@ -863,20 +907,27 @@ const Map<String, String> _enMap = {
   'aboutVersion': 'Version {v} · Data stays on this device',
   'viewOnboarding': 'View intro',
   'viewOnboardingSubtitle': 'Replay the first-launch introduction',
+  'contactUs': 'Contact us',
+  'contactUsSubtitle': 'Email us with feedback or questions',
+  'contactEmailSubject': 'Todays feedback',
+  'openMailFailed': 'No mail app available',
   'viewMore': 'Learn more',
+  'viewMoreSubtitle': 'Open the official website to learn more',
   'openLinkFailed': 'Could not open the link. Check your connection.',
   'reminderTime': 'Reminder time',
+  'reminderTimeSubtitle': 'Choose when the daily reminder arrives',
+  'dailyReminderOffSubtitle': 'Off — turn on for a daily writing nudge',
   'dailyReminder': 'Daily reminder',
   'dailyReminderSubtitle': 'Remind me to write at {time} every day',
   'turnedOff': 'Off',
   'exactAlarm': 'Exact alarms',
   'exactAlarmOn': 'On — reminders arrive on time',
-  'exactAlarmOff': 'Off — standard mode, may be delayed',
+  'exactAlarmOff': 'Off — reminders may be delayed',
   'exactAlarmOpenFailed':
       'Could not open exact alarm settings. Turn it on in system settings.',
   'batteryOptimization': 'Battery optimization',
-  'batteryExempt': 'Exempt — background reminders are more reliable',
-  'batteryNotExempt': 'Not exempt — power saving may delay reminders',
+  'batteryExempt': 'Exempt — background reminders are reliable',
+  'batteryNotExempt': 'Not exempt — reminders may be delayed',
   'batteryOpenFailed':
       'Could not open battery settings. Turn it on in system settings.',
   'exactAlarmRescheduled':
@@ -979,17 +1030,27 @@ const Map<String, String> _enMap = {
   'pluginRunLogError': 'Run error: {e}',
   'pluginApiFailed': 'API call failed: {e}',
   'subscription': 'Todays subscription',
+  'subscriptionSection': 'Subscription',
+  'trialNotActivatedSubtitle': 'Not activated — start your 7-day free trial',
+  'paywallSubtitleNotStarted':
+      'Your trial has not started. It begins today only when you confirm; browse read-only for now.',
+  'trialActivated': 'Your 7-day free trial is active',
+  'trialNotActivatedBanner': 'Your 7-day free trial is not activated',
+  'goActivate': 'Activate',
+  'confirmPurchase': 'Confirm purchase',
+  'subscribeDirectly': 'Subscribe now',
+  'planYearlyNote': 'Best for long-term journaling',
+  'planMonthlyNote': 'Flexible month to month',
   'paywallTitle': 'Keep recording every day',
   'paywallSubtitleTrial':
-      '7 days free with everything unlocked. Subscribe before the trial ends to keep going without a break.',
+      'Everything is unlocked during your trial. Subscribe before it ends to continue seamlessly.',
   'trialDaysLeft': '{n} days left in your free trial',
   'trialEndedSubtitle':
       'Your free trial has ended. Subscribe to unlock everything again — or keep reading and exporting your entries in read-only mode.',
   'subscribedSubtitle': 'You are subscribed. Everything is unlocked.',
   'subscriptionExpiresOn': 'Current period ends {date}',
   'developerModeOn': 'Developer mode is on',
-  'developerModeEnabled':
-      'Developer mode on — treated as subscribed',
+  'developerModeEnabled': 'Developer mode on — treated as subscribed',
   'developerModeDisabled': 'Developer mode off',
   'planMonthly': 'Monthly',
   'planYearly': 'Yearly',
@@ -997,12 +1058,10 @@ const Map<String, String> _enMap = {
   'pricePerYear': '{price} / year',
   'yearlyBadge': 'Best value',
   'subscribeNow': 'Subscribe',
-  'startTrial': 'Start 7-day free trial',
-  'continueUsing': 'Continue',
-  'enterReadOnly': 'Continue read-only',
-  'restorePurchase': 'Restore purchase',
+  'startTrial': 'Activate 7-day free trial',
+  'restorePurchase': 'Restore subscription',
   'subscriptionTerms':
-      'Billed through Google Play. After the 7-day free trial your subscription renews automatically; cancel anytime in Google Play subscription settings and keep access until the period ends. Prices are as shown in the store.',
+      'Everything unlocks for 7 days after manual activation. Subscriptions are billed through Google Play and renew automatically; cancel anytime in Google Play. Prices are as shown in the store.',
   'paywallFeatureWrite': 'Unlimited entries, photos and tags',
   'paywallFeatureMood': 'Mood calendar, year in moods and stats',
   'paywallFeatureExtras': 'Time capsules, custom notifications and plugins',
