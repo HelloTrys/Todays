@@ -1303,9 +1303,31 @@ function publicApp(app, plans) {
 
 async function handleAdminAppsList(env) {
   const apps = await listApps(env);
+  const migrated = await hasAppsTable(env);
   const out = [];
-  for (const app of apps) out.push(publicApp(app, await appPlans(env, app.id)));
-  return json({ ok: true, apps: out, migrated: await hasAppsTable(env) });
+  for (const app of apps) {
+    const item = publicApp(app, await appPlans(env, app.id));
+    if (migrated) {
+      const c = await dbFirst(env.DB,
+        `SELECT COUNT(*) AS total,
+           SUM(CASE WHEN status='unused' THEN 1 ELSE 0 END) AS unused,
+           SUM(CASE WHEN status='used' THEN 1 ELSE 0 END) AS used,
+           SUM(CASE WHEN status='used' AND device_id IS NOT NULL AND expires_at > ? THEN 1 ELSE 0 END) AS active
+         FROM codes WHERE app_id = ?`, iso(Date.now()), app.id);
+      const o = await dbFirst(env.DB,
+        `SELECT COUNT(*) AS orders, COALESCE(SUM(CAST(total_amount AS REAL)),0) AS revenue
+         FROM orders WHERE app_id = ?`, app.id);
+      item.stats = { total_codes: c?.total ?? 0, unused: c?.unused ?? 0,
+        activated: c?.used ?? 0, active_entitlements: c?.active ?? 0,
+        orders: o?.orders ?? 0,
+        revenue_cny: Math.round((o?.revenue ?? 0) * 100) / 100 };
+    } else {
+      item.stats = { total_codes: 0, unused: 0, activated: 0,
+        active_entitlements: 0, orders: 0, revenue_cny: 0 };
+    }
+    out.push(item);
+  }
+  return json({ ok: true, apps: out, migrated });
 }
 
 function validOptionalText(v, max) {
@@ -1522,6 +1544,53 @@ async function handleAdminRevokeBatch(request, env, nowMs) {
   return json({ ok: true, batch_id: body.batch_id, revoked: changes });
 }
 
+async function handleAdminRevokeIds(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || !Array.isArray(body.ids) || body.ids.length < 1 ||
+      body.ids.length > 500 || body.ids.some((id) => typeof id !== 'string' || !id)) {
+    return invalidRequest();
+  }
+  const reason = isValidShortText(body.reason ?? '', 200) ? body.reason : null;
+  let revoked = 0;
+  for (const id of [...new Set(body.ids)]) {
+    revoked += await dbRun(env.DB,
+      `UPDATE codes SET status = 'revoked', revoked_at = ?, revoked_reason = ?
+       WHERE id = ? AND status != 'revoked'`, iso(nowMs), reason, id);
+  }
+  await audit(env, 'revoke_selected', null, `selected=${body.ids.length} revoked=${revoked}`,
+    clientIp(request), nowMs);
+  return json({ ok: true, selected: body.ids.length, revoked });
+}
+
+// 手动延期：已激活的往到期日加天数（已过期从现在起算），未激活的加到码时长。
+async function handleAdminExtend(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || (!body.code && !body.id) ||
+      !Number.isInteger(body.days) || body.days < 1 || body.days > 3650) {
+    return invalidRequest();
+  }
+  const row = await resolveAdminCodeTarget(env, body);
+  if (!row) return json({ ok: false, error: 'code_not_found' }, 404);
+  if (row.status === 'revoked') {
+    return json({ ok: false, error: 'code_revoked' }, 409);
+  }
+  let expiresAt = row.expires_at;
+  if (row.status === 'used') {
+    const base = Math.max(nowMs, Date.parse(row.expires_at) || nowMs);
+    expiresAt = iso(base + body.days * DAY_MS);
+    await dbRun(env.DB, 'UPDATE codes SET expires_at = ? WHERE id = ?',
+      expiresAt, row.id);
+  } else {
+    await dbRun(env.DB,
+      'UPDATE codes SET duration_days = duration_days + ? WHERE id = ?',
+      body.days, row.id);
+  }
+  await audit(env, 'extend', row.id,
+    `days=${body.days} plan=${row.plan} last4=${row.code_last4 ?? ''}`,
+    clientIp(request), nowMs, row.app_id ?? DEFAULT_APP_ID);
+  return json({ ok: true, id: row.id, days: body.days, expires_at: expiresAt });
+}
+
 async function handleAdminUnbind(request, env, nowMs) {
   const body = await readJsonBody(request);
   if (!body || (!body.code && !body.id)) return invalidRequest();
@@ -1599,15 +1668,29 @@ async function handleAdminCodesList(request, env, nowMs) {
 
 async function handleAdminEntitlements(request, env, nowMs) {
   const url = new URL(request.url);
-  const type = url.searchParams.get('type') === 'last4' ? 'last4' : 'device';
+  const rawType = url.searchParams.get('type');
+  const type = rawType === 'last4' ? 'last4' : rawType === 'list' ? 'list' : 'device';
   const q = (url.searchParams.get('q') ?? '').trim();
-  if (!q || q.length > 128) return invalidRequest();
+  if (type !== 'list' && (!q || q.length > 128)) return invalidRequest();
   const appFilter = await adminAppFilter(env, url);
   if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
   const appCond = appFilter.appId && appFilter.migrated ? ' AND app_id = ?' : '';
   const appParams = appCond ? [appFilter.appId] : [];
   let rows;
-  if (type === 'last4') {
+  if (type === 'list') {
+    const filter = url.searchParams.get('filter') ?? 'expiring';
+    const cond = filter === 'expired'
+      ? `status = 'used' AND expires_at IS NOT NULL AND expires_at <= ?`
+      : filter === 'active'
+        ? `status = 'used' AND device_id IS NOT NULL AND expires_at > ?`
+        : `status = 'used' AND device_id IS NOT NULL AND expires_at > ?
+           AND expires_at <= ?`;
+    const timeParams = filter === 'expiring'
+      ? [iso(nowMs), iso(nowMs + 7 * DAY_MS)] : [iso(nowMs)];
+    rows = await dbAll(env.DB,
+      `SELECT * FROM codes WHERE ${cond}${appCond}
+       ORDER BY expires_at ASC LIMIT 100`, ...timeParams, ...appParams);
+  } else if (type === 'last4') {
     rows = await dbAll(env.DB,
       `SELECT * FROM codes WHERE code_last4 = ?${appCond} ORDER BY created_at DESC LIMIT 100`,
       q.toUpperCase().slice(-4), ...appParams);
@@ -1805,6 +1888,60 @@ async function handleAdminStats(request, env, nowMs) {
   const sumTrend = (days, key) =>
     trendDays.slice(-days).reduce((acc, d) => acc + d[key], 0);
 
+  const expiringRow = await dbFirst(env.DB,
+    `SELECT COUNT(*) AS n FROM codes ${cw(`status = 'used' AND device_id IS NOT NULL
+       AND expires_at > ? AND expires_at <= ?`)}`,
+    ...codeParams, nowIso, iso(nowMs + 7 * DAY_MS));
+  const unactivatedOrdersRow = await dbFirst(env.DB,
+    `SELECT COUNT(*) AS n FROM orders o JOIN codes c
+       ON c.id = COALESCE(o.matched_code_id,
+         (SELECT id FROM codes WHERE order_no = o.out_trade_no LIMIT 1))
+     WHERE c.status = 'unused'${appFilter.appId && migrated ? ' AND o.app_id = ?' : ''}`,
+    ...(appFilter.appId && migrated ? [appFilter.appId] : []));
+  // 周期对比：今日/昨日、近7天/前7天、本月/上月（上海日期，订单收入与激活数）
+  const actByDate = {};
+  for (const r of await dbAll(env.DB,
+    `SELECT activated_at FROM codes ${cw(`activated_at IS NOT NULL AND activated_at >= ?`)}`,
+    ...codeParams, iso(nowMs - 62 * DAY_MS))) {
+    const k = shanghaiDateKey(Date.parse(r.activated_at));
+    actByDate[k] = (actByDate[k] ?? 0) + 1;
+  }
+  const revByDate = {};
+  const ordByDate = {};
+  for (const o of orderRows) {
+    const t = Date.parse(o.order_time ?? o.created_at);
+    if (!Number.isFinite(t)) continue;
+    const k = shanghaiDateKey(t);
+    revByDate[k] = (revByDate[k] ?? 0) + amountToCents(o.total_amount);
+    ordByDate[k] = (ordByDate[k] ?? 0) + 1;
+  }
+  const dateKeysBack = (from, to) => {
+    const keys = [];
+    for (let i = from; i <= to; i++) keys.push(shanghaiDateKey(nowMs - i * DAY_MS));
+    return keys;
+  };
+  const periodOf = (keys) => ({
+    revenue_cny: centsToYuan(keys.reduce((a, k) => a + (revByDate[k] ?? 0), 0)),
+    orders: keys.reduce((a, k) => a + (ordByDate[k] ?? 0), 0),
+    activations: keys.reduce((a, k) => a + (actByDate[k] ?? 0), 0),
+  });
+  const prevMonthKey = shanghaiDateKey(nowMs - 32 * DAY_MS).slice(0, 7) === monthKey
+    ? shanghaiDateKey(nowMs - 62 * DAY_MS).slice(0, 7)
+    : shanghaiDateKey(nowMs - 32 * DAY_MS).slice(0, 7);
+  const monthKeys = Object.keys(revByDate).concat(Object.keys(actByDate));
+  const periods = {
+    today: periodOf(dateKeysBack(0, 0)),
+    yesterday: periodOf(dateKeysBack(1, 1)),
+    last_7d: periodOf(dateKeysBack(0, 6)),
+    prev_7d: periodOf(dateKeysBack(7, 13)),
+    this_month: periodOf([...new Set(monthKeys.filter((k) => k.slice(0, 7) === monthKey))]),
+    prev_month: periodOf([...new Set(monthKeys.filter((k) => k.slice(0, 7) === prevMonthKey))]),
+  };
+  const activityRows = await dbAll(env.DB,
+    `SELECT action, target, detail, created_at${migrated ? ', app_id' : ''}
+     FROM audit_log ${appFilter.appId && migrated ? 'WHERE app_id = ?' : ''}
+     ORDER BY id DESC LIMIT 8`,
+    ...(appFilter.appId && migrated ? [appFilter.appId] : []));
   const syncRow = await dbFirst(env.DB, 'SELECT * FROM sync_state WHERE id = 1');
   const recentOrders = await queryOrders(env, nowMs, { limit: 5, appId: appFilter.appId });
 
@@ -1817,6 +1954,8 @@ async function handleAdminStats(request, env, nowMs) {
       expired: expiredRow?.n ?? 0, revoked: byStatus.revoked,
       active_entitlements: activeRow?.n ?? 0,
       issued, activation_rate: activationRate,
+      expiring_7d: expiringRow?.n ?? 0,
+      unactivated_orders: unactivatedOrdersRow?.n ?? 0,
       activation_rate_note: '已激活 / 已发码（已关联订单或已激活的码）',
     },
     inventory, low_stock_threshold: threshold, low_stock: lowStock,
@@ -1839,11 +1978,15 @@ async function handleAdminStats(request, env, nowMs) {
       } : null,
     },
     recent_orders: recentOrders,
+    periods,
+    funnel: { generated: total, issued, activated: byStatus.used,
+      active: activeRow?.n ?? 0 },
+    recent_activity: activityRows,
   });
 }
 
 // 订单列表（带关联码状态）；filter: all|unmatched|unactivated|activated
-async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, offset = 0, appId = null }) {
+async function queryOrders(env, nowMs, { q = '', filter = 'all', plan = '', limit = 100, offset = 0, appId = null }) {
   const where = [];
   const params = [];
   if (q) {
@@ -1857,6 +2000,13 @@ async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, of
   } else if (filter === 'activated') {
     where.push(`c.status = 'used'`);
   }
+  if (plan && plan in PLANS) {
+    where.push('c.plan = ?'); params.push(plan);
+  }
+  if (filter === 'refunded') {
+    where.push(`EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'order_refund'
+      AND a.target = o.out_trade_no)`);
+  }
   if (appId && await hasAppsTable(env)) {
     where.push('o.app_id = ?'); params.push(appId);
   }
@@ -1866,7 +2016,9 @@ async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, of
        o.order_time, o.matched_code_id, o.reply_last4, o.source,
        ${await hasAppsTable(env) ? 'o.app_id,' : ''}
        c.id AS code_id, c.plan AS code_plan, c.status AS code_status,
-       c.code_last4, c.device_id, c.expires_at, c.activated_at
+       c.code_last4, c.device_id, c.expires_at, c.activated_at,
+       EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'order_refund'
+         AND a.target = o.out_trade_no) AS refunded
      FROM orders o
      LEFT JOIN codes c ON c.id = COALESCE(o.matched_code_id,
        (SELECT id FROM codes WHERE order_no = o.out_trade_no
@@ -1888,7 +2040,7 @@ async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, of
     code_status: r.code_status,
     activated: r.code_status === 'used',
     device_id: r.device_id, expires_at: r.expires_at,
-    activated_at: r.activated_at,
+    activated_at: r.activated_at, refunded: !!r.refunded,
   }));
 }
 
@@ -1899,9 +2051,18 @@ async function handleAdminOrders(request, env, nowMs) {
   const orders = await queryOrders(env, nowMs, {
     q: (url.searchParams.get('q') ?? '').slice(0, 128),
     filter: url.searchParams.get('filter') ?? 'all',
+    plan: url.searchParams.get('plan') ?? '',
     limit: parseLimit(url), offset: parseOffset(url), appId: appFilter.appId,
   });
-  return json({ ok: true, orders });
+  const feeRate = Math.min(0.5, Math.max(0, Number(env.AFDIAN_FEE_RATE) || 0.06));
+  const grossCents = orders.reduce((a, o) => a + amountToCents(o.total_amount), 0);
+  return json({ ok: true, orders, summary: {
+    count: orders.length, gross_cny: centsToYuan(grossCents),
+    fee_estimate_cny: centsToYuan(grossCents * feeRate),
+    net_estimate_cny: centsToYuan(grossCents * (1 - feeRate)),
+    unactivated: orders.filter((o) => o.matched && !o.activated && !o.refunded).length,
+    refunded: orders.filter((o) => o.refunded).length,
+  } });
 }
 
 async function handleAdminSync(request, env, nowMs, fetchFn, deps) {
@@ -1976,12 +2137,99 @@ async function handleAdminAudit(request, env) {
   const appFilter = await adminAppFilter(env, url);
   if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
   const migrated = await hasAppsTable(env);
-  const where = appFilter.appId && migrated ? 'WHERE app_id = ?' : '';
+  const where = [];
+  const params = [];
+  if (appFilter.appId && migrated) { where.push('app_id = ?'); params.push(appFilter.appId); }
+  const action = (url.searchParams.get('action') ?? '').trim();
+  if (action) { where.push('action = ?'); params.push(action.slice(0, 64)); }
+  const q = (url.searchParams.get('q') ?? '').trim();
+  if (q) {
+    where.push('(target LIKE ? OR detail LIKE ? OR action LIKE ?)');
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+  }
   const rows = await dbAll(env.DB,
     `SELECT id, action, target, detail, ip, created_at${migrated ? ', app_id' : ''}
-     FROM audit_log ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
-    ...(where ? [appFilter.appId] : []), parseLimit(url), parseOffset(url));
-  return json({ ok: true, audit: rows });
+     FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY id DESC LIMIT ? OFFSET ?`,
+    ...params, parseLimit(url), parseOffset(url));
+  const actions = await dbAll(env.DB,
+    'SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action ORDER BY n DESC');
+  return json({ ok: true, audit: rows, actions });
+}
+
+// 订单退款标记：不改表结构，用审计记录标记/取消，列表用 EXISTS 读取。
+async function handleAdminOrderRefund(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || !isValidShortText(body.out_trade_no ?? '', 128)) return invalidRequest();
+  const order = await dbFirst(env.DB,
+    'SELECT out_trade_no FROM orders WHERE out_trade_no = ?', body.out_trade_no);
+  if (!order) return json({ ok: false, error: 'order_not_found' }, 404);
+  if (body.refunded === false) {
+    await dbRun(env.DB,
+      `DELETE FROM audit_log WHERE action = 'order_refund' AND target = ?`,
+      body.out_trade_no);
+    await audit(env, 'order_refund_cancel', body.out_trade_no, null,
+      clientIp(request), nowMs);
+    return json({ ok: true, refunded: false });
+  }
+  const exists = await dbFirst(env.DB,
+    `SELECT id FROM audit_log WHERE action = 'order_refund' AND target = ?`,
+    body.out_trade_no);
+  if (!exists) {
+    await audit(env, 'order_refund', body.out_trade_no,
+      isValidShortText(body.note ?? '', 200) ? body.note : null,
+      clientIp(request), nowMs);
+  }
+  return json({ ok: true, refunded: true });
+}
+
+async function handleAdminSystem(env, nowMs) {
+  const migrated = await hasAppsTable(env);
+  const count = async (table) => {
+    try {
+      const r = await dbFirst(env.DB, `SELECT COUNT(*) AS n FROM ${table}`);
+      return r?.n ?? 0;
+    } catch { return null; }
+  };
+  const syncRow = await dbFirst(env.DB, 'SELECT * FROM sync_state WHERE id = 1')
+    .catch(() => null);
+  return json({ ok: true, server_time: iso(nowMs), migrated,
+    tables: { codes: await count('codes'), orders: await count('orders'),
+      apps: migrated ? await count('apps') : null,
+      audit_log: await count('audit_log'), attempts: await count('attempts') },
+    afdian: { configured: afdianConfigured(env),
+      auto_issue: env.AFDIAN_AUTO_ISSUE === 'true',
+      sync: syncRow ? { last_started_at: syncRow.last_started_at,
+        last_success_at: syncRow.last_success_at,
+        last_error: syncRow.last_error } : null },
+    cron: '每小时第 17 分钟同步爱发电订单',
+    low_stock_threshold: Math.max(0, envInt(env, 'LOW_STOCK_THRESHOLD', 20)),
+  });
+}
+
+// 全量备份 JSON（不含任何 secret；激活码只含哈希，无法还原原文）。
+async function handleAdminBackup(request, env, nowMs) {
+  const migrated = await hasAppsTable(env);
+  const dump = async (sql) => { try { return await dbAll(env.DB, sql); } catch { return []; } };
+  const data = {
+    exported_at: iso(nowMs), migrated,
+    apps: migrated ? await dump(
+      'SELECT id, name, package_name, platform, afdian_url, announcement, min_app_version, status, created_at, updated_at FROM apps') : [],
+    app_plans: migrated ? await dump('SELECT * FROM app_plans') : [],
+    codes: await dump('SELECT * FROM codes'),
+    orders: await dump(
+      'SELECT out_trade_no, plan_id, total_amount, user_id, custom_order_id, buyer_name, plan_title, month, order_time, matched_code_id, reply_last4, source, created_at, updated_at' +
+      (migrated ? ', app_id' : '') + ' FROM orders'),
+    audit_log: await dump('SELECT * FROM audit_log ORDER BY id DESC LIMIT 5000'),
+    sync_state: await dump('SELECT * FROM sync_state'),
+  };
+  await audit(env, 'backup_export', null,
+    `codes=${data.codes.length} orders=${data.orders.length}`,
+    clientIp(request), nowMs);
+  return new Response(JSON.stringify(data, null, 2), {
+    headers: { 'content-type': 'application/json; charset=utf-8',
+      'content-disposition': 'attachment; filename="license-backup.json"' },
+  });
 }
 
 // ---------- 管理员网页（/admin，自包含 HTML/CSS/JS，无外部 CDN） ----------
@@ -2223,7 +2471,7 @@ label{margin-left:0}
   .header-inner{max-width:1180px}
   .fields-3{grid-template-columns:repeat(3,1fr)}
   section#tab-dash{display:grid;grid-template-columns:1.12fr .88fr;column-gap:22px;row-gap:0;align-items:start;
-    grid-template-areas:"alerts alerts" "grev gact" "revenue overview" "sync ginv" "gtrend inventory" "trend grecent" "trend recent"}
+    grid-template-areas:"alerts alerts" "gcmp gcmp" "cmp cmp" "gfunnel gtrend" "funnel trend" "grev gact" "revenue overview" "sync ginv" "gactivity inventory" "activity grecent" "activity recent"}
   .dash-alerts{grid-area:alerts}
   .dash-g-rev{grid-area:grev}.dash-revenue{grid-area:revenue}
   .dash-sync{grid-area:sync}
@@ -2231,6 +2479,10 @@ label{margin-left:0}
   .dash-g-inv{grid-area:ginv}.dash-inventory{grid-area:inventory}
   .dash-g-trend{grid-area:gtrend}.dash-trend{grid-area:trend}
   .dash-g-recent{grid-area:grecent}.dash-recent{grid-area:recent}
+  .dash-g-cmp{grid-area:gcmp}.dash-cmp{grid-area:cmp}
+  .dash-g-funnel{grid-area:gfunnel}.dash-funnel{grid-area:funnel}
+  .dash-g-activity{grid-area:gactivity}.dash-activity{grid-area:activity}
+  section#tab-dash .dash-cmp,section#tab-dash .dash-funnel{margin-bottom:22px}
   section#tab-dash .group-title{margin:30px 0 12px}
   section#tab-dash .dash-g-rev,section#tab-dash .dash-g-act{margin-top:0}
   section#tab-dash .card{margin-bottom:0}
@@ -2241,6 +2493,59 @@ label{margin-left:0}
   .item-actions{grid-column:2;grid-row:1/span 2;margin-top:0;flex-wrap:nowrap}
   .item-actions button.small{min-height:40px}
 }
+
+/* ---- 毛玻璃与图表（实用为主） ---- */
+:root{--card-glass:rgba(255,255,255,.78);--card-glass-border:rgba(255,255,255,.65)}
+@media (prefers-color-scheme:dark){:root{--card-glass:rgba(28,28,30,.72);--card-glass-border:rgba(255,255,255,.10)}}
+body{background:var(--bg)}
+.card{background:var(--card-glass);border-color:var(--card-glass-border)}
+aside.sidebar,header.topbar,.app-panel{background:var(--glass)}
+.app-panel{-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6)}
+.seg{display:inline-flex;gap:2px;background:var(--seg-bg);border-radius:12px;padding:3px}
+.seg button{min-height:36px;border-radius:9px;background:transparent;color:var(--text);font-size:14px;font-weight:500;padding:0 14px;border:0}
+.seg button.on{background:var(--surface);color:var(--primary);font-weight:600;box-shadow:var(--shadow)}
+.chart-wrap{width:100%;overflow:hidden}
+.chart-wrap svg{display:block;width:100%;height:auto}
+.chart-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:8px 0 2px}
+.chart-legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.donut-row{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.donut-row svg{flex:none}
+.donut-legend{flex:1;min-width:160px}
+.donut-legend .dl-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--divider);font-size:14px}
+.donut-legend .dl-row:last-child{border-bottom:0}
+.donut-legend .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.donut-legend .dl-val{margin-left:auto;color:var(--muted);white-space:nowrap}
+.funnel-row{display:grid;grid-template-columns:76px 1fr 64px;align-items:center;gap:12px;padding:8px 0;font-size:14px}
+.funnel-track{height:18px;border-radius:9px;background:var(--input-bg);overflow:hidden}
+.funnel-fill{height:100%;border-radius:9px;min-width:4px}
+.funnel-val{text-align:right;color:var(--muted);white-space:nowrap}
+.health-track{height:8px;border-radius:4px;background:var(--input-bg);overflow:hidden;margin-top:8px}
+.health-fill{height:100%;border-radius:4px}
+.cmp-grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:640px){.cmp-grid{grid-template-columns:repeat(3,1fr)}}
+.cmp{border-radius:18px;padding:16px;background:var(--input-bg)}
+.cmp .cmp-t{font-size:13px;color:var(--muted);margin-bottom:6px}
+.cmp .cmp-n{font-size:22px;font-weight:700;line-height:1.3}
+.cmp .cmp-d{font-size:13px;margin-top:4px}
+.up{color:#248A3D}.down{color:#D70015}
+@media (prefers-color-scheme:dark){.up{color:#30D158}.down{color:#FF453A}}
+.bulk-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0 4px}
+.bulk-bar.show{display:flex}
+.bulk-bar .bulk-n{font-size:14px;color:var(--muted);margin-right:auto}
+.code-check{width:22px;height:22px;flex:none}
+.modal-scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:80;align-items:flex-end;justify-content:center}
+.modal-scrim.open{display:flex}
+.modal-box{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);border:1px solid var(--glass-border);border-radius:22px 22px 0 0;width:100%;max-width:560px;max-height:86vh;overflow-y:auto;padding:22px 20px 26px;box-shadow:0 -8px 40px rgba(0,0,0,.18)}
+@media (min-width:640px){.modal-scrim{align-items:center;padding:24px}.modal-box{border-radius:22px}}
+.modal-box h3{font-size:20px;font-weight:600;margin:0 0 6px;line-height:1.4}
+.modal-box .modal-sub{color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 16px;word-break:break-all}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--divider);font-size:15px}
+.kv:last-child{border-bottom:0}
+.kv .k{color:var(--muted);flex:none}
+.kv .v{text-align:right;word-break:break-all}
+.modal-actions{display:flex;gap:12px;margin-top:20px}
+.modal-actions button{flex:1}
+.activity-dot{width:8px;height:8px;border-radius:50%;background:var(--primary);flex:none;margin-top:8px}
 `;
 
 function adminLoginPage() {
@@ -2314,6 +2619,7 @@ function adminAppPage() {
 <div class="side-group">管理</div>
 <button data-tab="apps">应用</button>
 <button data-tab="audit">审计</button>
+<button data-tab="system">系统</button>
 <!-- 预留分组扩展位：新功能按组加 side-group + data-tab 按钮即可 -->
 </nav>
 <div class="sidebar-foot"><button class="ghost" id="logoutBtn">退出登录</button></div>
@@ -2342,11 +2648,21 @@ function adminAppPage() {
 <p class="muted" id="rateNote" style="margin:12px 2px 0"></p></div>
 <div class="group-title dash-g-inv">库存</div>
 <div class="card flush dash-inventory"><div id="inventory"></div></div>
-<div class="group-title dash-g-trend">近 30 天趋势</div>
-<div class="card dash-trend"><div class="legend"><span><span class="dot" style="background:var(--primary)"></span>每日激活</span>
-<span><span class="dot" style="background:var(--green)"></span>每日收入</span></div>
-<div class="bars" id="trendAct"></div><div class="bars" id="trendRev"></div>
-<p class="muted" id="trendSummary" style="margin:12px 2px 0"></p></div>
+<div class="group-title dash-g-cmp">周期对比</div>
+<div class="card dash-cmp"><div class="cmp-grid" id="periodCmp"></div>
+<p class="muted" style="margin:12px 0 0">收入为已收款订单毛额；涨跌与上一周期比。</p></div>
+<div class="group-title dash-g-funnel">转化与套餐占比</div>
+<div class="card dash-funnel"><div id="funnelBox"></div>
+<div style="height:14px"></div><div id="planDonut"></div></div>
+<div class="group-title dash-g-trend">趋势</div>
+<div class="card dash-trend"><div class="row" style="align-items:center">
+<div class="seg" id="trendSeg"><button data-days="7">近 7 天</button><button data-days="30" class="on">近 30 天</button></div>
+</div><div class="chart-wrap" id="trendChart"></div>
+<div class="chart-legend"><span><span class="dot" style="background:#007AFF"></span>每日激活（个）</span>
+<span><span class="dot" style="background:#34C759"></span>每日收入（元）</span></div>
+<p class="muted" id="trendSummary" style="margin:10px 0 0"></p></div>
+<div class="group-title dash-g-activity">最近动态</div>
+<div class="card flush dash-activity"><div id="recentActivity"></div></div>
 <div class="group-title dash-g-recent">最近订单</div>
 <div class="card flush dash-recent"><div id="recentOrders"></div></div>
 </section>
@@ -2384,22 +2700,37 @@ function adminAppPage() {
 <div class="field"><label>状态</label><select id="fStatus"><option value="">全部状态</option>
 <option value="unused">未激活</option><option value="used">已激活</option>
 <option value="expired">已过期</option><option value="revoked">已作废</option></select></div></div>
-<div class="field"><label>搜索</label><input id="fQ" placeholder="后四位 / 设备 / 订单号 / 批次"></div>
+<div class="fields"><div class="field"><label>搜索</label><input id="fQ" placeholder="后四位 / 设备 / 订单号 / 批次"></div>
+<div class="field"><label>批次</label><input id="fBatch" placeholder="输入批次号精确筛选"></div></div>
 <div class="row"><button id="searchCodesBtn">查询</button>
 <button class="ghost" id="exportBtn">导出 CSV</button>
 <button class="danger" id="revokeBatchBtn">整批作废</button></div></div>
-<div class="card flush"><div id="codesList"></div></div>
+<div class="card flush"><div class="bulk-bar" id="bulkBar">
+<span class="bulk-n" id="bulkN"></span>
+<button class="danger small" id="bulkRevokeBtn">作废选中</button>
+<button class="ghost small" id="bulkExportBtn">导出选中</button>
+<button class="ghost small" id="bulkClearBtn">取消选择</button></div>
+<div id="codesList"></div></div>
 </section>
 
 <section id="tab-orders" style="display:none">
 <div class="group-title">筛选</div>
 <div class="card"><div class="field"><label>搜索</label>
 <input id="orderQ" placeholder="订单号 / 买家昵称"></div>
-<div class="field"><label>状态</label><select id="orderFilter">
+<div class="fields"><div class="field"><label>状态</label><select id="orderFilter">
 <option value="all">全部</option><option value="unmatched">未关联码</option>
 <option value="unactivated">已发码未激活</option>
-<option value="activated">已激活</option></select></div>
+<option value="activated">已激活</option>
+<option value="refunded">已标记退款</option></select></div>
+<div class="field"><label>套餐</label><select id="orderPlan">
+<option value="">全部套餐</option><option value="monthly">月付</option>
+<option value="yearly">年付</option><option value="quarterly">季付</option>
+<option value="lifetime">终身</option><option value="gift">赠送</option>
+<option value="promo">活动</option><option value="trial">试用</option></select></div></div>
 <button id="searchOrdersBtn" style="width:100%">查询订单</button></div>
+<div class="group-title">对账汇总（当前筛选）</div>
+<div class="card"><div class="grid" id="orderSummary"></div>
+<p class="muted" style="margin:12px 0 0">手续费与到手为按爱发电 6% 估算，实际以爱发电结算为准。</p></div>
 <div class="group-title">订单列表</div>
 <div class="card flush"><div id="ordersList"></div></div>
 </section>
@@ -2411,7 +2742,10 @@ function adminAppPage() {
 <option value="last4">按激活码后四位</option></select></div>
 <div class="field"><label>查询内容</label>
 <input id="entQ" placeholder="输入 device_id 或后四位"></div>
-<button id="entBtn" style="width:100%">查询权益</button></div>
+<button id="entBtn" style="width:100%">查询权益</button>
+<div style="height:14px"></div>
+<div class="seg" id="entSeg"><button data-filter="expiring">7 天内到期</button><button data-filter="active">当前有效</button><button data-filter="expired">已过期</button></div>
+</div>
 <div id="entResult"></div>
 </section>
 
@@ -2449,11 +2783,27 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 </section>
 
 <section id="tab-audit" style="display:none">
+<div class="group-title">筛选</div>
+<div class="card"><div class="fields">
+<div class="field"><label>操作类型</label><select id="auditAction"><option value="">全部类型</option></select></div>
+<div class="field"><label>搜索</label><input id="auditQ" placeholder="目标 / 详情关键词"></div></div>
+<button id="auditSearchBtn" style="width:100%">查询</button></div>
 <div class="group-title">最近操作</div>
 <div class="card flush"><div id="auditList"></div></div>
 </section>
+
+<section id="tab-system" style="display:none">
+<div class="group-title">运行状态</div>
+<div class="card flush"><div id="systemInfo"></div></div>
+<div class="group-title">数据导出</div>
+<div class="card">
+<div class="row"><button id="backupBtn">下载全量备份 JSON</button>
+<button class="ghost" id="sysExportBtn">导出激活码 CSV</button></div>
+<p class="muted" style="margin:12px 0 0">备份含应用、套餐、激活码（只有哈希，还原不出原文）、订单与审计记录，不含任何密钥。建议定期下载一份存好。</p></div>
+</section>
 </main>
 </div></div>
+<div class="modal-scrim" id="modalScrim"><div class="modal-box" id="modalBox"></div></div>
 <script>
 var lastGenerated = null;
 var currentApp = 'all';
@@ -2550,10 +2900,50 @@ function renderAppsList() {
       esc(a.platform || '-') + '<br>月付 ' + money(monthly.price_cny) + ' / ' +
       (monthly.duration_days || '-') + ' 天 · 年付 ' + money(yearly.price_cny) +
       ' / ' + (yearly.duration_days || '-') + ' 天<br>' +
-      esc(a.afdian_url || '未填爱发电链接') + '</div>' +
+      esc(a.afdian_url || '未填爱发电链接') + '<br>库存 ' +
+      ((a.stats || {}).unused || 0) + ' 个未用 · 已激活 ' +
+      ((a.stats || {}).activated || 0) + ' · 当前有效 ' +
+      ((a.stats || {}).active_entitlements || 0) + ' · 收入 ' +
+      money((a.stats || {}).revenue_cny) + '（' + ((a.stats || {}).orders || 0) +
+      ' 单）</div>' +
       '<div class="item-actions"><button class="ghost small" data-edit-app="' +
-      esc(a.id) + '">编辑</button></div></div>';
+      esc(a.id) + '">编辑</button>' +
+      '<button class="ghost small" data-toggle-app="' + esc(a.id) + '">' +
+      (a.status === 'disabled' ? '启用' : '停用') + '</button></div></div>';
   }).join('') : emptyBox(q ? '没有匹配的应用。' : '暂无应用。');
+  box.querySelectorAll('[data-toggle-app]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var a = appsCache.filter(function (x) {
+        return x.id === btn.getAttribute('data-toggle-app');
+      })[0];
+      if (!a) return;
+      var disabling = a.status !== 'disabled';
+      if (!await confirmBox(disabling ? '停用 ' + a.name + '？' : '启用 ' + a.name + '？',
+        disabling ? '停用后该应用的激活码不能再激活，已开通权益不受影响。'
+          : '启用后该应用的激活码可以正常激活。',
+        disabling ? '确认停用' : '确认启用')) return;
+      var monthly = (a.plans || []).filter(function (x) { return x.plan === 'monthly'; })[0] || {};
+      var yearly = (a.plans || []).filter(function (x) { return x.plan === 'yearly'; })[0] || {};
+      await api('/admin/apps', { method: 'POST', body: JSON.stringify({
+        id: a.id, name: a.name, package_name: a.package_name,
+        platform: a.platform, afdian_url: a.afdian_url,
+        announcement: a.announcement, min_app_version: a.min_app_version,
+        status: disabling ? 'disabled' : 'active',
+        plans: [
+          { plan: 'monthly', price_cny: monthly.price_cny,
+            price_display: monthly.price_display,
+            duration_days: monthly.duration_days || 31,
+            purchasable: monthly.purchasable !== false,
+            afdian_plan_id: monthly.afdian_plan_id },
+          { plan: 'yearly', price_cny: yearly.price_cny,
+            price_display: yearly.price_display,
+            duration_days: yearly.duration_days || 365,
+            purchasable: yearly.purchasable !== false,
+            afdian_plan_id: yearly.afdian_plan_id },
+        ] }) });
+      await loadApps(); loadDash();
+    });
+  });
   box.querySelectorAll('[data-edit-app]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var a = appsCache.filter(function (x) {
@@ -2627,6 +3017,116 @@ function barsHtml(days, key) {
       '" style="height:' + h + '%" title="' + d.date + ' ' + d[key] + '"></div>';
   }).join('');
 }
+var modalResolve = null;
+function closeModal() {
+  document.getElementById('modalScrim').classList.remove('open');
+  if (modalResolve) { var r = modalResolve; modalResolve = null; r(false); }
+}
+function openModal(html) {
+  document.getElementById('modalBox').innerHTML = html;
+  document.getElementById('modalScrim').classList.add('open');
+}
+function confirmBox(title, sub, okText) {
+  return new Promise(function (resolve) {
+    modalResolve = resolve;
+    openModal('<h3>' + esc(title) + '</h3><p class="modal-sub">' + esc(sub) +
+      '</p><div class="modal-actions"><button class="ghost" id="mCancel">取消</button>' +
+      '<button id="mOk">' + esc(okText || '确认') + '</button></div>');
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.getElementById('mOk').addEventListener('click', function () {
+      document.getElementById('modalScrim').classList.remove('open');
+      var r = modalResolve; modalResolve = null; if (r) r(true);
+    });
+  });
+}
+function detailModal(title, rows, actionsHtml) {
+  openModal('<h3>' + esc(title) + '</h3><div>' + rows.map(function (r) {
+    return '<div class="kv"><span class="k">' + esc(r[0]) + '</span>' +
+      '<span class="v">' + esc(r[1]) + '</span></div>';
+  }).join('') + '</div>' + (actionsHtml || '') +
+  '<div class="modal-actions"><button class="ghost" id="mClose">关闭</button></div>');
+  document.getElementById('mClose').addEventListener('click', closeModal);
+}
+function trendChart(days) {
+  var W = 720, H = 240, L = 44, R = 44, T = 18, B = 34;
+  var iw = W - L - R, ih = H - T - B;
+  var maxA = 1, maxR = 1;
+  days.forEach(function (d) {
+    if (d.activations > maxA) maxA = d.activations;
+    if (d.revenue_cny > maxR) maxR = d.revenue_cny;
+  });
+  var step = days.length > 1 ? iw / (days.length - 1) : iw;
+  var bw = Math.max(4, Math.min(22, step * 0.55));
+  var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="趋势图">';
+  for (var g = 0; g <= 3; g++) {
+    var y = T + ih - ih * g / 3;
+    out += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y +
+      '" stroke="rgba(142,142,147,.25)" stroke-width="1"/>' +
+      '<text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#8E8E93" text-anchor="end">' +
+      Math.round(maxA * g / 3) + '</text>' +
+      '<text x="' + (W - R + 6) + '" y="' + (y + 4) + '" font-size="11" fill="#8E8E93">' +
+      Math.round(maxR * g / 3) + '</text>';
+  }
+  days.forEach(function (d, i) {
+    var x = L + step * i;
+    var bh = d.revenue_cny / maxR * ih;
+    out += '<rect x="' + (x - bw / 2) + '" y="' + (T + ih - bh) + '" width="' + bw +
+      '" height="' + Math.max(bh, d.revenue_cny > 0 ? 3 : 0) + '" rx="3" fill="#34C759" opacity=".75">' +
+      '<title>' + d.date + ' 收入 ¥' + d.revenue_cny + '</title></rect>';
+    if (i % Math.ceil(days.length / 6) === 0 || i === days.length - 1) {
+      out += '<text x="' + x + '" y="' + (H - 10) + '" font-size="11" fill="#8E8E93" text-anchor="middle">' +
+        d.date.slice(5) + '</text>';
+    }
+  });
+  var pts = days.map(function (d, i) {
+    return (L + step * i) + ',' + (T + ih - d.activations / maxA * ih);
+  }).join(' ');
+  out += '<polyline points="' + pts + '" fill="none" stroke="#007AFF" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+  days.forEach(function (d, i) {
+    if (days.length <= 7 || d.activations > 0) {
+      out += '<circle cx="' + (L + step * i) + '" cy="' +
+        (T + ih - d.activations / maxA * ih) + '" r="3.5" fill="#007AFF">' +
+        '<title>' + d.date + ' 激活 ' + d.activations + ' 个</title></circle>';
+    }
+  });
+  return out + '</svg>';
+}
+function donutChart(items) {
+  var total = items.reduce(function (a, x) { return a + x.value; }, 0);
+  if (!total) return emptyBox('暂无数据。');
+  var cx = 80, cy = 80, r = 62, sw = 26, acc = -Math.PI / 2, out = '';
+  items.forEach(function (x) {
+    if (!x.value) return;
+    var frac = x.value / total;
+    var a0 = acc, a1 = acc + frac * Math.PI * 2;
+    acc = a1;
+    if (frac >= 0.999) {
+      out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' +
+        x.color + '" stroke-width="' + sw + '"/>';
+      return;
+    }
+    var large = frac > 0.5 ? 1 : 0;
+    out += '<path d="M ' + (cx + r * Math.cos(a0)) + ' ' + (cy + r * Math.sin(a0)) +
+      ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + (cx + r * Math.cos(a1)) + ' ' +
+      (cy + r * Math.sin(a1)) + '" fill="none" stroke="' + x.color +
+      '" stroke-width="' + sw + '"><title>' + esc(x.label) + ' ' + x.value + '</title></path>';
+  });
+  var legend = items.map(function (x) {
+    var pct = total ? Math.round(x.value / total * 100) : 0;
+    return '<div class="dl-row"><span class="dot" style="background:' + x.color +
+      '"></span>' + esc(x.label) + '<span class="dl-val">' + x.value +
+      ' 个 · ' + pct + '%</span></div>';
+  }).join('');
+  return '<div class="donut-row"><svg viewBox="0 0 160 160" width="160" height="160">' +
+    out + '<text x="80" y="76" font-size="22" font-weight="700" fill="currentColor" text-anchor="middle">' +
+    total + '</text><text x="80" y="96" font-size="12" fill="#8E8E93" text-anchor="middle">激活码总数</text></svg>' +
+    '<div class="donut-legend">' + legend + '</div></div>';
+}
+function pctDelta(cur, prev) {
+  if (!prev) return cur ? '上期为 0' : '与上期持平';
+  var d = Math.round((cur - prev) / prev * 100);
+  return (d >= 0 ? '涨 ' : '跌 ') + Math.abs(d) + '%';
+}
 function orderRow(o) {
   var state = !o.matched
     ? '<span class="tag red">未关联码</span>'
@@ -2635,14 +3135,23 @@ function orderRow(o) {
       : o.code_status === 'revoked'
         ? '<span class="tag red">已作废</span>'
         : '<span class="tag orange">已发码未激活</span>';
+  var ageDays = Math.floor((Date.now() - Date.parse(o.order_time)) / 86400000);
+  var remind = o.matched && !o.activated && !o.refunded && ageDays >= 1
+    ? ' · 已发码 ' + ageDays + ' 天未激活' : '';
   return '<div class="item"><div class="item-top"><div class="item-title">' +
     esc(o.buyer_name || '未知买家') + ' · ' + esc(o.app_id || 'todays') + ' · ' +
     planName(o.internal_plan || o.code_plan) + ' ' + money(o.total_amount) +
-    '</div>' + state + '</div><div class="item-sub">' + fmtTime(o.order_time) +
+    '</div>' + (o.refunded ? '<span class="tag gray">已标记退款</span>' : state) +
+    '</div><div class="item-sub">' + fmtTime(o.order_time) +
     ' · 订单 ' + esc(o.out_trade_no) + '<br>发出码 ' +
     (o.code_last4 ? '****' + esc(o.code_last4) : '未关联') +
     ' · 设备 ' + esc(o.device_id || '-') + ' · 到期 ' +
-    fmtTime(o.expires_at) + '</div></div>';
+    fmtTime(o.expires_at) + remind + '</div>' +
+    '<div class="item-actions"><button class="ghost small" data-order-detail="' +
+    esc(o.out_trade_no) + '">详情</button>' +
+    '<button class="ghost small" data-order-refund="' + esc(o.out_trade_no) +
+    '" data-refunded="' + (o.refunded ? '1' : '') + '">' +
+    (o.refunded ? '取消退款标记' : '标记退款') + '</button></div></div>';
 }
 function ordersTable(orders) {
   if (!orders.length) return emptyBox('暂无订单，配置爱发电凭据后点“立即同步”。');
@@ -2716,15 +3225,69 @@ async function loadDash() {
           '<div class="sr-sub">爱发电待发 ' + inv.afdian_pending +
           ' · 本地未上架 ' + inv.local_unlisted + '</div></div>' +
           (low ? '<span class="tag red">低库存</span>' : '') +
-          '<div class="sr-value"><b>' + inv.unused + '</b> 个未用</div></div>';
+          '<div class="sr-value"><b>' + inv.unused + '</b> 个未用' +
+          (low ? '<br><button class="ghost small" data-restock-plan="' + p +
+            '" style="margin-top:6px">去补码</button>' : '') + '</div></div>' +
+          '<div class="health-track"><div class="health-fill" style="width:' +
+          Math.min(100, inv.unused / Math.max(1, s.low_stock_threshold * 2) * 100) +
+          '%;background:' + (low ? '#FF3B30' : c) + '"></div></div>';
       }).join('') +
     '<p class="muted" style="padding:10px 0 6px">爱发电待发为估算：已补货但未关联订单的未用码，同步滞后时可能偏高。</p>';
-  document.getElementById('trendAct').innerHTML = barsHtml(s.trends.days, 'activations');
-  document.getElementById('trendRev').innerHTML = barsHtml(s.trends.days, 'revenue_cny');
   document.getElementById('trendSummary').textContent =
     '近 7 天激活 ' + s.trends.last_7d.activations + '、订单 ' + s.trends.last_7d.orders +
     '；近 30 天激活 ' + s.trends.last_30d.activations + '、订单 ' + s.trends.last_30d.orders + '。';
+  var per = s.periods || {};
+  function cmpCard(title, cur, prev) {
+    if (!cur) return '';
+    var cls = cur.revenue_cny >= (prev ? prev.revenue_cny : 0) ? 'up' : 'down';
+    return '<div class="cmp"><div class="cmp-t">' + title + '</div>' +
+      '<div class="cmp-n">' + money(cur.revenue_cny) + '</div>' +
+      '<div class="cmp-d">' + cur.orders + ' 单 · 激活 ' + cur.activations +
+      ' · <span class="' + cls + '">' +
+      pctDelta(cur.revenue_cny, prev ? prev.revenue_cny : 0) + '</span></div></div>';
+  }
+  document.getElementById('periodCmp').innerHTML =
+    cmpCard('今日（比昨日）', per.today, per.yesterday) +
+    cmpCard('近 7 天（比前 7 天）', per.last_7d, per.prev_7d) +
+    cmpCard('本月（比上月）', per.this_month, per.prev_month);
+  var fn = s.funnel || {};
+  var funnelRows = [['生成', fn.generated, '#7AA5D2'], ['已发出', fn.issued, '#F2C94C'],
+    ['已激活', fn.activated, '#7FB685'], ['当前有效', fn.active, '#007AFF']];
+  var fMax = Math.max(1, fn.generated || 0);
+  document.getElementById('funnelBox').innerHTML = funnelRows.map(function (r) {
+    var pct = fn.generated ? Math.round((r[1] || 0) / fn.generated * 100) : 0;
+    return '<div class="funnel-row"><span>' + r[0] + '</span>' +
+      '<span class="funnel-track"><span class="funnel-fill" style="display:block;width:' +
+      Math.max(2, (r[1] || 0) / fMax * 100) + '%;background:' + r[2] + '"></span></span>' +
+      '<span class="funnel-val">' + (r[1] || 0) + ' · ' + pct + '%</span></div>';
+  }).join('');
+  document.getElementById('planDonut').innerHTML = donutChart(
+    ['monthly', 'yearly', 'quarterly', 'lifetime', 'gift', 'promo', 'trial']
+      .map(function (pl, i) {
+        var b = s.by_plan[pl] || {};
+        return { label: planName(pl), color: MOOD_COLORS[i % MOOD_COLORS.length],
+          value: (b.unused || 0) + (b.used || 0) + (b.revoked || 0) };
+      }).filter(function (x) { return x.value > 0; }));
+  window._trendDays = s.trends.days;
+  var segBtn = document.querySelector('#trendSeg button.on');
+  var showDays = segBtn ? Number(segBtn.getAttribute('data-days')) : 30;
+  document.getElementById('trendChart').innerHTML =
+    trendChart(s.trends.days.slice(-showDays));
+  var actNames = { generate: '生成激活码', revoke: '作废激活码',
+    revoke_batch: '整批作废', revoke_selected: '批量作废', unbind: '解绑权益',
+    extend: '手动延期', sync: '同步爱发电', restock: '补货到爱发电',
+    export: '导出激活码', backup_export: '导出备份', app_create: '新建应用',
+    app_update: '编辑应用', order_refund: '标记退款',
+    order_refund_cancel: '取消退款标记', login_success: '管理员登录' };
+  document.getElementById('recentActivity').innerHTML =
+    (s.recent_activity || []).length ? s.recent_activity.map(function (a) {
+      return '<div class="item"><div class="item-top"><span class="activity-dot"></span>' +
+        '<div class="item-title">' + esc(actNames[a.action] || a.action) + '</div>' +
+        '<span class="tag gray">' + fmtTime(a.created_at) + '</span></div>' +
+        '<div class="item-sub">' + esc(a.detail || a.target || '') + '</div></div>';
+    }).join('') : emptyBox('暂无动态。');
   document.getElementById('recentOrders').innerHTML = ordersTable(s.recent_orders);
+  bindOrderActions(document.getElementById('recentOrders'), s.recent_orders);
 }
 async function loadCodes() {
   var params = new URLSearchParams();
@@ -2734,11 +3297,16 @@ async function loadCodes() {
   if (plan) params.set('plan', plan);
   if (status) params.set('status', status);
   if (q) params.set('q', q);
+  var batch = document.getElementById('fBatch').value.trim();
+  if (batch) params.set('batch_id', batch);
   params.set('limit', '100');
   if (currentApp !== 'all') params.set('app', currentApp);
   var r = await api('/admin/codes?' + params.toString());
+  window._codesCache = r.data.codes;
   var rows = r.data.codes.map(function (c) {
-    return '<div class="item"><div class="item-top"><div class="item-title">' +
+    return '<div class="item"><div class="item-top">' +
+      '<input type="checkbox" class="code-check" data-code-check="' + c.id + '">' +
+      '<div class="item-title">' +
       planName(c.plan) + ' ****' + esc(c.code_last4 || '????') + '</div>' +
       statusTag(c) + '</div><div class="item-sub">应用 ' + esc(c.app_id || 'todays') +
       ' · 批次 ' +
@@ -2747,6 +3315,9 @@ async function loadCodes() {
       esc(c.device_id || '-') + ' · 到期 ' + fmtTime(c.expires_at) +
       ' · 转移 ' + c.transfer_count + ' 次</div>' +
       '<div class="item-actions">' +
+      '<button class="ghost small" data-code-detail="' + c.id + '">详情</button>' +
+      '<button class="ghost small" data-code-copy="' + esc(c.code_last4 || '') +
+      '">复制后四位</button>' +
       '<button class="danger small" data-revoke="' + c.id + '">作废</button>' +
       (c.device_id ? '<button class="ghost small" data-unbind="' + c.id +
         '">解绑</button>' : '') + '</div></div>';
@@ -2755,11 +3326,68 @@ async function loadCodes() {
     '<p class="count-line" style="padding-top:10px">共 ' + r.data.total +
     ' 个，显示前 100</p>' + (rows || emptyBox('没有符合条件的激活码。'));
   bindCodeActions(document.getElementById('codesList'));
+  updateBulkBar();
+}
+function selectedCodeIds() {
+  return Array.prototype.map.call(
+    document.querySelectorAll('[data-code-check]:checked'),
+    function (el) { return el.getAttribute('data-code-check'); });
+}
+function updateBulkBar() {
+  var n = selectedCodeIds().length;
+  var bar = document.getElementById('bulkBar');
+  if (!bar) return;
+  bar.classList.toggle('show', n > 0);
+  document.getElementById('bulkN').textContent = '已选 ' + n + ' 个';
 }
 function bindCodeActions(root) {
+  root.querySelectorAll('[data-code-check]').forEach(function (el) {
+    el.addEventListener('change', updateBulkBar);
+  });
+  root.querySelectorAll('[data-code-detail]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var c = (window._codesCache || []).filter(function (x) {
+        return x.id === btn.getAttribute('data-code-detail');
+      })[0];
+      if (!c) return;
+      detailModal(planName(c.plan) + ' ****' + (c.code_last4 || '????'), [
+        ['应用', c.app_id || 'todays'], ['状态', c.display_status || c.status],
+        ['时长', c.duration_days + ' 天'], ['批次', c.batch_id || '-'],
+        ['渠道', c.channel || '-'], ['生成时间', fmtTime(c.created_at)],
+        ['激活时间', fmtTime(c.activated_at)], ['到期时间', fmtTime(c.expires_at)],
+        ['未用过期', fmtTime(c.expires_unused_at)],
+        ['绑定设备', c.device_id || '-'], ['关联订单', c.order_no || '-'],
+        ['转移次数', c.transfer_count + ' 次'],
+        ['最近转移', fmtTime(c.last_transfer_at)],
+        ['补货时间', fmtTime(c.restocked_at)],
+        ['作废时间', fmtTime(c.revoked_at)],
+      ], '<p class="muted" style="margin:14px 0 0">数据库只存哈希，原文生成时只显示一次，这里看不到完整激活码。</p>');
+    });
+  });
+  root.querySelectorAll('[data-code-copy]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      try { await navigator.clipboard.writeText(btn.getAttribute('data-code-copy')); }
+      catch (e) { /* 剪贴板不可用时忽略 */ }
+      btn.textContent = '已复制';
+      setTimeout(function () { btn.textContent = '复制后四位'; }, 1200);
+    });
+  });
+  root.querySelectorAll('[data-extend]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var days = Number(btn.getAttribute('data-days'));
+      if (!await confirmBox('延期 ' + days + ' 天',
+        '到期日往后加 ' + days + ' 天，已过期的从今天起算。', '确认延期')) return;
+      await api('/admin/codes/extend', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-extend'), days: days }) });
+      loadDash();
+      var seg = document.querySelector('#entSeg button.on');
+      if (seg) loadEntList(seg.getAttribute('data-filter'));
+    });
+  });
   root.querySelectorAll('[data-revoke]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
-      if (!confirm('确认作废这个激活码？已激活的权益会立即失效（退款处理用）。')) return;
+      if (!await confirmBox('作废这个激活码？',
+        '已激活的权益会立即失效，退款处理时用这个。', '确认作废')) return;
       await api('/admin/codes/revoke', { method: 'POST',
         body: JSON.stringify({ id: btn.getAttribute('data-revoke') }) });
       loadCodes(); loadDash();
@@ -2767,10 +3395,47 @@ function bindCodeActions(root) {
   });
   root.querySelectorAll('[data-unbind]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
-      if (!confirm('确认解绑该权益？原设备将失效，用户凭激活码在新设备重新绑定（不加时长）。')) return;
+      if (!await confirmBox('解绑该权益？',
+        '原设备将失效，用户凭激活码在新设备重新绑定，不加时长。', '确认解绑')) return;
       await api('/admin/codes/unbind', { method: 'POST',
         body: JSON.stringify({ id: btn.getAttribute('data-unbind') }) });
       loadCodes(); loadDash();
+    });
+  });
+}
+function bindOrderActions(root, orders) {
+  if (!root) return;
+  root.querySelectorAll('[data-order-detail]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var o = (orders || []).filter(function (x) {
+        return x.out_trade_no === btn.getAttribute('data-order-detail');
+      })[0];
+      if (!o) return;
+      detailModal('订单详情', [
+        ['买家', o.buyer_name || '未知买家'], ['应用', o.app_id || 'todays'],
+        ['套餐', planName(o.internal_plan || o.code_plan)],
+        ['金额', money(o.total_amount)], ['下单时间', fmtTime(o.order_time)],
+        ['订单号', o.out_trade_no], ['爱发电方案', o.plan_title || o.plan_id || '-'],
+        ['购买月数', o.month == null ? '-' : o.month],
+        ['发出码', o.code_last4 ? '****' + o.code_last4 : '未关联'],
+        ['激活状态', o.activated ? '已激活' : o.matched ? '已发码未激活' : '未关联码'],
+        ['绑定设备', o.device_id || '-'], ['到期时间', fmtTime(o.expires_at)],
+        ['退款标记', o.refunded ? '已标记退款' : '无'],
+        ['来源', o.source || '-'],
+      ]);
+    });
+  });
+  root.querySelectorAll('[data-order-refund]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var refunded = btn.getAttribute('data-refunded') === '1';
+      if (!await confirmBox(refunded ? '取消退款标记？' : '标记为已退款？',
+        refunded ? '取消后订单恢复正常显示。'
+          : '只是后台标记，方便对账；要停用权益请到激活码页作废对应码。',
+        refunded ? '取消标记' : '标记退款')) return;
+      await api('/admin/orders/refund', { method: 'POST',
+        body: JSON.stringify({ out_trade_no: btn.getAttribute('data-order-refund'),
+          refunded: !refunded }) });
+      loadOrders(); loadDash();
     });
   });
 }
@@ -2779,13 +3444,83 @@ async function loadOrders() {
   var q = document.getElementById('orderQ').value.trim();
   if (q) params.set('q', q);
   params.set('filter', document.getElementById('orderFilter').value);
+  var plan = document.getElementById('orderPlan').value;
+  if (plan) params.set('plan', plan);
   if (currentApp !== 'all') params.set('app', currentApp);
   params.set('limit', '100');
   var r = await api('/admin/orders?' + params.toString());
+  var sm = r.data.summary || {};
+  document.getElementById('orderSummary').innerHTML =
+    statCard(money(sm.gross_cny), '筛选内毛收入 · ' + (sm.count || 0) + ' 单', 2, true) +
+    statCard(money(sm.fee_estimate_cny), '手续费估算', 5) +
+    statCard(money(sm.net_estimate_cny), '预计到手', 1) +
+    statCard(sm.unactivated || 0, '已发码未激活', 0) +
+    statCard(sm.refunded || 0, '已标记退款', 4);
   document.getElementById('ordersList').innerHTML = ordersTable(r.data.orders);
+  bindOrderActions(document.getElementById('ordersList'), r.data.orders);
+}
+async function loadEntList(filter) {
+  var box = document.getElementById('entResult');
+  var r = await api(withApp('/admin/entitlements?type=list&filter=' + filter));
+  var titles = { expiring: '7 天内到期', active: '当前有效', expired: '已过期' };
+  box.innerHTML = '<div class="group-title">' + titles[filter] + '（' +
+    r.data.results.length + '）</div><div class="card flush">' +
+    (r.data.results.length ? r.data.results.map(function (c) {
+      return '<div class="item"><div class="item-top"><div class="item-title">' +
+        planName(c.plan) + ' ****' + esc(c.code_last4 || '????') + '</div>' +
+        statusTag(c) + '</div><div class="item-sub">应用 ' + esc(c.app_id || 'todays') +
+        ' · 设备 ' + esc(c.device_id || '-') + '<br>到期 ' + fmtTime(c.expires_at) +
+        ' · 转移 ' + c.transfer_count + ' 次</div>' +
+        '<div class="item-actions">' +
+        '<button class="ghost small" data-extend="' + c.id + '" data-days="7">延期 7 天</button>' +
+        '<button class="ghost small" data-extend="' + c.id + '" data-days="31">延期 31 天</button>' +
+        '<button class="danger small" data-revoke="' + c.id + '">作废</button>' +
+        (c.device_id ? '<button class="ghost small" data-unbind="' + c.id + '">解绑</button>' : '') +
+        '</div></div>';
+    }).join('') : emptyBox('这一类暂时没有权益。')) + '</div>';
+  bindCodeActions(box);
+}
+async function loadSystem() {
+  var r = await api('/admin/system');
+  var d = r.data;
+  var t = d.tables || {};
+  function row(title, sub, val) {
+    return '<div class="srow"><div class="sr-main"><div class="sr-title">' + title +
+      '</div><div class="sr-sub">' + sub + '</div></div>' +
+      '<div class="sr-value">' + val + '</div></div>';
+  }
+  document.getElementById('systemInfo').innerHTML =
+    row('数据库', '激活码 ' + t.codes + ' · 订单 ' + t.orders + ' · 应用 ' +
+      (t.apps == null ? '未迁移' : t.apps) + ' · 审计 ' + t.audit_log,
+      d.migrated ? '<span class="tag green">正常</span>' : '<span class="tag orange">待迁移</span>') +
+    row('爱发电同步', d.afdian.configured
+      ? '上次成功 ' + fmtTime(d.afdian.sync && d.afdian.sync.last_success_at) +
+        (d.afdian.sync && d.afdian.sync.last_error
+          ? ' · 上次失败 ' + esc(d.afdian.sync.last_error) : '')
+      : '未配置凭据，订单同步与补货不可用',
+      d.afdian.configured ? '<span class="tag green">已配置</span>' : '<span class="tag red">未配置</span>') +
+    row('定时任务', esc(d.cron), '<span class="tag gray">每小时</span>') +
+    row('低库存阈值', '未用码少于这个数时概览页提醒', '<b>' + d.low_stock_threshold + '</b> 个') +
+    row('服务器时间', '后台时间以此为准', fmtTime(d.server_time));
 }
 async function loadAudit() {
-  var r = await api(withApp('/admin/audit?limit=100'));
+  var params = new URLSearchParams();
+  params.set('limit', '100');
+  var act = document.getElementById('auditAction').value;
+  var q = document.getElementById('auditQ').value.trim();
+  if (act) params.set('action', act);
+  if (q) params.set('q', q);
+  if (currentApp !== 'all') params.set('app', currentApp);
+  var r = await api('/admin/audit?' + params.toString());
+  var sel = document.getElementById('auditAction');
+  if (sel.options.length <= 1 && r.data.actions) {
+    r.data.actions.forEach(function (a) {
+      var opt = document.createElement('option');
+      opt.value = a.action;
+      opt.textContent = a.action + '（' + a.n + '）';
+      sel.appendChild(opt);
+    });
+  }
   document.getElementById('auditList').innerHTML = r.data.audit.length
     ? r.data.audit.map(function (a) {
         return '<div class="item"><div class="item-top">' +
@@ -2802,7 +3537,7 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       b.classList.remove('on');
     });
     btn.classList.add('on');
-    ['dash', 'codes', 'orders', 'ent', 'apps', 'audit'].forEach(function (t) {
+    ['dash', 'codes', 'orders', 'ent', 'apps', 'audit', 'system'].forEach(function (t) {
       document.getElementById('tab-' + t).style.display =
         t === btn.getAttribute('data-tab') ? '' : 'none';
     });
@@ -2812,7 +3547,8 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       orders: ['订单', '爱发电订单与发码状态'],
       ent: ['权益', '按设备或后四位查询开通状态'],
       apps: ['应用', '管理合集里的全部软件与套餐'],
-      audit: ['审计', '后台关键操作记录'] };
+      audit: ['审计', '后台关键操作记录'],
+      system: ['系统', '运行状态与数据导出'] };
     document.getElementById('pageTitle').textContent = heads[tab][0];
     document.getElementById('pageSub').textContent = heads[tab][1];
     document.getElementById('topbarTitle').textContent = heads[tab][0];
@@ -2822,6 +3558,7 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
     if (tab === 'orders') loadOrders();
     if (tab === 'apps') loadApps();
     if (tab === 'audit') loadAudit();
+    if (tab === 'system') loadSystem();
   });
 });
 document.getElementById('logoutBtn').addEventListener('click', async function () {
@@ -2846,8 +3583,7 @@ document.getElementById('syncBtn').addEventListener('click', async function () {
 });
 document.getElementById('genBtn').addEventListener('click', async function () {
   var restock = document.getElementById('genRestock').checked;
-  if (restock && !confirm('将把生成的码 append 追加到爱发电对应方案的自动随机回复。' +
-      '请确认没有开启模式 B 自动发码（两者互斥）。继续？')) return;
+  if (restock && !await confirmBox('补货到爱发电？', '生成的码会追加到对应方案的自动随机回复。确认没有开启模式 B 自动发码，两者互斥。', '继续')) return;
   var body = {
     app: document.getElementById('genApp').value || 'todays',
     plan: document.getElementById('genPlan').value,
@@ -2911,7 +3647,7 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   });
   var retry = document.getElementById('retryRestock');
   if (retry) retry.addEventListener('click', async function () {
-    if (!confirm('确认把这批码 append 到爱发电自动随机回复？')) return;
+    if (!await confirmBox('补货到爱发电？', '把这批码追加到自动随机回复。', '确认补货')) return;
     var rr = await api('/admin/afdian/restock', { method: 'POST',
       body: JSON.stringify({ app: lastGenerated.app || 'todays',
         plan: lastGenerated.plan,
@@ -2928,9 +3664,13 @@ document.getElementById('exportBtn').addEventListener('click', function () {
   location.href = withApp('/admin/codes/export');
 });
 document.getElementById('revokeBatchBtn').addEventListener('click', async function () {
-  var batch = prompt('输入要整批作废的批次 batch_id（该批未作废的码全部作废）：');
-  if (!batch) return;
-  if (!confirm('确认整批作废批次 ' + batch + '？已激活权益也会失效。')) return;
+  var batch = document.getElementById('fBatch').value.trim();
+  if (!batch) {
+    await confirmBox('先填批次号', '在上面的批次输入框填要作废的批次，再点整批作废。', '知道了');
+    return;
+  }
+  if (!await confirmBox('整批作废 ' + batch + '？',
+    '该批未作废的码全部作废，已激活权益也会失效。', '确认作废')) return;
   var r = await api('/admin/codes/revoke-batch', { method: 'POST',
     body: JSON.stringify({ batch_id: batch }) });
   alert('已作废 ' + r.data.revoked + ' 个码。');
@@ -3036,6 +3776,77 @@ document.getElementById('appPanel').addEventListener('click', function (e) {
 document.addEventListener('click', closeAppPanel);
 document.getElementById('appSearch').addEventListener('input', renderAppPicker);
 document.getElementById('appsSearch').addEventListener('input', renderAppsList);
+document.getElementById('modalScrim').addEventListener('click', function (e) {
+  if (e.target === this) closeModal();
+});
+document.querySelectorAll('#trendSeg button').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('#trendSeg button').forEach(function (b) {
+      b.classList.remove('on');
+    });
+    btn.classList.add('on');
+    if (window._trendDays) {
+      document.getElementById('trendChart').innerHTML =
+        trendChart(window._trendDays.slice(-Number(btn.getAttribute('data-days'))));
+    }
+  });
+});
+document.querySelectorAll('#entSeg button').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('#entSeg button').forEach(function (b) {
+      b.classList.remove('on');
+    });
+    btn.classList.add('on');
+    loadEntList(btn.getAttribute('data-filter'));
+  });
+});
+document.getElementById('bulkClearBtn').addEventListener('click', function () {
+  document.querySelectorAll('[data-code-check]:checked').forEach(function (el) {
+    el.checked = false;
+  });
+  updateBulkBar();
+});
+document.getElementById('bulkRevokeBtn').addEventListener('click', async function () {
+  var ids = selectedCodeIds();
+  if (!ids.length) return;
+  if (!await confirmBox('作废选中的 ' + ids.length + ' 个码？',
+    '已激活的权益会立即失效。', '确认作废')) return;
+  var r = await api('/admin/codes/revoke-ids', { method: 'POST',
+    body: JSON.stringify({ ids: ids }) });
+  await confirmBox('已作废 ' + r.data.revoked + ' 个', '', '知道了');
+  loadCodes(); loadDash();
+});
+document.getElementById('bulkExportBtn').addEventListener('click', function () {
+  var ids = selectedCodeIds();
+  var rows = (window._codesCache || []).filter(function (c) {
+    return ids.indexOf(c.id) >= 0;
+  });
+  var csv = 'app_id,plan,code_last4,status,batch_id,channel,device_id,expires_at\\n' +
+    rows.map(function (c) {
+      return [c.app_id, c.plan, c.code_last4, c.display_status || c.status,
+        c.batch_id, c.channel, c.device_id, c.expires_at]
+        .map(function (v) { return v == null ? '' : v; }).join(',');
+    }).join('\\n');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'selected-codes.csv'; a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.getElementById('auditSearchBtn').addEventListener('click', loadAudit);
+document.getElementById('backupBtn').addEventListener('click', function () {
+  location.href = '/admin/backup';
+});
+document.getElementById('sysExportBtn').addEventListener('click', function () {
+  location.href = withApp('/admin/codes/export');
+});
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest ? e.target.closest('[data-restock-plan]') : null;
+  if (!btn) return;
+  document.querySelector('[data-tab="codes"]').click();
+  document.getElementById('genPlan').value = btn.getAttribute('data-restock-plan');
+  document.getElementById('genRestock').checked = true;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 loadApps().then(loadDash);
 </script></body></html>`;
 }
@@ -3163,6 +3974,21 @@ async function routeAdmin(request, env, nowMs, path, method, fetchFn, deps) {
   }
   if (path === '/admin/codes/revoke-batch' && method === 'POST') {
     return handleAdminRevokeBatch(request, env, nowMs);
+  }
+  if (path === '/admin/codes/revoke-ids' && method === 'POST') {
+    return handleAdminRevokeIds(request, env, nowMs);
+  }
+  if (path === '/admin/codes/extend' && method === 'POST') {
+    return handleAdminExtend(request, env, nowMs);
+  }
+  if (path === '/admin/orders/refund' && method === 'POST') {
+    return handleAdminOrderRefund(request, env, nowMs);
+  }
+  if (path === '/admin/system' && method === 'GET') {
+    return handleAdminSystem(env, nowMs);
+  }
+  if (path === '/admin/backup' && method === 'GET') {
+    return handleAdminBackup(request, env, nowMs);
   }
   if (path === '/admin/codes/unbind' && method === 'POST') {
     return handleAdminUnbind(request, env, nowMs);
