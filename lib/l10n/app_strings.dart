@@ -346,6 +346,49 @@ class AppStrings {
       _s('pluginRunLogError').replaceAll('{e}', '$e');
   String pluginApiFailed(Object e) =>
       _s('pluginApiFailed').replaceAll('{e}', '$e');
+
+  // ---- 订阅付费 ----
+  String get subscription => _s('subscription');
+  String get paywallTitle => _s('paywallTitle');
+  String get paywallSubtitleTrial => _s('paywallSubtitleTrial');
+  String trialDaysLeft(int n) =>
+      _s('trialDaysLeft').replaceAll('{n}', '$n');
+  String get trialEndedSubtitle => _s('trialEndedSubtitle');
+  String get subscribedSubtitle => _s('subscribedSubtitle');
+  String subscriptionExpiresOn(String date) =>
+      _s('subscriptionExpiresOn').replaceAll('{date}', date);
+  String get developerModeOn => _s('developerModeOn');
+  String get developerModeEnabled => _s('developerModeEnabled');
+  String get developerModeDisabled => _s('developerModeDisabled');
+  String get planMonthly => _s('planMonthly');
+  String get planYearly => _s('planYearly');
+  String pricePerMonth(String price) =>
+      _s('pricePerMonth').replaceAll('{price}', price);
+  String pricePerYear(String price) =>
+      _s('pricePerYear').replaceAll('{price}', price);
+  String get yearlyBadge => _s('yearlyBadge');
+  String get subscribeNow => _s('subscribeNow');
+  String get startTrial => _s('startTrial');
+  String get continueUsing => _s('continueUsing');
+  String get enterReadOnly => _s('enterReadOnly');
+  String get restorePurchase => _s('restorePurchase');
+  String get subscriptionTerms => _s('subscriptionTerms');
+  String get paywallFeatureWrite => _s('paywallFeatureWrite');
+  String get paywallFeatureMood => _s('paywallFeatureMood');
+  String get paywallFeatureExtras => _s('paywallFeatureExtras');
+  String get paywallFeatureLocal => _s('paywallFeatureLocal');
+  String get purchaseSuccess => _s('purchaseSuccess');
+  String get purchaseCancelled => _s('purchaseCancelled');
+  String get purchaseFailed => _s('purchaseFailed');
+  String get purchasePending => _s('purchasePending');
+  String get restoreDone => _s('restoreDone');
+  String get restoreNone => _s('restoreNone');
+  String get storeUnavailable => _s('storeUnavailable');
+  String get readOnlyBanner => _s('readOnlyBanner');
+  String trialEndingBanner(int n) =>
+      _s('trialEndingBanner').replaceAll('{n}', '$n');
+  String get viewSubscription => _s('viewSubscription');
+  String get readOnlyLocked => _s('readOnlyLocked');
 }
 
 class _AppStringsDelegate extends LocalizationsDelegate<AppStrings> {
@@ -617,6 +660,43 @@ const Map<String, String> _zhMap = {
   'pluginRunLogDone': '运行完成',
   'pluginRunLogError': '运行异常：{e}',
   'pluginApiFailed': 'API 调用失败：{e}',
+  'subscription': 'Todays 订阅',
+  'paywallTitle': '继续记录你的每一天',
+  'paywallSubtitleTrial': '7 天免费试用，全功能开放。试用结束前订阅，不会中断你的记录。',
+  'trialDaysLeft': '免费试用还剩 {n} 天',
+  'trialEndedSubtitle': '免费试用已结束。订阅后恢复全部功能；不订阅也可以只读查看和导出你的日记。',
+  'subscribedSubtitle': '你已订阅，全部功能开放。',
+  'subscriptionExpiresOn': '当前周期到 {date}',
+  'developerModeOn': '开发者模式已开启',
+  'developerModeEnabled': '开发者模式已开启，权益视为已订阅',
+  'developerModeDisabled': '开发者模式已关闭',
+  'planMonthly': '月付',
+  'planYearly': '年付',
+  'pricePerMonth': '{price} / 月',
+  'pricePerYear': '{price} / 年',
+  'yearlyBadge': '更划算',
+  'subscribeNow': '订阅',
+  'startTrial': '开始 7 天免费试用',
+  'continueUsing': '继续使用',
+  'enterReadOnly': '只读进入',
+  'restorePurchase': '恢复购买',
+  'subscriptionTerms':
+      '订阅通过 Google Play 扣款。7 天免费试用结束后将自动续费，可随时在 Google Play 订阅管理中取消，取消后当前周期内仍可使用。价格以商店显示为准。',
+  'paywallFeatureWrite': '写日记、配图、加标签，不限篇数',
+  'paywallFeatureMood': '心情日历、年度心情图与统计',
+  'paywallFeatureExtras': '时光胶囊、自定义通知与插件',
+  'paywallFeatureLocal': '数据只保存在你的手机里，不上传',
+  'purchaseSuccess': '订阅成功，全部功能已开放',
+  'purchaseCancelled': '已取消购买',
+  'purchaseFailed': '购买失败，请重试',
+  'purchasePending': '购买处理中，完成后会自动开放',
+  'restoreDone': '已恢复订阅，全部功能已开放',
+  'restoreNone': '没有找到可恢复的订阅',
+  'storeUnavailable': '商店暂不可用，请检查网络或稍后再试',
+  'readOnlyBanner': '试用已结束，当前为只读模式',
+  'trialEndingBanner': '免费试用还剩 {n} 天',
+  'viewSubscription': '查看订阅',
+  'readOnlyLocked': '只读模式下不能使用此功能，订阅后恢复',
 };
 
 const Map<String, String> _enMap = {
@@ -898,4 +978,45 @@ const Map<String, String> _enMap = {
   'pluginRunLogDone': 'Finished',
   'pluginRunLogError': 'Run error: {e}',
   'pluginApiFailed': 'API call failed: {e}',
+  'subscription': 'Todays subscription',
+  'paywallTitle': 'Keep recording every day',
+  'paywallSubtitleTrial':
+      '7 days free with everything unlocked. Subscribe before the trial ends to keep going without a break.',
+  'trialDaysLeft': '{n} days left in your free trial',
+  'trialEndedSubtitle':
+      'Your free trial has ended. Subscribe to unlock everything again — or keep reading and exporting your entries in read-only mode.',
+  'subscribedSubtitle': 'You are subscribed. Everything is unlocked.',
+  'subscriptionExpiresOn': 'Current period ends {date}',
+  'developerModeOn': 'Developer mode is on',
+  'developerModeEnabled':
+      'Developer mode on — treated as subscribed',
+  'developerModeDisabled': 'Developer mode off',
+  'planMonthly': 'Monthly',
+  'planYearly': 'Yearly',
+  'pricePerMonth': '{price} / month',
+  'pricePerYear': '{price} / year',
+  'yearlyBadge': 'Best value',
+  'subscribeNow': 'Subscribe',
+  'startTrial': 'Start 7-day free trial',
+  'continueUsing': 'Continue',
+  'enterReadOnly': 'Continue read-only',
+  'restorePurchase': 'Restore purchase',
+  'subscriptionTerms':
+      'Billed through Google Play. After the 7-day free trial your subscription renews automatically; cancel anytime in Google Play subscription settings and keep access until the period ends. Prices are as shown in the store.',
+  'paywallFeatureWrite': 'Unlimited entries, photos and tags',
+  'paywallFeatureMood': 'Mood calendar, year in moods and stats',
+  'paywallFeatureExtras': 'Time capsules, custom notifications and plugins',
+  'paywallFeatureLocal': 'Your data stays on your phone — never uploaded',
+  'purchaseSuccess': 'Subscribed — everything is unlocked',
+  'purchaseCancelled': 'Purchase cancelled',
+  'purchaseFailed': 'Purchase failed. Try again.',
+  'purchasePending': 'Purchase is processing and will unlock when done',
+  'restoreDone': 'Subscription restored — everything is unlocked',
+  'restoreNone': 'No subscription found to restore',
+  'storeUnavailable':
+      'The store is unavailable right now. Check your connection and try again.',
+  'readOnlyBanner': 'Trial ended — read-only mode',
+  'trialEndingBanner': '{n} days left in your free trial',
+  'viewSubscription': 'View subscription',
+  'readOnlyLocked': 'Not available in read-only mode. Subscribe to unlock.',
 };
