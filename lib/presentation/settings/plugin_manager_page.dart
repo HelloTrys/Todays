@@ -5,9 +5,25 @@ import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/data/repositories/drift_repositories.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/plugins/api/permissions.dart';
 import 'package:todays/plugins/manager/plugin_host.dart';
 import 'package:todays/plugins/manager/plugin_manager.dart';
+
+/// 权限文案在 AppStrings 里的 key 后缀。注意 [PluginPermission.name]
+/// 是中文展示名（枚举字段遮蔽了 Enum.name），不能直接当 key 用，
+/// 这里按枚举值显式映射到 diaryRead 之类的标识。
+String _permissionKey(PluginPermission p) => switch (p) {
+      PluginPermission.diaryRead => 'diaryRead',
+      PluginPermission.diaryCreate => 'diaryCreate',
+      PluginPermission.diaryUpdate => 'diaryUpdate',
+      PluginPermission.diaryDelete => 'diaryDelete',
+      PluginPermission.moodRead => 'moodRead',
+      PluginPermission.moodWrite => 'moodWrite',
+      PluginPermission.uiWidgets => 'uiWidgets',
+      PluginPermission.notifications => 'notifications',
+      PluginPermission.storage => 'storage',
+    };
 
 /// 插件管理中心（设置 → 插件管理）。
 ///
@@ -49,6 +65,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   }
 
   Future<void> _import() async {
+    final s = AppStrings.of(context);
     try {
       final picked = await _manager.pickPlugin();
       final manifest = picked.manifest;
@@ -60,13 +77,13 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已安装插件：${manifest.name}')),
+          SnackBar(content: Text(s.pluginInstalled(manifest.name))),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('导入失败：$e')),
+          SnackBar(content: Text(s.importFailed(e))),
         );
       }
     }
@@ -74,31 +91,32 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
 
   Future<Set<PluginPermission>?> _askPermissions(
       PluginManifest manifest) async {
+    final s = AppStrings.of(context);
     final granted = <PluginPermission>{...manifest.permissions};
     return showAppDialog<Set<PluginPermission>>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: Text('安装插件：${manifest.name}'),
+          title: Text(s.installPlugin(manifest.name)),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('版本 ${manifest.version}'
-                    '${manifest.author.isEmpty ? '' : ' · 作者 ${manifest.author}'}'),
+                Text('${s.pluginVersion(manifest.version)}'
+                    '${manifest.author.isEmpty ? '' : ' · ${s.pluginAuthorLine(manifest.author)}'}'),
                 if (manifest.description.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(manifest.description),
                 ],
                 const SizedBox(height: 12),
-                const Text('插件申请以下权限（可取消勾选）：',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
+                Text(s.pluginPermissionsIntro,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
                 ...manifest.permissions.map((p) => CheckboxListTile(
                       // 弹窗内容区本身已有 24 内边距，这里贴着内容区左缘对齐。
                       contentPadding: EdgeInsets.zero,
-                      title: Text(p.name),
-                      subtitle: Text(p.description),
+                      title: Text(s.permissionName(_permissionKey(p))),
+                      subtitle: Text(s.permissionDesc(_permissionKey(p))),
                       value: granted.contains(p),
                       onChanged: (v) {
                         setState(() {
@@ -110,18 +128,18 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                         });
                       },
                     )),
-                if (manifest.permissions.isEmpty) const Text('该插件不申请任何权限。'),
+                if (manifest.permissions.isEmpty) Text(s.pluginNoPermissions),
               ],
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(granted),
-              child: const Text('安装'),
+              child: Text(s.install),
             ),
           ],
         ),
@@ -147,14 +165,16 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
       _runLogs[plugin.id] = host.log;
       _runResults[plugin.id] = result;
     });
+    final s = AppStrings.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(result == null ? '插件运行失败，见运行日志' : '插件运行完成'),
+        content: Text(result == null ? s.pluginRunFailed : s.pluginRunDone),
       ),
     );
   }
 
   Future<void> _showDetail(PluginInfo plugin) async {
+    final s = AppStrings.of(context);
     final granted = await _manager.grantedPermissions(plugin.id);
     if (!mounted) return;
     await showAppDialog(
@@ -167,23 +187,24 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('id：${plugin.id}'),
-                Text('版本：${plugin.version}'),
-                if (plugin.author.isNotEmpty) Text('作者：${plugin.author}'),
+                Text('id: ${plugin.id}'),
+                Text(s.pluginVersionLine(plugin.version)),
+                if (plugin.author.isNotEmpty)
+                  Text(s.pluginAuthorLine(plugin.author)),
                 if (plugin.description.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(plugin.description),
                 ],
                 const SizedBox(height: 12),
-                const Text('权限（可随时撤销）：',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
+                Text(s.pluginPermissionsRevoke,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
                 ...PluginPermission.values.map((p) {
                   final has = granted.contains(p);
                   return SwitchListTile(
                     // 弹窗内容区本身已有 24 内边距，这里贴着内容区左缘对齐。
                     contentPadding: EdgeInsets.zero,
-                    title: Text(p.name),
-                    subtitle: Text(p.description),
+                    title: Text(s.permissionName(_permissionKey(p))),
+                    subtitle: Text(s.permissionDesc(_permissionKey(p))),
                     value: has,
                     onChanged: (v) async {
                       await _manager.setPermission(plugin.id, p, v);
@@ -198,13 +219,13 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   );
                 }),
                 const SizedBox(height: 8),
-                const Text('运行日志：',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                Text((_runLogs[plugin.id] ?? ['尚未运行']).join('\n')),
+                Text(s.pluginRunLog,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text((_runLogs[plugin.id] ?? [s.pluginNotRunYet]).join('\n')),
                 if (_runResults[plugin.id] != null) ...[
                   const SizedBox(height: 8),
-                  const Text('上次运行结果：',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  Text(s.pluginLastResult,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
                   Text(_runResults[plugin.id].toString()),
                 ],
               ],
@@ -213,7 +234,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
+              child: Text(s.close),
             ),
           ],
         ),
@@ -223,22 +244,23 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final plugins = _plugins;
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('插件管理'),
+        title: Text(s.pluginManager),
         flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: plugins == null
           ? const Center(child: CircularProgressIndicator())
           : plugins.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 48),
                     child: Text(
-                      '还没有安装插件。\n点右下角 + 导入 .js 插件文件。\n\n示例插件 MoodStatistics.js 在项目 assets/plugins/ 中。',
+                      s.pluginEmpty,
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -285,19 +307,18 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                             final confirmed = await showAppDialog<bool>(
                               context: context,
                               builder: (context) => AlertDialog(
-                                title: Text('卸载 ${plugin.name}？'),
-                                content: const Text(
-                                    '将删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。'),
+                                title: Text(s.uninstallPlugin(plugin.name)),
+                                content: Text(s.uninstallPluginBody),
                                 actions: [
                                   TextButton(
                                     onPressed: () =>
                                         Navigator.of(context).pop(false),
-                                    child: const Text('取消'),
+                                    child: Text(s.cancel),
                                   ),
                                   TextButton(
                                     onPressed: () =>
                                         Navigator.of(context).pop(true),
-                                    child: const Text('卸载'),
+                                    child: Text(s.uninstall),
                                   ),
                                 ],
                               ),
@@ -324,7 +345,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
           GlassFabShell(
             child: FloatingActionButton.small(
               heroTag: 'run_all',
-              tooltip: '运行已启用的插件',
+              tooltip: s.runEnabledPlugins,
               backgroundColor:
                   Theme.of(context).colorScheme.primary.withOpacity(0.86),
               highlightElevation: 0,
@@ -340,7 +361,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
           GlassFabShell(
             child: FloatingActionButton(
               heroTag: 'import',
-              tooltip: '导入插件',
+              tooltip: s.importPlugin,
               backgroundColor:
                   Theme.of(context).colorScheme.primary.withOpacity(0.86),
               highlightElevation: 0,
