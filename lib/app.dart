@@ -119,16 +119,12 @@ class _RootGateState extends ConsumerState<_RootGate> {
       // 提醒重排失败不影响进首页。
       AppLogger.error('app', '启动重排每日提醒失败（已吞）', e, st);
     }
-    // 订阅权益：加载试用/订阅状态；引导已完成的用户（包括升级
-    // 上来的老用户）从现在开始 7 天试用。商店查询在后台进行，
-    // 不卡启动；权益加载失败内部已降级为试用中，不锁人。
+    // 订阅权益：只加载试用/订阅状态，不自动激活试用。7 天
+    // 必须由用户在付费墙手动确认后才起算；未激活时可只读浏览。
+    // 商店查询在后台进行，不卡启动。
     try {
       final notifier = ref.read(entitlementProvider.notifier);
       await notifier.initialize();
-      final seen = prefs.getBool(OnboardingPage.seenKey) ?? false;
-      if (seen) {
-        await notifier.ensureTrialStarted();
-      }
       final repo = ref.read(settingsRepositoryProvider);
       _paywallIntroSeen =
           await repo.get(SettingKeys.subPaywallIntroSeen) == 'true';
@@ -145,10 +141,8 @@ class _RootGateState extends ConsumerState<_RootGate> {
 
   Future<void> _onOnboardingDone() async {
     setState(() => _seenOnboarding = true);
-    // 引导完成 → 开始 7 天试用 → 付费墙说明试用（只展示一次）。
-    try {
-      await ref.read(entitlementProvider.notifier).ensureTrialStarted();
-    } catch (_) {}
+    // 引导完成 → 付费墙说明手动激活试用（只展示一次）。
+    // 不在这里启动倒计时；用户点叉可先只读浏览。
     if (!mounted || _paywallIntroSeen) return;
     _paywallIntroSeen = true;
     try {
@@ -198,7 +192,7 @@ class _RootGateState extends ConsumerState<_RootGate> {
       return PaywallPage(
         gate: true,
         // 拦截页本身就是根页面：订阅成功由购买流刷新状态后
-        // 这里自动切到首页；点“只读进入”走 onReadOnlyEnter。
+        // 这里自动切到首页；点右上角叉走 onReadOnlyEnter 只读进入。
         onReadOnlyEnter: () => setState(() => _enteredReadOnly = true),
       );
     }
