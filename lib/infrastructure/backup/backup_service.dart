@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:todays/domain/repositories/repositories.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 数据备份与恢复（JSON 完整备份，含日记、心情、标签、图片关联）。
 ///
@@ -69,19 +70,22 @@ class BackupService {
 
   Future<void> shareBackup() async {
     final file = await exportJson();
-    await Share.shareXFiles([XFile(file.path)], text: 'Todays 备份');
+    await Share.shareXFiles([XFile(file.path)],
+        text: AppStrings.current.backupShareText);
   }
 
   /// 导出全部日记为 Markdown 文本（按日期倒序）。
   Future<String> exportMarkdown() async {
     final entries =
         await _diaryRepo.getEntriesInRange(DateTime(2000), DateTime(2100));
-    final buffer = StringBuffer('# Todays 日记导出\n\n');
+    final buffer = StringBuffer(AppStrings.current.markdownExportTitle);
     for (final e in entries.reversed) {
       buffer.writeln('## ${e.entryDate.toString().substring(0, 10)}'
           '${e.title.isEmpty ? '' : ' ${e.title}'}\n');
       buffer.writeln(e.content);
-      if (e.tags.isNotEmpty) buffer.writeln('\n标签：${e.tags.join('、')}');
+      if (e.tags.isNotEmpty) {
+        buffer.writeln(AppStrings.current.markdownTags(e.tags.join(', ')));
+      }
       buffer.writeln('\n---\n');
     }
     return buffer.toString();
@@ -92,7 +96,7 @@ class BackupService {
     final raw = await file.readAsString();
     final data = jsonDecode(raw) as Map<String, dynamic>;
     if (data['app'] != 'Todays') {
-      throw const FormatException('不是 Todays 的备份文件');
+      throw FormatException(AppStrings.current.notBackupFile);
     }
     var imported = 0;
     final entries = (data['entries'] as List?) ?? [];
