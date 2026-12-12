@@ -1,8 +1,12 @@
 package com.todays.app
 
 import android.app.Activity
+import android.app.AlarmManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -28,19 +32,20 @@ class MainActivity: FlutterFragmentActivity() {
         // MissingPluginException 并返回 false。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "todays/app_settings")
             .setMethodCallHandler { call, result ->
-                if (call.method == "openAppSettings") {
-                    try {
-                        val intent = Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:$packageName"),
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        startActivity(intent)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.success(false)
-                    }
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "openAppSettings" -> result.success(openAppSettings())
+                    "getReminderPermissionStatus" -> result.success(
+                        mapOf(
+                            "exactAlarmsGranted" to canScheduleExactAlarms(),
+                            "batteryOptimizationIgnored" to
+                                isIgnoringBatteryOptimizations(),
+                        ),
+                    )
+                    "openExactAlarmSettings" ->
+                        result.success(openExactAlarmSettings())
+                    "openBatteryOptimizationSettings" ->
+                        result.success(openBatteryOptimizationSettings())
+                    else -> result.notImplemented()
                 }
             }
 
@@ -75,6 +80,71 @@ class MainActivity: FlutterFragmentActivity() {
                     result.success("failed")
                 }
             }
+    }
+
+    private fun canScheduleExactAlarms(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        return alarmManager?.canScheduleExactAlarms() ?: false
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return powerManager?.isIgnoringBatteryOptimizations(packageName) ?: false
+    }
+
+    private fun openAppSettings(): Boolean {
+        return try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName"),
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun openExactAlarmSettings(): Boolean {
+        if (canScheduleExactAlarms()) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:$packageName"),
+                )
+                startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                // 个别厂商系统没有标准入口时，退到应用详情页让用户手动找。
+            }
+        }
+        return openAppSettings()
+    }
+
+    private fun openBatteryOptimizationSettings(): Boolean {
+        if (isIgnoringBatteryOptimizations()) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                )
+                startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                // 请求页不可用时打开电池优化列表，用户仍可手动选择 Todays。
+                try {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    return true
+                } catch (ignored: Exception) {
+                    // 继续退到应用详情页。
+                }
+            }
+        }
+        return openAppSettings()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
