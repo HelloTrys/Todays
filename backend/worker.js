@@ -2083,6 +2083,48 @@ textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size
 .login-wrap .login-sub{text-align:center;color:var(--muted);font-size:14px;margin:0 0 24px}
 .login-note{text-align:center;color:var(--muted);font-size:12px;line-height:1.6;margin:16px 0 0}
 @media (max-width:560px){main{padding:20px 20px 40px}.stat .n{font-size:21px}.stat.hero .n{font-size:30px}.row>*{flex:1 1 100%}}
+
+/* ---- 侧边栏布局：宽屏固定侧栏，手机抽屉 ---- */
+.layout{display:flex;align-items:stretch;min-height:100vh}
+.content{flex:1;min-width:0}
+aside.sidebar{width:264px;flex:none;position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border-right:1px solid var(--glass-border);padding:20px 16px 16px;display:flex;flex-direction:column;gap:4px;z-index:40}
+.sidebar .brand{padding:2px 8px 14px}
+.side-group{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.04em;margin:18px 10px 6px}
+nav.tabs.side-nav{display:flex;flex-direction:column;gap:2px;background:transparent;border-radius:0;padding:0;margin:0;overflow:visible}
+nav.tabs.side-nav button{flex:none;width:100%;min-height:48px;border-radius:14px;background:transparent;color:var(--text);font-size:16px;font-weight:500;padding:0 14px;border:0;justify-content:flex-start;text-align:left}
+nav.tabs.side-nav button.on{background:rgba(0,122,255,.12);color:var(--primary);font-weight:600;box-shadow:none}
+.sidebar-foot{margin-top:auto;padding-top:18px}
+.sidebar-foot button{width:100%}
+.scrim{display:none}
+header.topbar{display:none}
+.app-picker{position:relative;margin:2px 0 4px}
+.app-picker-btn{width:100%;min-height:56px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:16px;padding:8px 14px;justify-content:flex-start;text-align:left;box-shadow:var(--shadow)}
+.app-picker-btn .ap-main{flex:1;min-width:0}
+.app-picker-btn .ap-name{display:block;font-size:16px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-picker-btn .ap-sub{display:block;font-size:12px;color:var(--muted);font-weight:400;line-height:1.4}
+.app-picker-btn .ap-chev{color:var(--muted);font-size:14px;flex:none}
+.app-panel{display:none;position:absolute;left:0;right:0;top:calc(100% + 8px);background:var(--surface);border:1px solid var(--border);border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.14);padding:12px;z-index:60}
+.app-panel.open{display:block}
+.app-panel input{min-height:48px;border-radius:14px;margin-bottom:10px}
+.app-list{max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.app-opt{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;background:transparent;color:var(--text);border:0;border-radius:14px;padding:8px 10px;text-align:left;justify-content:flex-start}
+.app-opt.on{background:rgba(0,122,255,.10)}
+.app-opt .ao-main{flex:1;min-width:0}
+.app-opt .ao-name{display:block;font-size:16px;font-weight:500;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-opt .ao-slug{display:block;font-size:12px;color:var(--muted);font-weight:400;line-height:1.4}
+.app-empty{padding:20px 12px;text-align:center;color:var(--muted);font-size:14px;line-height:1.6}
+@media (max-width:899px){
+  aside.sidebar{position:fixed;left:0;top:0;width:min(300px,86vw);transform:translateX(-105%);transition:transform .25s ease;box-shadow:0 0 40px rgba(0,0,0,.18)}
+  aside.sidebar.open{transform:translateX(0)}
+  .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .25s;z-index:35}
+  .scrim.open{opacity:1;pointer-events:auto}
+  header.topbar{display:block;position:sticky;top:0;z-index:20;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border-bottom:1px solid var(--glass-border)}
+  .topbar-inner{padding:8px 12px;display:flex;align-items:center;gap:8px}
+  .topbar-title{flex:1;min-width:0;font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .burger{width:44px;height:44px;min-height:44px;padding:0;background:transparent;color:var(--primary);border:0;font-size:22px;flex:none}
+  .app-panel{position:fixed;left:16px;right:16px;top:auto;bottom:16px;max-height:70vh;padding:14px;border-radius:20px}
+  .app-list{max-height:46vh}
+}
 `;
 
 function adminLoginPage() {
@@ -2130,25 +2172,46 @@ function adminAppPage() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>授权后台</title><style>${ADMIN_CSS}</style></head><body>
-<header><div class="header-inner"><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>授权后台</div>
-<button class="ghost small" id="logoutBtn">退出</button></div></header>
-<main>
-<div class="page-head"><h1 class="page-title" id="pageTitle">仪表盘</h1>
-<p class="page-sub" id="pageSub">收入、库存与激活情况</p></div>
-<div class="card flush" style="margin-bottom:14px"><div class="srow">
-<div class="icon-box" style="background:rgba(0,122,255,.12);color:var(--primary)">▦</div>
-<div class="sr-main"><div class="sr-title">当前应用</div>
-<div class="sr-sub">仪表盘、库存、订单按此过滤</div></div>
-<select id="appSwitch" style="width:auto;min-width:132px">
-<option value="all">全部应用</option></select></div></div>
-<nav class="tabs">
+<div class="layout">
+<aside class="sidebar" id="sidebar">
+<div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>授权后台</div>
+<div class="side-group">当前应用</div>
+<div class="app-picker">
+<button class="app-picker-btn" id="appPickerBtn" type="button">
+<span class="ap-main"><span class="ap-name" id="appPickerName">全部应用</span>
+<span class="ap-sub">点按搜索 / 切换应用</span></span>
+<span class="ap-chev">▾</span></button>
+<div class="app-panel" id="appPanel">
+<input id="appSearch" type="search" placeholder="搜索应用名称或 slug" autocomplete="off">
+<div class="app-list" id="appPickerList"></div>
+</div>
+<select id="appSwitch" style="display:none" aria-hidden="true">
+<option value="all">全部应用</option></select>
+</div>
+<nav class="tabs side-nav">
+<div class="side-group">概览</div>
 <button data-tab="dash" class="on">仪表盘</button>
+<div class="side-group">运营</div>
 <button data-tab="codes">激活码</button>
 <button data-tab="orders">订单</button>
 <button data-tab="ent">权益</button>
+<div class="side-group">管理</div>
 <button data-tab="apps">应用</button>
 <button data-tab="audit">审计</button>
+<!-- 预留分组扩展位：新功能按组加 side-group + data-tab 按钮即可 -->
 </nav>
+<div class="sidebar-foot"><button class="ghost" id="logoutBtn">退出登录</button></div>
+</aside>
+<div class="scrim" id="sidebarScrim"></div>
+<div class="content">
+<header class="topbar"><div class="topbar-inner">
+<button class="burger" id="burgerBtn" aria-label="打开菜单">☰</button>
+<div class="topbar-title" id="topbarTitle">仪表盘</div>
+<button class="ghost small" id="logoutBtnTop">退出</button>
+</div></header>
+<main>
+<div class="page-head"><h1 class="page-title" id="pageTitle">仪表盘</h1>
+<p class="page-sub" id="pageSub">收入、库存与激活情况</p></div>
 <section id="tab-dash">
 <div id="dashAlerts"></div>
 <div class="group-title">收入</div>
@@ -2238,6 +2301,10 @@ function adminAppPage() {
 
 <section id="tab-apps" style="display:none">
 <div class="group-title">全部应用</div>
+<div class="card" style="padding-bottom:6px"><div class="field">
+<label>搜索应用</label>
+<input id="appsSearch" type="search" placeholder="按名称或 slug 过滤" autocomplete="off">
+</div></div>
 <div class="card flush"><div id="appsList"></div></div>
 <div class="group-title">新建 / 编辑应用</div>
 <div class="card"><div class="fields">
@@ -2270,6 +2337,7 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <div class="card flush"><div id="auditList"></div></div>
 </section>
 </main>
+</div></div>
 <script>
 var lastGenerated = null;
 var currentApp = 'all';
@@ -2300,12 +2368,61 @@ async function loadApps() {
       return '<option value="' + esc(a.id) + '">' + esc(a.name) + '</option>';
     }).join('');
   if (currentApp !== 'all') gen.value = currentApp;
+  updateAppPickerLabel();
+  renderAppPicker();
   renderAppsList();
+}
+function updateAppPickerLabel() {
+  var a = appsCache.filter(function (x) { return x.id === currentApp; })[0];
+  document.getElementById('appPickerName').textContent =
+    currentApp === 'all' ? '全部应用' : (a ? a.name : currentApp);
+}
+function renderAppPicker() {
+  var q = (document.getElementById('appSearch').value || '').trim().toLowerCase();
+  var list = appsCache.filter(function (a) {
+    return !q || a.name.toLowerCase().indexOf(q) >= 0 ||
+      a.id.toLowerCase().indexOf(q) >= 0;
+  });
+  var html = '';
+  if (!q || '全部应用'.indexOf(q) >= 0) {
+    html += '<button type="button" class="app-opt' +
+      (currentApp === 'all' ? ' on' : '') + '" data-pick-app="all">' +
+      '<span class="ao-main"><span class="ao-name">全部应用</span>' +
+      '<span class="ao-slug">汇总查看全部软件</span></span></button>';
+  }
+  html += list.map(function (a) {
+    return '<button type="button" class="app-opt' +
+      (currentApp === a.id ? ' on' : '') + '" data-pick-app="' + esc(a.id) + '">' +
+      '<span class="ao-main"><span class="ao-name">' + esc(a.name) + '</span>' +
+      '<span class="ao-slug">' + esc(a.id) + '</span></span>' +
+      (a.status === 'disabled'
+        ? '<span class="tag red">已停用</span>'
+        : '<span class="tag green">启用中</span>') + '</button>';
+  }).join('');
+  document.getElementById('appPickerList').innerHTML =
+    html || '<div class="app-empty">没有匹配的应用，换个关键词试试。</div>';
+  document.querySelectorAll('[data-pick-app]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var sw = document.getElementById('appSwitch');
+      sw.value = btn.getAttribute('data-pick-app');
+      sw.dispatchEvent(new Event('change'));
+      closeAppPanel();
+    });
+  });
+}
+function closeAppPanel() {
+  document.getElementById('appPanel').classList.remove('open');
 }
 function renderAppsList() {
   var box = document.getElementById('appsList');
   if (!box) return;
-  box.innerHTML = appsCache.length ? appsCache.map(function (a) {
+  var qEl = document.getElementById('appsSearch');
+  var q = qEl ? qEl.value.trim().toLowerCase() : '';
+  var shown = appsCache.filter(function (a) {
+    return !q || a.name.toLowerCase().indexOf(q) >= 0 ||
+      a.id.toLowerCase().indexOf(q) >= 0;
+  });
+  box.innerHTML = shown.length ? shown.map(function (a) {
     var monthly = (a.plans || []).filter(function (x) { return x.plan === 'monthly'; })[0] || {};
     var yearly = (a.plans || []).filter(function (x) { return x.plan === 'yearly'; })[0] || {};
     return '<div class="item"><div class="item-top"><div class="item-title">' +
@@ -2320,7 +2437,7 @@ function renderAppsList() {
       esc(a.afdian_url || '未填爱发电链接') + '</div>' +
       '<div class="item-actions"><button class="ghost small" data-edit-app="' +
       esc(a.id) + '">编辑</button></div></div>';
-  }).join('') : emptyBox('暂无应用。');
+  }).join('') : emptyBox(q ? '没有匹配的应用。' : '暂无应用。');
   box.querySelectorAll('[data-edit-app]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var a = appsCache.filter(function (x) {
@@ -2582,6 +2699,8 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       audit: ['审计', '后台关键操作记录'] };
     document.getElementById('pageTitle').textContent = heads[tab][0];
     document.getElementById('pageSub').textContent = heads[tab][1];
+    document.getElementById('topbarTitle').textContent = heads[tab][0];
+    closeSidebar();
     if (tab === 'dash') loadDash();
     if (tab === 'codes') loadCodes();
     if (tab === 'orders') loadOrders();
@@ -2736,6 +2855,8 @@ document.getElementById('entBtn').addEventListener('click', async function () {
 });
 document.getElementById('appSwitch').addEventListener('change', function () {
   currentApp = this.value;
+  updateAppPickerLabel();
+  renderAppPicker();
   if (currentApp !== 'all') document.getElementById('genApp').value = currentApp;
   loadDash(); loadCodes(); loadOrders(); loadAudit();
 });
@@ -2771,6 +2892,34 @@ document.getElementById('appSaveBtn').addEventListener('click', async function (
     : '<div class="bad">保存失败：' + esc(r.data.detail || r.data.error) + '</div>';
   if (r.data.ok) { await loadApps(); loadDash(); }
 });
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarScrim').classList.remove('open');
+}
+document.getElementById('burgerBtn').addEventListener('click', function () {
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('sidebarScrim').classList.add('open');
+});
+document.getElementById('sidebarScrim').addEventListener('click', closeSidebar);
+document.getElementById('logoutBtnTop').addEventListener('click', function () {
+  document.getElementById('logoutBtn').click();
+});
+document.getElementById('appPickerBtn').addEventListener('click', function (e) {
+  e.stopPropagation();
+  var panel = document.getElementById('appPanel');
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open');
+  if (opening) {
+    renderAppPicker();
+    document.getElementById('appSearch').focus();
+  }
+});
+document.getElementById('appPanel').addEventListener('click', function (e) {
+  e.stopPropagation();
+});
+document.addEventListener('click', closeAppPanel);
+document.getElementById('appSearch').addEventListener('input', renderAppPicker);
+document.getElementById('appsSearch').addEventListener('input', renderAppsList);
 loadApps().then(loadDash);
 </script></body></html>`;
 }
