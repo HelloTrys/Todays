@@ -185,9 +185,9 @@ class AppLockService {
         return const BiometricAuthResult(BiometricAuthOutcome.success);
       }
       AppLogger.info('biometric', '指纹验证未通过或被取消');
-      return const BiometricAuthResult(
+      return BiometricAuthResult(
         BiometricAuthOutcome.cancelled,
-        '指纹验证未通过，可重试或输入密码',
+        AppStrings.current.fingerprintNotPassed,
       );
     } on PlatformException catch (e, st) {
       AppLogger.error(
