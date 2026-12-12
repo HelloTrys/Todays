@@ -66,7 +66,11 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('开启日期'),
                   subtitle: Text(DateUtils2.formatFull(openDate)),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Icon(
+                    Icons.chevron_right,
+                    size: AppTheme.settingsChevronSize,
+                    color: Theme.of(context).textTheme.bodySmall?.color,
+                  ),
                   onTap: () async {
                     final picked = await showDatePicker(
                       context: context,
@@ -189,7 +193,23 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                                 ? '开启日期：${DateUtils2.formatFull(capsule.openDate)}'
                                 : '可以开启了',
                           ),
-                          trailing: capsule.isOpened ? const Text('已读') : null,
+                          trailing: capsule.isOpened
+                              ? SizedBox(
+                                  height: AppTheme.settingsTrailingHeight,
+                                  child: Center(
+                                    child: Text(
+                                      '已读',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.color,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : null,
                           onTap: () => _open(capsule),
                           onLongPress: () async {
                             final confirmed = await showAppDialog<bool>(
