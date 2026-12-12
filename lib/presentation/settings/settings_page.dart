@@ -137,7 +137,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         controller: _glass.controller,
         padding: AppTheme.pagePadding(context),
         children: [
-          _section(context, s.subscription),
+          _section(context, s.subscriptionSection),
           _SettingsCard(
             children: [
               _SubscriptionTile(),
@@ -149,6 +149,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.palette_outlined,
                 title: s.theme,
+                subtitle: s.themeSubtitle,
                 trailing:
                     _SettingsValueChevron(value: _themeModeLabel(s, themeMode)),
                 onTap: () async {
@@ -171,6 +172,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.language_outlined,
                 title: s.language,
+                subtitle: s.languageSubtitle,
                 trailing: _SettingsValueChevron(
                   value: switch (language) {
                     'zh' => '简体中文',
@@ -198,6 +200,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_view_week_outlined,
                 title: s.weekStartDay,
+                subtitle: s.weekStartSubtitle,
                 trailing: _SettingsValueChevron(
                     value: weekStart == 1 ? s.monday : s.sunday),
                 onTap: () async {
@@ -221,12 +224,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.search,
                 title: s.searchDiary,
+                subtitle: s.searchDiarySubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(context, const SearchPage()),
               ),
               _SettingsRow(
                 icon: Icons.bar_chart_outlined,
                 title: s.moodStatsEntry,
+                subtitle: s.moodStatsSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(context, const StatsPage()),
               ),
@@ -318,8 +323,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
           _section(context, s.about),
-          // 关于：一张卡片里三行——版本信息 + 查看新手引导 + 查看更多，
-          // 图标盒子、字号、间距完全一致。
+          // 关于：一张卡片四行——版本、联系我们、查看更多、
+          // 查看新手引导；图标盒子、字号、间距完全一致。
           _SettingsCard(
             children: [
               // 卡片头部整行（图标 + 名称 + 版本）都是日志导出的
@@ -327,10 +332,60 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: s.aboutVersion('0.1.12'),
+                subtitle: s.aboutVersion('0.1.13'),
                 onTap: _onAboutAppNameTap,
                 // 长按切换开发者模式（隐藏开关，见 _toggleDeveloperMode）。
                 onLongPress: _toggleDeveloperMode,
+              ),
+              _SettingsRow(
+                icon: Icons.mail_outline,
+                title: s.contactUs,
+                subtitle: s.contactUsSubtitle,
+                trailing: const _SettingsValueChevron(),
+                onTap: () async {
+                  // 直接打开系统邮件应用撰写反馈邮件；
+                  // 无邮件应用时友好提示，不崩溃。
+                  final uri = Uri(
+                    scheme: 'mailto',
+                    path: 'info@kusteo.com',
+                    queryParameters: {'subject': s.contactEmailSubject},
+                  );
+                  var ok = false;
+                  try {
+                    ok = await launchUrl(uri,
+                        mode: LaunchMode.externalApplication);
+                  } catch (_) {
+                    ok = false;
+                  }
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(s.openMailFailed)),
+                    );
+                  }
+                },
+              ),
+              _SettingsRow(
+                icon: Icons.open_in_browser_outlined,
+                title: s.viewMore,
+                // 副标题只写说明，不把网址原文写在下面；
+                // 点击直接打开官网。
+                subtitle: s.viewMoreSubtitle,
+                trailing: const _SettingsValueChevron(),
+                onTap: () async {
+                  final uri = Uri.parse('https://projects.kusteo.com/todays');
+                  var ok = false;
+                  try {
+                    ok = await launchUrl(uri,
+                        mode: LaunchMode.externalApplication);
+                  } catch (_) {
+                    ok = false;
+                  }
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(s.openLinkFailed)),
+                    );
+                  }
+                },
               ),
               _SettingsRow(
                 icon: Icons.auto_stories_outlined,
@@ -347,22 +402,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     },
                   ),
                 ),
-              ),
-              _SettingsRow(
-                icon: Icons.open_in_browser_outlined,
-                title: s.viewMore,
-                subtitle: 'projects.kusteo.com/todays',
-                trailing: const _SettingsValueChevron(),
-                onTap: () async {
-                  final uri = Uri.parse('https://projects.kusteo.com/todays');
-                  final ok = await launchUrl(uri,
-                      mode: LaunchMode.externalApplication);
-                  if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(s.openLinkFailed)),
-                    );
-                  }
-                },
               ),
             ],
           ),
@@ -425,6 +464,12 @@ Future<T?> _showOptionSheet<T>({
           ),
           for (final option in options)
             ListTile(
+              selected: option == selected,
+              selectedTileColor: primary.withOpacity(
+                  theme.brightness == Brightness.dark ? 0.18 : 0.08),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
               title: Text(label(option)),
               trailing: SizedBox(
                 width: 24,
@@ -643,6 +688,8 @@ class _SettingsRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: 16, fontWeight: FontWeight.w500),
                     ),
@@ -650,6 +697,8 @@ class _SettingsRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13,
                           color: theme.textTheme.bodySmall?.color,
@@ -955,6 +1004,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
       return _SettingsRow(
         icon: Icons.notifications_outlined,
         title: s.dailyReminder,
+        subtitle: s.dailyReminderOffSubtitle,
       );
     }
     return Column(
@@ -962,7 +1012,9 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
         _SettingsRow(
           icon: Icons.notifications_outlined,
           title: s.dailyReminder,
-          subtitle: _enabled ? s.dailyReminderSubtitle(_time) : s.turnedOff,
+          subtitle: _enabled
+              ? s.dailyReminderSubtitle(_time)
+              : s.dailyReminderOffSubtitle,
           trailing: _SettingsSwitch(
             value: _enabled,
             onChanged: (v) async {
@@ -978,6 +1030,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
           _SettingsRow(
             icon: Icons.access_time,
             title: s.reminderTime,
+            subtitle: s.reminderTimeSubtitle,
             trailing: _SettingsValueChevron(value: _time),
             onTap: () async {
               final parts = _time.split(':');
@@ -998,6 +1051,16 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
             },
           ),
         ],
+        // 自定义通知：用户写标题和正文，立即或定时发一条通知，
+        // 走与每日提醒相同的闹钟 → 接收器 → 弹通知链路。
+        const Divider(indent: 56, height: 1),
+        _SettingsRow(
+          icon: Icons.notifications_active_outlined,
+          title: s.customNotification,
+          subtitle: s.customNotificationSubtitle,
+          trailing: const _SettingsValueChevron(),
+          onTap: _showCustomNotificationSheet,
+        ),
         if (_permissionStatus != null) ...[
           const Divider(indent: 56, height: 1),
           _SettingsRow(
@@ -1046,16 +1109,6 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
                     ),
           ),
         ],
-        // 自定义通知：用户写标题和正文，立即或定时发一条通知，
-        // 走与每日提醒相同的闹钟 → 接收器 → 弹通知链路。
-        const Divider(indent: 56, height: 1),
-        _SettingsRow(
-          icon: Icons.notifications_active_outlined,
-          title: s.customNotification,
-          subtitle: s.customNotificationSubtitle,
-          trailing: const _SettingsValueChevron(),
-          onTap: _showCustomNotificationSheet,
-        ),
       ],
     );
   }
@@ -1418,6 +1471,7 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
       return _SettingsRow(
         icon: Icons.lock_outline,
         title: s.appLock,
+        subtitle: s.appLockSubtitle,
       );
     }
     return _SettingsRow(
@@ -1447,13 +1501,13 @@ class _SubscriptionTile extends ConsumerWidget {
       subtitle = switch (entitlement.status) {
         EntitlementStatus.trial =>
           s.trialDaysLeft(entitlement.trialDaysLeft(DateTime.now())),
-        EntitlementStatus.subscribed => entitlement.subscriptionExpiresAt ==
-                null
-            ? s.subscribedSubtitle
-            : s.subscriptionExpiresOn(
-                s.formatFull(entitlement.subscriptionExpiresAt!)),
+        EntitlementStatus.subscribed =>
+          entitlement.subscriptionExpiresAt == null
+              ? s.subscribedSubtitle
+              : s.subscriptionExpiresOn(
+                  s.formatFull(entitlement.subscriptionExpiresAt!)),
         EntitlementStatus.expiredReadOnly => s.readOnlyBanner,
-        EntitlementStatus.notStarted => s.paywallSubtitleTrial,
+        EntitlementStatus.notStarted => s.trialNotActivatedSubtitle,
       };
     }
     return _SettingsRow(
