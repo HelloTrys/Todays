@@ -2244,10 +2244,11 @@ a{color:var(--accent)}
 .layout{display:flex;align-items:stretch;min-height:100vh}
 .content{flex:1;min-width:0;display:flex;flex-direction:column}
 aside.sidebar{width:232px;flex:none;position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;background:var(--sidebar);border-right:1px solid var(--border);padding:16px 12px;display:flex;flex-direction:column;z-index:40}
-.brand{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:600;padding:2px 8px 16px}
-.brand-mark{width:26px;height:26px;border-radius:6px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;flex:none}
-.brand-mark svg{width:15px;height:15px}
+.brand{display:flex;align-items:center;gap:9px;height:32px;font-size:13px;font-weight:600;padding:0 8px;margin-bottom:8px}
+.brand-mark{width:16px;height:16px;border-radius:4px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;flex:none}
+.brand-mark svg{width:11px;height:11px}
 .side-group{font-size:11px;font-weight:500;color:var(--faint);letter-spacing:.06em;margin:20px 8px 6px}
+.brand + .side-group{margin-top:12px}
 nav.tabs.side-nav{display:flex;flex-direction:column;gap:1px}
 nav.tabs.side-nav button{width:100%;height:32px;border-radius:6px;background:transparent;color:#404040;border:0;font-size:13px;font-weight:400;padding:0 8px;justify-content:flex-start;text-align:left;gap:9px}
 @media (prefers-color-scheme:dark){nav.tabs.side-nav button{color:#d4d4d4}}
@@ -2255,8 +2256,11 @@ nav.tabs.side-nav button:hover{background:var(--hover)}
 nav.tabs.side-nav button.on{background:var(--selected);color:var(--text);font-weight:500}
 nav.tabs.side-nav button svg{width:16px;height:16px;flex:none;color:var(--muted)}
 nav.tabs.side-nav button.on svg{color:var(--text)}
-.sidebar-foot{margin-top:auto;padding-top:16px;border-top:1px solid var(--divider)}
-.sidebar-foot button{width:100%}
+.sidebar-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--divider)}
+.sidebar-foot button{width:100%;height:32px;border-radius:6px;background:transparent;color:#404040;border:0;font-size:13px;font-weight:400;padding:0 8px;justify-content:flex-start;text-align:left;gap:9px}
+@media (prefers-color-scheme:dark){.sidebar-foot button{color:#d4d4d4}}
+.sidebar-foot button:hover{background:var(--hover);opacity:1}
+.sidebar-foot button svg{width:16px;height:16px;flex:none;color:var(--muted)}
 .scrim{display:none}
 header.topbar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border)}
 .topbar-inner{height:52px;padding:0 24px;display:flex;align-items:center;gap:12px}
@@ -2365,13 +2369,18 @@ textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size
 .bulk-bar.show{display:flex}
 .bulk-bar .bulk-n{font-size:12px;color:var(--muted);margin-right:auto}
 .code-check{width:15px;height:15px}
-.app-picker{position:relative;margin:0 0 4px}
-.app-picker-btn{width:100%;height:auto;min-height:40px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;justify-content:flex-start;text-align:left}
+.app-picker{position:relative}
+.app-picker-btn{width:100%;height:32px;background:transparent;color:#404040;border:0;border-radius:6px;padding:0 8px;justify-content:flex-start;text-align:left;gap:9px;font-size:13px;font-weight:400}
+@media (prefers-color-scheme:dark){.app-picker-btn{color:#d4d4d4}}
 .app-picker-btn:hover{background:var(--hover);opacity:1}
-.app-picker-btn .ap-main{flex:1;min-width:0}
-.app-picker-btn .ap-name{display:block;font-size:13px;font-weight:500;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.app-picker-btn .ap-sub{display:block;font-size:11px;color:var(--muted);font-weight:400;line-height:1.35}
-.app-picker-btn .ap-chev{color:var(--faint);font-size:11px;flex:none}
+.app-picker:has(.app-panel.open) .app-picker-btn{background:var(--selected)}
+.app-picker-btn .ap-icon{width:16px;height:16px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.app-picker-btn .ap-icon svg{width:16px;height:16px}
+.app-picker-btn .ap-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px}
+.app-picker-btn .ap-name{font-size:13px;font-weight:400;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-picker-btn .ap-sub{font-size:11px;color:var(--faint);font-weight:400;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-picker-btn .ap-chev{color:var(--faint);flex:none;display:flex;align-items:center}
+.app-picker-btn .ap-chev svg{width:14px;height:14px}
 .app-panel{display:none;position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.10);padding:8px;z-index:60}
 .app-panel.open{display:block}
 .app-panel input{margin-bottom:8px}
@@ -2517,9 +2526,10 @@ function adminAppPage() {
 <div class="side-group">当前应用</div>
 <div class="app-picker">
 <button class="app-picker-btn" id="appPickerBtn" type="button">
+<span class="ap-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></span>
 <span class="ap-main"><span class="ap-name" id="appPickerName">全部应用</span>
-<span class="ap-sub">点按搜索 / 切换应用</span></span>
-<span class="ap-chev">▾</span></button>
+<span class="ap-sub" id="appPickerSub">汇总</span></span>
+<span class="ap-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 9l4-4 4 4M8 15l4 4 4-4"/></svg></span></button>
 <div class="app-panel" id="appPanel">
 <input id="appSearch" type="search" placeholder="搜索应用名称或 slug" autocomplete="off">
 <div class="app-list" id="appPickerList"></div>
@@ -2540,7 +2550,7 @@ function adminAppPage() {
 <button data-tab="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>系统</button>
 <!-- 预留分组扩展位：新功能按组加 side-group + data-tab 按钮即可 -->
 </nav>
-<div class="sidebar-foot"><button class="ghost" id="logoutBtn">退出登录</button></div>
+<div class="sidebar-foot"><button id="logoutBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>退出登录</button></div>
 </aside>
 <div class="scrim" id="sidebarScrim"></div>
 <div class="content">
@@ -2762,6 +2772,8 @@ function updateAppPickerLabel() {
   var a = appsCache.filter(function (x) { return x.id === currentApp; })[0];
   document.getElementById('appPickerName').textContent =
     currentApp === 'all' ? '全部应用' : (a ? a.name : currentApp);
+  document.getElementById('appPickerSub').textContent =
+    currentApp === 'all' ? '汇总' : currentApp;
 }
 function renderAppPicker() {
   var q = (document.getElementById('appSearch').value || '').trim().toLowerCase();
