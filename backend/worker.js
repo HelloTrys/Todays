@@ -105,35 +105,145 @@ function planDurationDays(env, plan) {
   return PLANS[plan].durationDays;
 }
 
-// 爱发电 plan_id -> 内部 plan（env 映射 + 通用 AFDIAN_PLAN_MAP JSON）
-function planForAfdianPlanId(env, afdianPlanId) {
+// ---------- 多应用（合集平台） ----------
+// 默认应用 todays：旧 App 请求不带 app 标识时归它，完全兼容。
+// 迁移 0003 前（无 apps 表）代码自动按单应用 todays 运行，不崩；
+// 迁移后 apps/app_plans 表接管应用与套餐配置。
+const DEFAULT_APP_ID = 'todays';
+const APP_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
+
+function virtualTodaysApp(env) {
+  return {
+    id: DEFAULT_APP_ID, name: 'Todays', package_name: 'com.todays.app',
+    platform: 'android',
+    afdian_url: env?.AFDIAN_PAGE_URL || 'https://afdian.com/a/Cr4sh',
+    announcement: env?.MAINTENANCE_NOTICE || '',
+    min_app_version: env?.MIN_APP_VERSION || '',
+    status: 'active', virtual: true,
+  };
+}
+
+async function hasAppsTable(env) {
+  try {
+    const row = await dbFirst(env.DB,
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'apps'");
+    return !!row;
+  } catch { return false; }
+}
+
+async function getApp(env, slug) {
+  if (!slug || !APP_SLUG_RE.test(slug)) return null;
+  if (!(await hasAppsTable(env))) {
+    return slug === DEFAULT_APP_ID ? virtualTodaysApp(env) : null;
+  }
+  return dbFirst(env.DB, 'SELECT * FROM apps WHERE id = ?', slug);
+}
+
+async function listApps(env) {
+  if (!(await hasAppsTable(env))) return [virtualTodaysApp(env)];
+  return dbAll(env.DB, 'SELECT * FROM apps ORDER BY created_at ASC, id ASC');
+}
+
+// 某应用的套餐配置：app_plans 行覆盖 PLANS 默认；无表/无行用默认。
+async function appPlans(env, appId) {
+  const merged = {};
+  for (const [plan, info] of Object.entries(PLANS)) {
+    merged[plan] = {
+      plan, label: info.label, duration_days: planDurationDays(env, plan),
+      price_cny: info.priceCny, price_display: info.priceDisplay,
+      purchasable: info.purchasable, afdian_plan_id: null,
+    };
+  }
+  if (await hasAppsTable(env)) {
+    const rows = await dbAll(env.DB,
+      'SELECT * FROM app_plans WHERE app_id = ?', appId);
+    for (const r of rows) {
+      if (!(r.plan in merged)) continue;
+      merged[r.plan] = {
+        plan: r.plan, label: r.label || merged[r.plan].label,
+        duration_days: r.duration_days,
+        price_cny: r.price_cny, price_display: r.price_display ?? '',
+        purchasable: !!r.purchasable, afdian_plan_id: r.afdian_plan_id ?? null,
+      };
+    }
+  }
+  return merged;
+}
+
+// 解析请求里的 app 标识（body.app / body.app_id / query ?app=），缺省 todays。
+// 返回 { app } 或 { errorResult }（app_not_found / app_disabled / invalid_request）。
+async function resolveRequestApp(env, request, body) {
+  const url = new URL(request.url);
+  const raw = body?.app ?? body?.app_id ?? url.searchParams.get('app') ??
+    url.searchParams.get('app_id') ?? DEFAULT_APP_ID;
+  if (typeof raw !== 'string' || !APP_SLUG_RE.test(raw)) {
+    return { errorResult: { status: 400, body: { ok: false, error: 'invalid_request' } } };
+  }
+  const app = await getApp(env, raw);
+  if (!app) {
+    return { errorResult: { status: 404, body: { ok: false, error: 'app_not_found', app: raw } } };
+  }
+  if (app.status === 'disabled') {
+    return { errorResult: { status: 403, body: { ok: false, error: 'app_disabled', app: raw } } };
+  }
+  return { app };
+}
+
+// 爱发电 plan_id -> { app, plan }。AFDIAN_PLAN_MAP 支持两种值：
+// 旧格式 "plan_id": "monthly"（归 todays）；新格式
+// "plan_id": {"app":"wordmemory","plan":"monthly"}（per-app）。
+function afdianMapping(env, afdianPlanId) {
   if (!afdianPlanId) return null;
   for (const [plan, info] of Object.entries(PLANS)) {
     if (info.afdianPlanEnv && env[info.afdianPlanEnv] &&
-        env[info.afdianPlanEnv] === afdianPlanId) return plan;
+        env[info.afdianPlanEnv] === afdianPlanId) {
+      return { app: DEFAULT_APP_ID, plan };
+    }
   }
   try {
     const map = JSON.parse(env.AFDIAN_PLAN_MAP || '{}');
-    if (map && typeof map === 'object' && map[afdianPlanId] in PLANS) {
-      return map[afdianPlanId];
+    const v = map?.[afdianPlanId];
+    if (typeof v === 'string' && v in PLANS) return { app: DEFAULT_APP_ID, plan: v };
+    if (v && typeof v === 'object' && v.plan in PLANS &&
+        typeof v.app === 'string' && APP_SLUG_RE.test(v.app)) {
+      return { app: v.app, plan: v.plan };
     }
   } catch { /* 映射配置写错时忽略，不影响核心路径 */ }
   return null;
 }
 
-function afdianPlanIdForPlan(env, plan) {
+function planForAfdianPlanId(env, afdianPlanId) {
+  return afdianMapping(env, afdianPlanId)?.plan ?? null;
+}
+
+function afdianPlanIdForPlan(env, plan, appId = DEFAULT_APP_ID) {
   const info = PLANS[plan];
-  if (info?.afdianPlanEnv && env[info.afdianPlanEnv]) return env[info.afdianPlanEnv];
+  if (appId === DEFAULT_APP_ID && info?.afdianPlanEnv && env[info.afdianPlanEnv]) {
+    return env[info.afdianPlanEnv];
+  }
   try {
     const map = JSON.parse(env.AFDIAN_PLAN_MAP || '{}');
-    for (const [id, p] of Object.entries(map || {})) if (p === plan) return id;
+    for (const [id, v] of Object.entries(map || {})) {
+      if (typeof v === 'string' && v === plan && appId === DEFAULT_APP_ID) return id;
+      if (v && typeof v === 'object' && v.plan === plan && v.app === appId) return id;
+    }
   } catch { /* ignore */ }
   return null;
 }
 
+// 某应用某套餐的爱发电 plan_id：app_plans 配置优先，其次 env 映射。
+async function afdianPlanIdForAppPlan(env, appId, plan) {
+  const plans = await appPlans(env, appId);
+  return plans[plan]?.afdian_plan_id || afdianPlanIdForPlan(env, plan, appId);
+}
+
 // ---------- 激活码 ----------
 
-function generateCode(plan) {
+function codePrefixForApp(appId = DEFAULT_APP_ID) {
+  return String(appId).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'APP';
+}
+
+function generateCode(plan, appId = DEFAULT_APP_ID) {
   const info = PLANS[plan];
   if (!info) throw new Error(`unknown plan: ${plan}`);
   const chars = [];
@@ -148,7 +258,7 @@ function generateCode(plan) {
     }
   }
   const s = chars.join('');
-  return `TODAYS-${info.prefix}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+  return `${codePrefixForApp(appId)}-${info.prefix}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
 }
 
 const PREFIX_TO_PLAN = Object.fromEntries(
@@ -162,24 +272,33 @@ function normalizeCode(input) {
   if (typeof input !== 'string' || input.length > MAX_CODE_LEN) return null;
   const cleaned = input.trim().toUpperCase().replace(/[\s-]+/g, '');
   const prefixes = Object.keys(PREFIX_TO_PLAN).join('');
-  const re = new RegExp(`^TODAYS([${prefixes}])([${CODE_ALPHABET}]{12})$`);
+  // 形态：<应用前缀 2-12 位><套餐字母><12 位码体>；TODAYS 为默认应用前缀，
+  // 存量码规范化形态不变，哈希不变。
+  const re = new RegExp(`^([A-Z0-9]{2,12})([${prefixes}])([${CODE_ALPHABET}]{12})$`);
   const m = cleaned.match(re);
   if (!m) return null;
-  return `TODAYS${m[1]}${m[2]}`;
+  return `${m[1]}${m[2]}${m[3]}`;
 }
 
 // 规范化形态 -> 带连字符展示形态
 function formatCode(normalizedCode) {
-  if (!normalizedCode || normalizedCode.length !== 19) return normalizedCode;
-  const body = normalizedCode.slice(7);
-  return `TODAYS-${normalizedCode[6]}-${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`;
+  if (!normalizedCode || normalizedCode.length < 15) return normalizedCode;
+  const body = normalizedCode.slice(-12);
+  const planChar = normalizedCode[normalizedCode.length - 13];
+  const slug = normalizedCode.slice(0, -13);
+  return `${slug}-${planChar}-${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`;
+}
+
+// 规范化码的套餐字母位置（倒数第 13 位）
+function codePlanChar(normalizedCode) {
+  return normalizedCode?.[normalizedCode.length - 13] ?? null;
 }
 
 // 从任意文本（爱发电随机回复内容）提取第一个激活码
 function extractCode(text) {
   if (typeof text !== 'string') return null;
   const m = text.toUpperCase().match(
-    /TODAYS-?[MYQFGPT]-?[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-?[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-?[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}/);
+    /[A-Z0-9]{2,12}-?[MYQFGPT]-?[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-?[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-?[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}/);
   return m ? normalizeCode(m[0]) : null;
 }
 
@@ -246,6 +365,7 @@ async function verifyToken(secret, token, env = {}) {
 function issueEntitlementToken(env, row, deviceId, plan, expiresAt, nowMs) {
   return signToken(env.TOKEN_SECRET, {
     device_id: deviceId, plan, expires_at: expiresAt, code_id: row.id,
+    app: row.app_id ?? DEFAULT_APP_ID,
     iat: iso(nowMs), kid: env.TOKEN_KID || 'v1',
   });
 }
@@ -406,15 +526,20 @@ async function dbRun(db, sql, ...params) {
   return res?.meta?.changes ?? 0;
 }
 
-async function insertCode(db, row) {
+// envOrDb 兼容旧签名 insertCode(db,row)；传 env 时按迁移状态决定是否写 app_id。
+async function insertCode(envOrDb, row) {
+  const env = envOrDb?.DB ? envOrDb : null;
+  const db = env ? env.DB : envOrDb;
+  const withApp = env ? await hasAppsTable(env) : false;
   await dbRun(db,
     `INSERT INTO codes (id, code_hash, plan, duration_days, status, device_id,
        activated_at, expires_at, created_at, order_no, batch_id, channel,
-       account_id, expires_unused_at, code_last4)
-     VALUES (?, ?, ?, ?, 'unused', NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+       account_id, expires_unused_at, code_last4${withApp ? ', app_id' : ''})
+     VALUES (?, ?, ?, ?, 'unused', NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?${withApp ? ', ?' : ''})`,
     row.id, row.codeHash, row.plan, row.durationDays, row.createdAt,
     row.orderNo ?? null, row.batchId ?? null, row.channel ?? null,
-    row.accountId ?? null, row.expiresUnusedAt ?? null, row.codeLast4 ?? null);
+    row.accountId ?? null, row.expiresUnusedAt ?? null, row.codeLast4 ?? null,
+    ...(withApp ? [row.appId ?? DEFAULT_APP_ID] : []));
 }
 
 async function getCodeByHash(db, codeHash) {
@@ -442,19 +567,28 @@ async function findCodeByPlaintext(env, normalizedCode) {
   return null;
 }
 
-async function deviceLatestEntitlement(db, deviceId) {
-  return dbFirst(db,
+async function deviceLatestEntitlement(env, deviceId, appId = DEFAULT_APP_ID) {
+  const withApp = await hasAppsTable(env);
+  return dbFirst(env.DB,
     `SELECT * FROM codes WHERE device_id = ? AND status = 'used'
-       AND expires_at IS NOT NULL ORDER BY expires_at DESC LIMIT 1`, deviceId);
+       AND expires_at IS NOT NULL ${withApp ? 'AND app_id = ?' : ''}
+       ORDER BY expires_at DESC LIMIT 1`,
+    ...(withApp ? [deviceId, appId] : [deviceId]));
 }
 
 // 管理员审计：只记动作/目标/简要详情，绝不记码原文与 secret；
 // 审计失败不阻断主流程（但打日志）。
-async function audit(env, action, target, detail, ip, nowMs) {
+async function audit(env, action, target, detail, ip, nowMs, appId = null) {
   try {
-    await dbRun(env.DB,
-      'INSERT INTO audit_log (action, target, detail, ip, created_at) VALUES (?, ?, ?, ?, ?)',
-      action, target ?? null, detail ?? null, ip ?? null, iso(nowMs));
+    if (await hasAppsTable(env)) {
+      await dbRun(env.DB,
+        'INSERT INTO audit_log (action, target, detail, ip, created_at, app_id) VALUES (?, ?, ?, ?, ?, ?)',
+        action, target ?? null, detail ?? null, ip ?? null, iso(nowMs), appId);
+    } else {
+      await dbRun(env.DB,
+        'INSERT INTO audit_log (action, target, detail, ip, created_at) VALUES (?, ?, ?, ?, ?)',
+        action, target ?? null, detail ?? null, ip ?? null, iso(nowMs));
+    }
   } catch (err) {
     console.error('audit_log write failed', action, String(err?.message ?? err));
   }
@@ -548,8 +682,11 @@ function parseOffset(url) {
 // unused 且 expires_unused_at 已过 --> 激活返回 code_expired（状态仍 unused，
 // 便于统计与整批作废）；used 到期后 status=expired，续费新码从当天起算。
 
-async function activateCodeRow(db, env, row, deviceId, nowMs, allowTransfer) {
+async function activateCodeRow(db, env, row, deviceId, nowMs, allowTransfer, appId = DEFAULT_APP_ID) {
   if (!row) return { status: 404, body: { ok: false, error: 'code_not_found' } };
+  if ((row.app_id ?? DEFAULT_APP_ID) !== appId) {
+    return { status: 403, body: { ok: false, error: 'code_wrong_app', app: appId } };
+  }
   if (row.status === 'revoked') {
     return { status: 410, body: { ok: false, error: 'code_revoked' } };
   }
@@ -558,13 +695,13 @@ async function activateCodeRow(db, env, row, deviceId, nowMs, allowTransfer) {
     body: {
       ok: true,
       token: await issueEntitlementToken(env, row, deviceId, plan, expiresAt, nowMs),
-      plan, expires_at: expiresAt, server_time: iso(nowMs),
+      plan, expires_at: expiresAt, server_time: iso(nowMs), app: appId,
     },
   });
 
   if (row.status === 'used') {
     if (row.device_id === deviceId) {
-      const latest = await deviceLatestEntitlement(db, deviceId);
+      const latest = await deviceLatestEntitlement(env, deviceId, appId);
       return success(latest?.plan ?? row.plan, latest?.expires_at ?? row.expires_at);
     }
     if (!row.device_id) {
@@ -612,7 +749,7 @@ async function activateCodeRow(db, env, row, deviceId, nowMs, allowTransfer) {
   if (row.expires_unused_at && Date.parse(row.expires_unused_at) <= nowMs) {
     return { status: 410, body: { ok: false, error: 'code_expired' } };
   }
-  const latest = await deviceLatestEntitlement(db, deviceId);
+  const latest = await deviceLatestEntitlement(env, deviceId, appId);
   const latestMs = latest ? Date.parse(latest.expires_at) : NaN;
   let expiresAt;
   if (row.duration_days === 0) {
@@ -631,12 +768,12 @@ async function activateCodeRow(db, env, row, deviceId, nowMs, allowTransfer) {
     deviceId, iso(nowMs), expiresAt, row.id);
   if (changes === 0) {
     const fresh = await getCodeById(db, row.id);
-    return activateCodeRow(db, env, fresh, deviceId, nowMs, allowTransfer);
+    return activateCodeRow(db, env, fresh, deviceId, nowMs, allowTransfer, appId);
   }
   return success(row.plan, expiresAt);
 }
 
-async function handleActivateLike(request, env, nowMs, resolveRow, deviceId, allowTransfer) {
+async function handleActivateLike(request, env, nowMs, resolveRow, deviceId, allowTransfer, appId = DEFAULT_APP_ID) {
   const ip = clientIp(request);
   if (await isRateLimited(env.DB, deviceId, ip, nowMs)) {
     return json({ ok: false, error: 'rate_limited' }, 429);
@@ -646,7 +783,7 @@ async function handleActivateLike(request, env, nowMs, resolveRow, deviceId, all
     await recordFailure(env.DB, deviceId, ip, nowMs);
     return json(resolved.errorResult.body, resolved.errorResult.status);
   }
-  const result = await activateCodeRow(env.DB, env, resolved.row, deviceId, nowMs, allowTransfer);
+  const result = await activateCodeRow(env.DB, env, resolved.row, deviceId, nowMs, allowTransfer, appId);
   if (result.body.ok) await clearDeviceFailures(env.DB, deviceId);
   else await recordFailure(env.DB, deviceId, ip, nowMs);
   return json(result.body, result.status);
@@ -664,8 +801,10 @@ async function handleActivate(request, env, nowMs) {
   const body = await readJsonBody(request);
   if (!body || typeof body.code !== 'string' || body.code.length > MAX_CODE_LEN ||
       !isValidDeviceId(body.device_id)) return invalidRequest();
+  const { app, errorResult } = await resolveRequestApp(env, request, body);
+  if (errorResult) return json(errorResult.body, errorResult.status);
   return handleActivateLike(request, env, nowMs,
-    () => resolveByCode(env, body.code), body.device_id, false);
+    () => resolveByCode(env, body.code), body.device_id, false, app.id);
 }
 
 async function handleRestore(request, env, nowMs) {
@@ -677,9 +816,11 @@ async function handleRestore(request, env, nowMs) {
   if (!body || !isValidDeviceId(body.device_id) || (!hasCode && !hasOrder)) {
     return invalidRequest();
   }
+  const { app, errorResult } = await resolveRequestApp(env, request, body);
+  if (errorResult) return json(errorResult.body, errorResult.status);
   if (hasCode) {
     return handleActivateLike(request, env, nowMs,
-      () => resolveByCode(env, body.code), body.device_id, true);
+      () => resolveByCode(env, body.code), body.device_id, true, app.id);
   }
   return handleActivateLike(request, env, nowMs, async () => {
     const order = await dbFirst(env.DB,
@@ -690,7 +831,7 @@ async function handleRestore(request, env, nowMs) {
       return { errorResult: { status: 404, body: { ok: false, error: 'order_not_found' } } };
     }
     return { row };
-  }, body.device_id, true);
+  }, body.device_id, true, app.id);
 }
 
 async function handleStatus(request, env, nowMs) {
@@ -703,9 +844,15 @@ async function handleStatus(request, env, nowMs) {
   if (!payload || payload.device_id !== body.device_id) {
     return json({ ok: false, error: 'invalid_token' }, 401);
   }
+  const { app, errorResult } = await resolveRequestApp(env, request, body);
+  if (errorResult) return json(errorResult.body, errorResult.status);
   const row = await getCodeById(env.DB, payload.code_id);
   if (!row) return json({ ok: false, error: 'invalid_token' }, 401);
-  const base = { ok: true, plan: row.plan, server_time: iso(nowMs) };
+  if ((row.app_id ?? DEFAULT_APP_ID) !== app.id ||
+      (payload.app ?? DEFAULT_APP_ID) !== app.id) {
+    return json({ ok: false, error: 'code_wrong_app', app: app.id }, 403);
+  }
+  const base = { ok: true, plan: row.plan, server_time: iso(nowMs), app: app.id };
   if (row.status === 'revoked') {
     return json({ ...base, status: 'revoked',
       expires_at: row.expires_at ?? payload.expires_at });
@@ -714,7 +861,7 @@ async function handleStatus(request, env, nowMs) {
     return json({ ...base, status: 'transferred',
       expires_at: row.expires_at ?? payload.expires_at });
   }
-  const latest = await deviceLatestEntitlement(env.DB, body.device_id);
+  const latest = await deviceLatestEntitlement(env, body.device_id, app.id);
   const expiresAt = latest?.expires_at ?? row.expires_at ?? payload.expires_at;
   return json({
     ...base, plan: latest?.plan ?? row.plan, expires_at: expiresAt,
@@ -722,26 +869,51 @@ async function handleStatus(request, env, nowMs) {
   });
 }
 
-// 远程配置（无 secret）：App 拉价格展示/爱发电链接/维护公告/最低版本
-function handleConfig(env, nowMs) {
+// 远程配置（无 secret）：按 app 返回价格/爱发电链接/公告/最低版本。
+// 无 DB（旧部署）或迁移前时回退默认应用配置，不崩。
+async function handleConfig(request, env, nowMs) {
+  let app = virtualTodaysApp(env);
+  let plans = null;
+  if (env.DB) {
+    const resolved = await resolveRequestApp(env, request, null);
+    if (resolved.errorResult) {
+      return json(resolved.errorResult.body, resolved.errorResult.status);
+    }
+    app = resolved.app;
+    plans = await appPlans(env, app.id);
+  } else {
+    const url = new URL(request.url);
+    const raw = url.searchParams.get('app') ?? DEFAULT_APP_ID;
+    if (raw !== DEFAULT_APP_ID) {
+      return json({ ok: false, error: 'app_not_found', app: raw }, 404);
+    }
+    plans = await appPlans({ ...env, DB: null }, DEFAULT_APP_ID).catch(() => null);
+    if (!plans) {
+      plans = Object.fromEntries(Object.entries(PLANS).map(([plan, info]) => [plan, {
+        plan, label: info.label, duration_days: planDurationDays(env, plan),
+        price_cny: info.priceCny, price_display: info.priceDisplay,
+        purchasable: info.purchasable,
+      }]));
+    }
+  }
+  const purchasable = Object.values(plans).filter((x) => x.purchasable);
   return json({
     ok: true,
     api_version: 'v1',
+    app: app.id,
+    app_name: app.name,
     server_time: iso(nowMs),
-    plans: Object.entries(PLANS)
-      .filter(([, info]) => info.purchasable)
-      .map(([plan, info]) => ({
-        plan, label: info.label,
-        duration_days: planDurationDays(env, plan),
-        price_cny: info.priceCny, price_display: info.priceDisplay,
-      })),
-    afdian_url: env.AFDIAN_PAGE_URL || 'https://afdian.com/a/Cr4sh',
-    monthly_price: PLANS.monthly.priceCny,
-    yearly_price: PLANS.yearly.priceCny,
-    announcement: env.MAINTENANCE_NOTICE || '',
-    maintenance_notice: env.MAINTENANCE_NOTICE || '',
-    min_version: env.MIN_APP_VERSION || '',
-    min_app_version: env.MIN_APP_VERSION || '',
+    plans: purchasable.map((x) => ({
+      plan: x.plan, label: x.label, duration_days: x.duration_days,
+      price_cny: x.price_cny, price_display: x.price_display,
+    })),
+    afdian_url: app.afdian_url || env.AFDIAN_PAGE_URL || 'https://afdian.com/a/Cr4sh',
+    monthly_price: plans.monthly?.price_cny ?? PLANS.monthly.priceCny,
+    yearly_price: plans.yearly?.price_cny ?? PLANS.yearly.priceCny,
+    announcement: app.announcement ?? env.MAINTENANCE_NOTICE ?? '',
+    maintenance_notice: app.announcement ?? env.MAINTENANCE_NOTICE ?? '',
+    min_version: app.min_app_version ?? env.MIN_APP_VERSION ?? '',
+    min_app_version: app.min_app_version ?? env.MIN_APP_VERSION ?? '',
   });
 }
 
@@ -749,13 +921,18 @@ function handleConfig(env, nowMs) {
 
 // 订单 upsert（webhook 与同步共用）：out_trade_no 去重，保留首次入库时间，
 // 后到信息补齐 buyer_name/plan_title/month/order_time 等字段。
-async function upsertOrder(db, order, rawJson, source, nowMs) {
+async function upsertOrder(envOrDb, order, rawJson, source, nowMs, appHint = null) {
+  const env = envOrDb?.DB ? envOrDb : null;
+  const db = env ? env.DB : envOrDb;
+  const withApp = env ? await hasAppsTable(env) : false;
+  const appId = appHint || (env ? afdianMapping(env, order.plan_id)?.app : null) ||
+    DEFAULT_APP_ID;
   const orderTime = orderTimeFromTradeNo(order.out_trade_no) ?? iso(nowMs);
   const changes = await dbRun(db,
     `INSERT INTO orders (out_trade_no, plan_id, total_amount, user_id,
        custom_order_id, raw_json, created_at, buyer_name, plan_title, month,
-       order_time, source, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       order_time, source, updated_at${withApp ? ', app_id' : ''})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${withApp ? ', ?' : ''})
      ON CONFLICT(out_trade_no) DO UPDATE SET
        plan_id = COALESCE(excluded.plan_id, orders.plan_id),
        total_amount = COALESCE(excluded.total_amount, orders.total_amount),
@@ -765,7 +942,7 @@ async function upsertOrder(db, order, rawJson, source, nowMs) {
        plan_title = COALESCE(excluded.plan_title, orders.plan_title),
        month = COALESCE(excluded.month, orders.month),
        order_time = COALESCE(orders.order_time, excluded.order_time),
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at${withApp ? ', app_id = excluded.app_id' : ''}`,
     order.out_trade_no,
     order.plan_id ?? null,
     order.total_amount != null ? String(order.total_amount) : null,
@@ -776,7 +953,7 @@ async function upsertOrder(db, order, rawJson, source, nowMs) {
     order.buyer_name ?? order.user?.name ?? null,
     order.title ?? null,
     Number.isInteger(Number(order.month)) && order.month != null ? Number(order.month) : null,
-    orderTime, source, iso(nowMs));
+    orderTime, source, iso(nowMs), ...(withApp ? [appId] : []));
   return changes;
 }
 
@@ -831,11 +1008,22 @@ async function matchOrdersToCodes(env, fetchFn, nowMs, deps) {
           matched++;
         }
       }
-      await dbRun(env.DB,
-        `UPDATE orders SET matched_code_id = COALESCE(matched_code_id, ?),
-           reply_last4 = COALESCE(?, reply_last4), reply_checked_at = ?
-         WHERE out_trade_no = ?`,
-        matchedId, code ? codeLast4(code) : null, iso(nowMs), tradeNo);
+      if (await hasAppsTable(env)) {
+        const matchedRow = matchedId ? await getCodeById(env.DB, matchedId) : null;
+        await dbRun(env.DB,
+          `UPDATE orders SET matched_code_id = COALESCE(matched_code_id, ?),
+             reply_last4 = COALESCE(?, reply_last4), reply_checked_at = ?,
+             app_id = COALESCE(?, app_id)
+           WHERE out_trade_no = ?`,
+          matchedId, code ? codeLast4(code) : null, iso(nowMs),
+          matchedRow?.app_id ?? null, tradeNo);
+      } else {
+        await dbRun(env.DB,
+          `UPDATE orders SET matched_code_id = COALESCE(matched_code_id, ?),
+             reply_last4 = COALESCE(?, reply_last4), reply_checked_at = ?
+           WHERE out_trade_no = ?`,
+          matchedId, code ? codeLast4(code) : null, iso(nowMs), tradeNo);
+      }
     }
   }
   return { matched };
@@ -889,7 +1077,7 @@ async function syncAfdian(env, fetchFn, nowMs, opts = {}) {
         if (!order?.out_trade_no) continue;
         const existed = await dbFirst(env.DB,
           'SELECT out_trade_no FROM orders WHERE out_trade_no = ?', order.out_trade_no);
-        await upsertOrder(env.DB, order, JSON.stringify(order), 'sync', nowMs);
+        await upsertOrder(env, order, JSON.stringify(order), 'sync', nowMs);
         fetched++;
         if (!existed) inserted++;
       }
@@ -916,18 +1104,21 @@ async function syncAfdian(env, fetchFn, nowMs, opts = {}) {
 
 // 补货：把一批码 append/overwrite 到爱发电方案自动随机回复。
 // 只接受本地已生成、未作废、未补过货的码，防止重复 append 同一码。
-async function restockCodes(env, fetchFn, nowMs, plan, codes, mode, deps) {
+async function restockCodes(env, fetchFn, nowMs, plan, codes, mode, deps, appId = DEFAULT_APP_ID) {
   if (!afdianConfigured(env)) return { ok: false, error: 'afdian_not_configured' };
-  const afdianPlanId = afdianPlanIdForPlan(env, plan);
+  const afdianPlanId = await afdianPlanIdForAppPlan(env, appId, plan);
   if (!afdianPlanId) return { ok: false, error: 'afdian_plan_not_configured' };
   const rows = [];
   for (const raw of codes) {
     const normalized = normalizeCode(raw);
-    if (!normalized || PREFIX_TO_PLAN[normalized[6]] !== plan) {
+    if (!normalized || PREFIX_TO_PLAN[codePlanChar(normalized)] !== plan) {
       return { ok: false, error: 'invalid_request', detail: 'code plan mismatch' };
     }
     const row = await findCodeByPlaintext(env, normalized);
     if (!row) return { ok: false, error: 'code_not_found' };
+    if ((row.app_id ?? DEFAULT_APP_ID) !== appId) {
+      return { ok: false, error: 'code_wrong_app', app: appId };
+    }
     if (row.status === 'revoked') return { ok: false, error: 'code_revoked' };
     if (row.restocked_at) return { ok: false, error: 'already_restocked' };
     rows.push({ row, normalized });
@@ -943,7 +1134,7 @@ async function restockCodes(env, fetchFn, nowMs, plan, codes, mode, deps) {
       `UPDATE codes SET restocked_at = ?, channel = COALESCE(channel, 'afdian')
        WHERE id = ?`, iso(nowMs), row.id);
   }
-  return { ok: true, restocked: rows.length, plan, mode };
+  return { ok: true, restocked: rows.length, plan, mode, app: appId };
 }
 
 // ---------- 爱发电 webhook ----------
@@ -971,22 +1162,33 @@ async function handleAfdianWebhook(request, env, nowMs, fetchFn, deps) {
     return json({ ec: 400, em: 'unverified' }, 400);
   }
 
+  // webhook 按 app 路由预留：?app=<slug> 指定应用；未带时按 plan_id 映射推断。
+  const webhookAppParam = new URL(request.url).searchParams.get('app');
+  let webhookAppId = null;
+  if (webhookAppParam) {
+    const resolved = await resolveRequestApp(env, request, null);
+    if (resolved.errorResult) return json({ ec: 400, em: resolved.errorResult.body.error }, 400);
+    webhookAppId = resolved.app.id;
+  }
   const existed = await dbFirst(env.DB,
     'SELECT out_trade_no FROM orders WHERE out_trade_no = ?', order.out_trade_no);
-  await upsertOrder(env.DB, order, rawText, 'webhook', nowMs);
+  await upsertOrder(env, order, rawText, 'webhook', nowMs, webhookAppId);
 
   // 模式 B 自动发码（与模式 A 预生成码自动回复互斥，见 README）
   if (!existed && env.AFDIAN_AUTO_ISSUE === 'true') {
-    const plan = planForAfdianPlanId(env, order.plan_id);
+    const mapping = afdianMapping(env, order.plan_id);
+    const plan = mapping?.plan ?? null;
+    const appId = webhookAppId || mapping?.app || DEFAULT_APP_ID;
     if (plan && !(await getCodeByOrderNo(env.DB, order.out_trade_no))) {
       const month = plan === 'monthly'
         ? Math.min(36, Math.max(1, Number(order.month) || 1)) : 1;
-      const code = generateCode(plan);
+      const code = generateCode(plan, appId);
       const id = crypto.randomUUID();
-      await insertCode(env.DB, {
+      const plans = await appPlans(env, appId);
+      await insertCode(env, {
         id, codeHash: await hashCode(normalizeCode(code), env.CODE_PEPPER), plan,
-        durationDays: planDurationDays(env, plan) * month,
-        createdAt: iso(nowMs), orderNo: order.out_trade_no,
+        durationDays: (plans[plan]?.duration_days ?? planDurationDays(env, plan)) * month,
+        createdAt: iso(nowMs), orderNo: order.out_trade_no, appId,
         batchId: 'afdian-auto', channel: 'afdian', codeLast4: codeLast4(code),
       });
       await dbRun(env.DB,
@@ -1070,6 +1272,124 @@ async function handleAdminLogout(request, env, nowMs) {
   });
 }
 
+// ---------- 管理员：应用管理（多软件合集） ----------
+
+// 管理接口 app 过滤：?app=all 或缺省 = 全部；?app=<slug> = 单应用。
+// 迁移前无 app_id 列，过滤退化为全部（只有 todays 数据）。
+async function adminAppFilter(env, url) {
+  const raw = url.searchParams.get('app') ?? url.searchParams.get('app_id');
+  if (!raw || raw === 'all') return { appId: null };
+  if (!APP_SLUG_RE.test(raw)) {
+    return { errorResult: { status: 400, body: { ok: false, error: 'invalid_request' } } };
+  }
+  const app = await getApp(env, raw);
+  if (!app) {
+    return { errorResult: { status: 404, body: { ok: false, error: 'app_not_found', app: raw } } };
+  }
+  return { appId: raw, migrated: await hasAppsTable(env) };
+}
+
+function publicApp(app, plans) {
+  return {
+    id: app.id, name: app.name, package_name: app.package_name ?? null,
+    platform: app.platform ?? null, afdian_url: app.afdian_url ?? null,
+    announcement: app.announcement ?? null,
+    min_app_version: app.min_app_version ?? null,
+    has_api_key: !!app.api_key, // 只报有无，绝不下发密钥
+    status: app.status, created_at: app.created_at ?? null,
+    plans: plans ? Object.values(plans) : undefined,
+  };
+}
+
+async function handleAdminAppsList(env) {
+  const apps = await listApps(env);
+  const out = [];
+  for (const app of apps) out.push(publicApp(app, await appPlans(env, app.id)));
+  return json({ ok: true, apps: out, migrated: await hasAppsTable(env) });
+}
+
+function validOptionalText(v, max) {
+  return v == null || (typeof v === 'string' && v.length <= max &&
+    !/[\u0000-\u001f\u007f]/.test(v));
+}
+
+// 新建/编辑应用（body.id 为 slug；已存在则更新）。套餐可用 body.plans
+// 数组逐个覆盖：{plan,label,duration_days,price_cny,price_display,
+// purchasable,afdian_plan_id}。迁移前返回 migration_required，不假装成功。
+async function handleAdminAppSave(request, env, nowMs) {
+  if (!(await hasAppsTable(env))) {
+    return json({ ok: false, error: 'migration_required',
+      detail: '请先在 D1 执行 migrations/0003_multi_app.sql' }, 409);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body.id !== 'string' || !APP_SLUG_RE.test(body.id) ||
+      !isValidShortText(body.name ?? '', 64) ||
+      !validOptionalText(body.package_name, 128) ||
+      !validOptionalText(body.platform, 32) ||
+      !validOptionalText(body.afdian_url, 256) ||
+      !validOptionalText(body.announcement, 512) ||
+      !validOptionalText(body.min_app_version, 32) ||
+      (body.status != null && !['active', 'disabled'].includes(body.status)) ||
+      (body.plans != null && !Array.isArray(body.plans))) {
+    return invalidRequest();
+  }
+  if (body.afdian_url && !/^https:\/\//.test(body.afdian_url)) return invalidRequest();
+  const existing = await getApp(env, body.id);
+  const nowIso = iso(nowMs);
+  await dbRun(env.DB,
+    `INSERT INTO apps (id, name, package_name, platform, afdian_url,
+       announcement, min_app_version, api_key, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+       package_name = excluded.package_name, platform = excluded.platform,
+       afdian_url = excluded.afdian_url, announcement = excluded.announcement,
+       min_app_version = excluded.min_app_version,
+       api_key = COALESCE(excluded.api_key, apps.api_key),
+       status = excluded.status, updated_at = excluded.updated_at`,
+    body.id, body.name, body.package_name ?? existing?.package_name ?? null,
+    body.platform ?? existing?.platform ?? null,
+    body.afdian_url ?? existing?.afdian_url ?? null,
+    body.announcement ?? existing?.announcement ?? null,
+    body.min_app_version ?? existing?.min_app_version ?? null,
+    typeof body.api_key === 'string' && body.api_key ? body.api_key : null,
+    body.status ?? existing?.status ?? 'active',
+    existing?.created_at ?? nowIso, nowIso);
+  // 套餐：先补默认行，再按 body.plans 覆盖
+  const defaults = await appPlans(env, body.id);
+  for (const plan of Object.keys(PLANS)) {
+    const d = defaults[plan];
+    await dbRun(env.DB,
+      `INSERT OR IGNORE INTO app_plans (app_id, plan, label, duration_days,
+         price_cny, price_display, purchasable, afdian_plan_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      body.id, plan, d.label, d.duration_days, d.price_cny,
+      d.price_display, d.purchasable ? 1 : 0, d.afdian_plan_id);
+  }
+  for (const item of body.plans ?? []) {
+    if (!item || !(item.plan in PLANS)) return invalidRequest();
+    const cur = (await appPlans(env, body.id))[item.plan];
+    const duration = item.duration_days ?? cur.duration_days;
+    if (!Number.isInteger(duration) || duration < 0 || duration > 36500) {
+      return invalidRequest();
+    }
+    await dbRun(env.DB,
+      `UPDATE app_plans SET label = ?, duration_days = ?, price_cny = ?,
+         price_display = ?, purchasable = ?, afdian_plan_id = ?
+       WHERE app_id = ? AND plan = ?`,
+      item.label ?? cur.label, duration,
+      item.price_cny !== undefined ? item.price_cny : cur.price_cny,
+      item.price_display ?? cur.price_display,
+      (item.purchasable !== undefined ? item.purchasable : cur.purchasable) ? 1 : 0,
+      item.afdian_plan_id !== undefined ? item.afdian_plan_id : cur.afdian_plan_id,
+      body.id, item.plan);
+  }
+  await audit(env, existing ? 'app_update' : 'app_create', body.id,
+    `name=${body.name} status=${body.status ?? existing?.status ?? 'active'}`,
+    clientIp(request), nowMs, body.id);
+  const app = await getApp(env, body.id);
+  return json({ ok: true, app: publicApp(app, await appPlans(env, body.id)) });
+}
+
 // ---------- 管理员：激活码 ----------
 
 async function generateCodesBatch(env, nowMs, opts) {
@@ -1079,9 +1399,10 @@ async function generateCodesBatch(env, nowMs, opts) {
   for (let i = 0; i < opts.count; i++) {
     let inserted = false;
     for (let attempt = 0; attempt < 5 && !inserted; attempt++) {
-      const code = generateCode(opts.plan);
+      const code = generateCode(opts.plan, opts.appId ?? DEFAULT_APP_ID);
       try {
-        await insertCode(env.DB, {
+        await insertCode(env, {
+          appId: opts.appId ?? DEFAULT_APP_ID,
           id: crypto.randomUUID(),
           codeHash: await hashCode(normalizeCode(code), env.CODE_PEPPER),
           plan: opts.plan,
@@ -1128,16 +1449,22 @@ async function handleAdminGenerate(request, env, nowMs, fetchFn, deps) {
         body.duration_days < 0 || body.duration_days > 36500) return invalidRequest();
     durationDays = body.duration_days;
   }
+  const { app, errorResult } = await resolveRequestApp(env, request, body);
+  if (errorResult) return json(errorResult.body, errorResult.status);
+  if (durationDays == null) {
+    const plans = await appPlans(env, app.id);
+    durationDays = plans[body.plan]?.duration_days;
+  }
   const result = await generateCodesBatch(env, nowMs, {
-    plan: body.plan, count: body.count, batchId: body.batch_id,
+    plan: body.plan, count: body.count, batchId: body.batch_id, appId: app.id,
     channel: body.channel ?? 'manual', expiresUnusedAt, durationDays,
   });
   if (!result) return json({ ok: false, error: 'generate_failed' }, 500);
   await audit(env, 'generate', result.batchId,
-    `plan=${body.plan} count=${body.count} channel=${body.channel ?? 'manual'}`,
-    clientIp(request), nowMs);
+    `app=${app.id} plan=${body.plan} count=${body.count} channel=${body.channel ?? 'manual'}`,
+    clientIp(request), nowMs, app.id);
   const response = {
-    ok: true, codes: result.codes, batch_id: result.batchId,
+    ok: true, codes: result.codes, batch_id: result.batchId, app: app.id,
     plan: body.plan, channel: body.channel ?? 'manual',
   };
   // 可选一键补货到爱发电自动随机回复（append 默认；overwrite 需显式传）
@@ -1147,11 +1474,11 @@ async function handleAdminGenerate(request, env, nowMs, fetchFn, deps) {
     } else {
       const mode = body.restock_mode === 'overwrite' ? 'overwrite' : 'append';
       response.restock = await restockCodes(
-        env, fetchFn, nowMs, body.plan, result.codes, mode, deps);
+        env, fetchFn, nowMs, body.plan, result.codes, mode, deps, app.id);
       if (response.restock.ok) {
         await audit(env, 'restock', result.batchId,
-          `plan=${body.plan} count=${result.codes.length} mode=${mode}`,
-          clientIp(request), nowMs);
+          `app=${app.id} plan=${body.plan} count=${result.codes.length} mode=${mode}`,
+          clientIp(request), nowMs, app.id);
       }
     }
   }
@@ -1178,7 +1505,7 @@ async function handleAdminRevoke(request, env, nowMs) {
      WHERE id = ?`, iso(nowMs), reason, row.id);
   await audit(env, 'revoke', row.id,
     `plan=${row.plan} last4=${row.code_last4 ?? ''} batch=${row.batch_id ?? ''}`,
-    clientIp(request), nowMs);
+    clientIp(request), nowMs, row.app_id ?? DEFAULT_APP_ID);
   return json({ ok: true, revoked: true, id: row.id });
 }
 
@@ -1218,7 +1545,8 @@ function publicCodeRow(row, nowMs) {
     displayStatus = 'expired_unused';
   }
   return {
-    id: row.id, hash_prefix: row.code_hash.slice(0, 8),
+    id: row.id, app_id: row.app_id ?? DEFAULT_APP_ID,
+    hash_prefix: row.code_hash.slice(0, 8),
     code_last4: row.code_last4, plan: row.plan, status: row.status,
     display_status: displayStatus, duration_days: row.duration_days,
     device_id: row.device_id, batch_id: row.batch_id, channel: row.channel,
@@ -1235,6 +1563,9 @@ async function handleAdminCodesList(request, env, nowMs) {
   const url = new URL(request.url);
   const where = [];
   const params = [];
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  if (appFilter.appId && appFilter.migrated) { where.push('app_id = ?'); params.push(appFilter.appId); }
   const plan = url.searchParams.get('plan');
   if (plan && plan in PLANS) { where.push('plan = ?'); params.push(plan); }
   const status = url.searchParams.get('status');
@@ -1271,14 +1602,19 @@ async function handleAdminEntitlements(request, env, nowMs) {
   const type = url.searchParams.get('type') === 'last4' ? 'last4' : 'device';
   const q = (url.searchParams.get('q') ?? '').trim();
   if (!q || q.length > 128) return invalidRequest();
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const appCond = appFilter.appId && appFilter.migrated ? ' AND app_id = ?' : '';
+  const appParams = appCond ? [appFilter.appId] : [];
   let rows;
   if (type === 'last4') {
     rows = await dbAll(env.DB,
-      'SELECT * FROM codes WHERE code_last4 = ? ORDER BY created_at DESC LIMIT 100',
-      q.toUpperCase().slice(-4));
+      `SELECT * FROM codes WHERE code_last4 = ?${appCond} ORDER BY created_at DESC LIMIT 100`,
+      q.toUpperCase().slice(-4), ...appParams);
   } else {
     rows = await dbAll(env.DB,
-      'SELECT * FROM codes WHERE device_id = ? ORDER BY expires_at DESC LIMIT 100', q);
+      `SELECT * FROM codes WHERE device_id = ?${appCond} ORDER BY expires_at DESC LIMIT 100`,
+      q, ...appParams);
   }
   const legacy = await dbFirst(env.DB,
     'SELECT COUNT(*) AS n FROM codes WHERE code_last4 IS NULL');
@@ -1297,21 +1633,27 @@ function csvEscape(v) {
 async function handleAdminExport(request, env, nowMs) {
   const url = new URL(request.url);
   const limit = parseLimit(url, 5000, 10000);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const migrated = await hasAppsTable(env);
+  const where = appFilter.appId && migrated ? 'WHERE app_id = ?' : '';
   const rows = await dbAll(env.DB,
-    `SELECT id, code_hash, code_last4, plan, status, batch_id, channel, device_id,
-       created_at, activated_at, expires_at, order_no, transfer_count, restocked_at
-     FROM codes ORDER BY created_at DESC LIMIT ?`, limit);
-  const header = ['id', 'hash_prefix', 'code_last4', 'plan', 'status', 'batch_id',
-    'channel', 'device_id', 'created_at', 'activated_at', 'expires_at',
-    'order_no', 'transfer_count', 'restocked_at'];
+    `SELECT id, ${migrated ? 'app_id,' : ''} code_hash, code_last4, plan, status,
+       batch_id, channel, device_id, created_at, activated_at, expires_at,
+       order_no, transfer_count, restocked_at
+     FROM codes ${where} ORDER BY created_at DESC LIMIT ?`,
+    ...(where ? [appFilter.appId, limit] : [limit]));
+  const header = ['id', 'app_id', 'hash_prefix', 'code_last4', 'plan', 'status',
+    'batch_id', 'channel', 'device_id', 'created_at', 'activated_at',
+    'expires_at', 'order_no', 'transfer_count', 'restocked_at'];
   const lines = [header.join(',')];
   for (const r of rows) {
-    lines.push([r.id, r.code_hash.slice(0, 8), r.code_last4, r.plan, r.status,
-      r.batch_id, r.channel, r.device_id, r.created_at, r.activated_at,
-      r.expires_at, r.order_no, r.transfer_count, r.restocked_at]
-      .map(csvEscape).join(','));
+    lines.push([r.id, r.app_id ?? DEFAULT_APP_ID, r.code_hash.slice(0, 8),
+      r.code_last4, r.plan, r.status, r.batch_id, r.channel, r.device_id,
+      r.created_at, r.activated_at, r.expires_at, r.order_no,
+      r.transfer_count, r.restocked_at].map(csvEscape).join(','));
   }
-  await audit(env, 'export', null, `rows=${rows.length}`, clientIp(request), nowMs);
+  await audit(env, 'export', null, `rows=${rows.length}`, clientIp(request), nowMs, appFilter.appId);
   return new Response(lines.join('\n'), {
     headers: {
       'content-type': 'text/csv; charset=utf-8',
@@ -1322,14 +1664,25 @@ async function handleAdminExport(request, env, nowMs) {
 
 // ---------- 管理员：统计 / 收入 / 订单 / 同步 / 补货 / 审计 ----------
 
-async function handleAdminStats(env, nowMs) {
+async function handleAdminStats(request, env, nowMs) {
+  const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const migrated = await hasAppsTable(env);
+  const codeApp = appFilter.appId && migrated ? 'app_id = ?' : null;
+  const codeParams = codeApp ? [appFilter.appId] : [];
+  const cw = (extra) => {
+    const parts = [codeApp, extra].filter(Boolean);
+    return parts.length ? `WHERE ${parts.join(' AND ')}` : '';
+  };
   const threshold = Math.max(0, envInt(env, 'LOW_STOCK_THRESHOLD', 20));
   const feeRate = Math.min(0.5, Math.max(0,
     Number(env.AFDIAN_FEE_RATE) || 0.06));
   const nowIso = iso(nowMs);
 
   const codeRows = await dbAll(env.DB,
-    'SELECT plan, status, COUNT(*) AS n FROM codes GROUP BY plan, status');
+    `SELECT plan, status, COUNT(*) AS n FROM codes ${cw()} GROUP BY plan, status`,
+    ...codeParams);
   const byPlan = {};
   for (const plan of Object.keys(PLANS)) {
     byPlan[plan] = { unused: 0, used: 0, revoked: 0 };
@@ -1345,21 +1698,22 @@ async function handleAdminStats(env, nowMs) {
   }
   const batchRows = await dbAll(env.DB,
     `SELECT COALESCE(batch_id, '(无批次)') AS batch_id, plan, status, COUNT(*) AS n
-     FROM codes GROUP BY batch_id, plan, status ORDER BY batch_id DESC LIMIT 200`);
+     FROM codes ${cw()} GROUP BY batch_id, plan, status ORDER BY batch_id DESC LIMIT 200`,
+    ...codeParams);
   const channelRows = await dbAll(env.DB,
     `SELECT COALESCE(channel, '(未标记)') AS channel, status, COUNT(*) AS n
-     FROM codes GROUP BY channel, status`);
+     FROM codes ${cw()} GROUP BY channel, status`, ...codeParams);
 
   const activeRow = await dbFirst(env.DB,
-    `SELECT COUNT(*) AS n FROM codes WHERE status = 'used' AND device_id IS NOT NULL
-       AND expires_at > ?`, nowIso);
+    `SELECT COUNT(*) AS n FROM codes ${cw(`status = 'used' AND device_id IS NOT NULL
+       AND expires_at > ?`)}`, ...codeParams, nowIso);
   const expiredRow = await dbFirst(env.DB,
-    `SELECT COUNT(*) AS n FROM codes WHERE status = 'used'
-       AND expires_at IS NOT NULL AND expires_at <= ?`, nowIso);
+    `SELECT COUNT(*) AS n FROM codes ${cw(`status = 'used'
+       AND expires_at IS NOT NULL AND expires_at <= ?`)}`, ...codeParams, nowIso);
   // 激活率分母口径：已发到买家手里的码 = 已关联订单的码 + 已激活的码（去重）
   const issuedRow = await dbFirst(env.DB,
     `SELECT COUNT(*) AS n FROM codes
-     WHERE order_no IS NOT NULL OR status = 'used'`);
+     ${cw('(order_no IS NOT NULL OR status = \'used\')')}`, ...codeParams);
   const issued = issuedRow?.n ?? 0;
   const activationRate = issued > 0 ? byStatus.used / issued : null;
 
@@ -1369,7 +1723,7 @@ async function handleAdminStats(env, nowMs) {
     `SELECT plan,
        SUM(CASE WHEN restocked_at IS NOT NULL AND order_no IS NULL THEN 1 ELSE 0 END) AS afdian_pending,
        SUM(CASE WHEN restocked_at IS NULL THEN 1 ELSE 0 END) AS local_unlisted
-     FROM codes WHERE status = 'unused' GROUP BY plan`);
+     FROM codes ${cw(`status = 'unused'`)} GROUP BY plan`, ...codeParams);
   const inventory = {};
   for (const plan of Object.keys(PLANS)) {
     inventory[plan] = { unused: byPlan[plan].unused, afdian_pending: 0, local_unlisted: 0 };
@@ -1391,8 +1745,8 @@ async function handleAdminStats(env, nowMs) {
   }
   const trendByDate = new Map(trendDays.map((d) => [d.date, d]));
   const activationRows = await dbAll(env.DB,
-    `SELECT activated_at FROM codes WHERE activated_at IS NOT NULL
-       AND activated_at >= ?`, iso(nowMs - 31 * DAY_MS));
+    `SELECT activated_at FROM codes ${cw(`activated_at IS NOT NULL
+       AND activated_at >= ?`)}`, ...codeParams, iso(nowMs - 31 * DAY_MS));
   for (const r of activationRows) {
     const day = trendByDate.get(shanghaiDateKey(Date.parse(r.activated_at)));
     if (day) day.activations++;
@@ -1401,7 +1755,9 @@ async function handleAdminStats(env, nowMs) {
   // 收入：按订单 total_amount 毛额汇总；月/年拆分按内部 plan 映射，
   // 不按金额猜（未知方案单独归 unknown）。到手/可提现为按手续费率的估算。
   const orderRows = await dbAll(env.DB,
-    'SELECT plan_id, total_amount, order_time, created_at FROM orders');
+    `SELECT plan_id, total_amount, order_time, created_at${migrated ? ', app_id' : ''}
+     FROM orders ${appFilter.appId && migrated ? 'WHERE app_id = ?' : ''}`,
+    ...(appFilter.appId && migrated ? [appFilter.appId] : []));
   const todayKey = shanghaiDateKey(nowMs);
   const monthKey = todayKey.slice(0, 7);
   const revenue = {
@@ -1450,10 +1806,10 @@ async function handleAdminStats(env, nowMs) {
     trendDays.slice(-days).reduce((acc, d) => acc + d[key], 0);
 
   const syncRow = await dbFirst(env.DB, 'SELECT * FROM sync_state WHERE id = 1');
-  const recentOrders = await queryOrders(env, nowMs, { limit: 5 });
+  const recentOrders = await queryOrders(env, nowMs, { limit: 5, appId: appFilter.appId });
 
   return json({
-    ok: true, server_time: nowIso,
+    ok: true, server_time: nowIso, app: appFilter.appId ?? 'all',
     total, by_status: byStatus, by_plan: byPlan,
     by_batch: batchRows, by_channel: channelRows,
     overview: {
@@ -1487,7 +1843,7 @@ async function handleAdminStats(env, nowMs) {
 }
 
 // 订单列表（带关联码状态）；filter: all|unmatched|unactivated|activated
-async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, offset = 0 }) {
+async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, offset = 0, appId = null }) {
   const where = [];
   const params = [];
   if (q) {
@@ -1501,10 +1857,14 @@ async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, of
   } else if (filter === 'activated') {
     where.push(`c.status = 'used'`);
   }
+  if (appId && await hasAppsTable(env)) {
+    where.push('o.app_id = ?'); params.push(appId);
+  }
   const rows = await dbAll(env.DB,
     `SELECT o.out_trade_no, o.plan_id, o.total_amount, o.user_id,
        o.custom_order_id, o.created_at, o.buyer_name, o.plan_title, o.month,
        o.order_time, o.matched_code_id, o.reply_last4, o.source,
+       ${await hasAppsTable(env) ? 'o.app_id,' : ''}
        c.id AS code_id, c.plan AS code_plan, c.status AS code_status,
        c.code_last4, c.device_id, c.expires_at, c.activated_at
      FROM orders o
@@ -1515,7 +1875,8 @@ async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, of
      ORDER BY COALESCE(o.order_time, o.created_at) DESC LIMIT ? OFFSET ?`,
     ...params, limit, offset);
   return rows.map((r) => ({
-    out_trade_no: r.out_trade_no, plan_id: r.plan_id,
+    out_trade_no: r.out_trade_no, app_id: r.app_id ?? DEFAULT_APP_ID,
+    plan_id: r.plan_id,
     internal_plan: planForAfdianPlanId(env, r.plan_id),
     total_amount: r.total_amount, user_id: r.user_id,
     buyer_name: r.buyer_name, plan_title: r.plan_title, month: r.month,
@@ -1533,10 +1894,12 @@ async function queryOrders(env, nowMs, { q = '', filter = 'all', limit = 100, of
 
 async function handleAdminOrders(request, env, nowMs) {
   const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
   const orders = await queryOrders(env, nowMs, {
     q: (url.searchParams.get('q') ?? '').slice(0, 128),
     filter: url.searchParams.get('filter') ?? 'all',
-    limit: parseLimit(url), offset: parseOffset(url),
+    limit: parseLimit(url), offset: parseOffset(url), appId: appFilter.appId,
   });
   return json({ ok: true, orders });
 }
@@ -1570,12 +1933,14 @@ async function handleAdminRestock(request, env, nowMs, fetchFn, deps) {
   if (env.AFDIAN_AUTO_ISSUE === 'true' && body.confirm_override !== true) {
     return json({ ok: false, error: 'auto_issue_conflict' }, 409);
   }
+  const { app, errorResult } = await resolveRequestApp(env, request, body);
+  if (errorResult) return json(errorResult.body, errorResult.status);
   const mode = body.mode === 'overwrite' ? 'overwrite' : 'append';
-  const result = await restockCodes(env, fetchFn, nowMs, body.plan, body.codes, mode, deps);
+  const result = await restockCodes(env, fetchFn, nowMs, body.plan, body.codes, mode, deps, app.id);
   if (result.ok) {
     await audit(env, 'restock', null,
-      `plan=${body.plan} count=${result.restocked} mode=${mode}`,
-      clientIp(request), nowMs);
+      `app=${app.id} plan=${body.plan} count=${result.restocked} mode=${mode}`,
+      clientIp(request), nowMs, app.id);
     return json(result);
   }
   const status = result.error === 'afdian_not_configured' ||
@@ -1608,9 +1973,14 @@ async function handleAdminSponsors(request, env, nowMs, fetchFn, deps) {
 
 async function handleAdminAudit(request, env) {
   const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  const migrated = await hasAppsTable(env);
+  const where = appFilter.appId && migrated ? 'WHERE app_id = ?' : '';
   const rows = await dbAll(env.DB,
-    'SELECT id, action, target, detail, ip, created_at FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?',
-    parseLimit(url), parseOffset(url));
+    `SELECT id, action, target, detail, ip, created_at${migrated ? ', app_id' : ''}
+     FROM audit_log ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+    ...(where ? [appFilter.appId] : []), parseLimit(url), parseOffset(url));
   return json({ ok: true, audit: rows });
 }
 
@@ -1759,17 +2129,24 @@ function adminAppPage() {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Todays 后台</title><style>${ADMIN_CSS}</style></head><body>
-<header><div class="header-inner"><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Todays 后台</div>
+<title>授权后台</title><style>${ADMIN_CSS}</style></head><body>
+<header><div class="header-inner"><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>授权后台</div>
 <button class="ghost small" id="logoutBtn">退出</button></div></header>
 <main>
 <div class="page-head"><h1 class="page-title" id="pageTitle">仪表盘</h1>
 <p class="page-sub" id="pageSub">收入、库存与激活情况</p></div>
+<div class="card flush" style="margin-bottom:14px"><div class="srow">
+<div class="icon-box" style="background:rgba(0,122,255,.12);color:var(--primary)">▦</div>
+<div class="sr-main"><div class="sr-title">当前应用</div>
+<div class="sr-sub">仪表盘、库存、订单按此过滤</div></div>
+<select id="appSwitch" style="width:auto;min-width:132px">
+<option value="all">全部应用</option></select></div></div>
 <nav class="tabs">
 <button data-tab="dash" class="on">仪表盘</button>
 <button data-tab="codes">激活码</button>
 <button data-tab="orders">订单</button>
 <button data-tab="ent">权益</button>
+<button data-tab="apps">应用</button>
 <button data-tab="audit">审计</button>
 </nav>
 <section id="tab-dash">
@@ -1798,6 +2175,8 @@ function adminAppPage() {
 <section id="tab-codes" style="display:none">
 <div class="group-title">批量生成</div>
 <div class="card"><div class="fields">
+<div class="field"><label>应用</label><select id="genApp">
+<option value="todays">Todays</option></select></div>
 <div class="field"><label>套餐</label><select id="genPlan">
 <option value="monthly">月付 31 天（¥6）</option>
 <option value="yearly">年付 365 天（¥60）</option>
@@ -1857,6 +2236,35 @@ function adminAppPage() {
 <div id="entResult"></div>
 </section>
 
+<section id="tab-apps" style="display:none">
+<div class="group-title">全部应用</div>
+<div class="card flush"><div id="appsList"></div></div>
+<div class="group-title">新建 / 编辑应用</div>
+<div class="card"><div class="fields">
+<div class="field"><label>应用 slug（小写字母/数字/连字符）</label>
+<input id="appId" placeholder="如 wordmemory"></div>
+<div class="field"><label>名称</label><input id="appName" placeholder="如 WordMemory"></div>
+<div class="field"><label>包名</label><input id="appPackage" placeholder="com.example.app"></div>
+<div class="field"><label>平台</label><input id="appPlatform" placeholder="android"></div>
+<div class="field"><label>爱发电购买链接</label>
+<input id="appAfdian" placeholder="https://afdian.com/a/..."></div>
+<div class="field"><label>状态</label><select id="appStatus">
+<option value="active">启用</option><option value="disabled">停用</option></select></div>
+<div class="field"><label>月付价格（元）</label><input id="appMonthlyPrice" type="number" step="0.01"></div>
+<div class="field"><label>月付天数</label><input id="appMonthlyDays" type="number"></div>
+<div class="field"><label>年付价格（元）</label><input id="appYearlyPrice" type="number" step="0.01"></div>
+<div class="field"><label>年付天数</label><input id="appYearlyDays" type="number"></div>
+<div class="field"><label>月付爱发电 plan_id（可空）</label><input id="appMonthlyPlanId"></div>
+<div class="field"><label>年付爱发电 plan_id（可空）</label><input id="appYearlyPlanId"></div>
+<div class="field"><label>公告（可空）</label><input id="appAnnouncement"></div>
+<div class="field"><label>最低版本（可空）</label><input id="appMinVersion"></div>
+</div>
+<button id="appSaveBtn" style="width:100%">保存应用</button>
+<div id="appSaveResult" style="margin-top:12px"></div>
+<p class="muted" style="margin:12px 2px 0">新软件接入：这里建应用 → 激活码页选该应用生成码 →
+App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></div>
+</section>
+
 <section id="tab-audit" style="display:none">
 <div class="group-title">最近操作</div>
 <div class="card flush"><div id="auditList"></div></div>
@@ -1864,6 +2272,81 @@ function adminAppPage() {
 </main>
 <script>
 var lastGenerated = null;
+var currentApp = 'all';
+var appsCache = [];
+function appQuery() {
+  return currentApp && currentApp !== 'all'
+    ? 'app=' + encodeURIComponent(currentApp) : '';
+}
+function withApp(path) {
+  var q = appQuery();
+  if (!q) return path;
+  return path + (path.indexOf('?') >= 0 ? '&' : '?') + q;
+}
+async function loadApps() {
+  var r = await api('/admin/apps');
+  appsCache = r.data.apps || [];
+  var sw = document.getElementById('appSwitch');
+  var cur = sw.value || 'all';
+  sw.innerHTML = '<option value="all">全部应用</option>' + appsCache.map(function (a) {
+    return '<option value="' + esc(a.id) + '">' + esc(a.name) +
+      (a.status === 'disabled' ? '（已停用）' : '') + '</option>';
+  }).join('');
+  sw.value = appsCache.some(function (a) { return a.id === cur; }) ? cur : 'all';
+  currentApp = sw.value;
+  var gen = document.getElementById('genApp');
+  gen.innerHTML = appsCache.filter(function (a) { return a.status !== 'disabled'; })
+    .map(function (a) {
+      return '<option value="' + esc(a.id) + '">' + esc(a.name) + '</option>';
+    }).join('');
+  if (currentApp !== 'all') gen.value = currentApp;
+  renderAppsList();
+}
+function renderAppsList() {
+  var box = document.getElementById('appsList');
+  if (!box) return;
+  box.innerHTML = appsCache.length ? appsCache.map(function (a) {
+    var monthly = (a.plans || []).filter(function (x) { return x.plan === 'monthly'; })[0] || {};
+    var yearly = (a.plans || []).filter(function (x) { return x.plan === 'yearly'; })[0] || {};
+    return '<div class="item"><div class="item-top"><div class="item-title">' +
+      esc(a.name) + ' · ' + esc(a.id) + '</div>' +
+      (a.status === 'disabled'
+        ? '<span class="tag red">已停用</span>'
+        : '<span class="tag green">启用中</span>') +
+      '</div><div class="item-sub">' + esc(a.package_name || '-') + ' · ' +
+      esc(a.platform || '-') + '<br>月付 ' + money(monthly.price_cny) + ' / ' +
+      (monthly.duration_days || '-') + ' 天 · 年付 ' + money(yearly.price_cny) +
+      ' / ' + (yearly.duration_days || '-') + ' 天<br>' +
+      esc(a.afdian_url || '未填爱发电链接') + '</div>' +
+      '<div class="item-actions"><button class="ghost small" data-edit-app="' +
+      esc(a.id) + '">编辑</button></div></div>';
+  }).join('') : emptyBox('暂无应用。');
+  box.querySelectorAll('[data-edit-app]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var a = appsCache.filter(function (x) {
+        return x.id === btn.getAttribute('data-edit-app');
+      })[0];
+      if (!a) return;
+      var monthly = (a.plans || []).filter(function (x) { return x.plan === 'monthly'; })[0] || {};
+      var yearly = (a.plans || []).filter(function (x) { return x.plan === 'yearly'; })[0] || {};
+      document.getElementById('appId').value = a.id;
+      document.getElementById('appName').value = a.name || '';
+      document.getElementById('appPackage').value = a.package_name || '';
+      document.getElementById('appPlatform').value = a.platform || '';
+      document.getElementById('appAfdian').value = a.afdian_url || '';
+      document.getElementById('appStatus').value = a.status || 'active';
+      document.getElementById('appMonthlyPrice').value = monthly.price_cny == null ? '' : monthly.price_cny;
+      document.getElementById('appMonthlyDays').value = monthly.duration_days || '';
+      document.getElementById('appYearlyPrice').value = yearly.price_cny == null ? '' : yearly.price_cny;
+      document.getElementById('appYearlyDays').value = yearly.duration_days || '';
+      document.getElementById('appMonthlyPlanId').value = monthly.afdian_plan_id || '';
+      document.getElementById('appYearlyPlanId').value = yearly.afdian_plan_id || '';
+      document.getElementById('appAnnouncement').value = a.announcement || '';
+      document.getElementById('appMinVersion').value = a.min_app_version || '';
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+    });
+  });
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -1920,7 +2403,7 @@ function orderRow(o) {
         ? '<span class="tag red">已作废</span>'
         : '<span class="tag orange">已发码未激活</span>';
   return '<div class="item"><div class="item-top"><div class="item-title">' +
-    esc(o.buyer_name || '未知买家') + ' · ' +
+    esc(o.buyer_name || '未知买家') + ' · ' + esc(o.app_id || 'todays') + ' · ' +
     planName(o.internal_plan || o.code_plan) + ' ' + money(o.total_amount) +
     '</div>' + state + '</div><div class="item-sub">' + fmtTime(o.order_time) +
     ' · 订单 ' + esc(o.out_trade_no) + '<br>发出码 ' +
@@ -1933,7 +2416,7 @@ function ordersTable(orders) {
   return orders.map(orderRow).join('');
 }
 async function loadDash() {
-  var r = await api('/admin/codes/stats');
+  var r = await api(withApp('/admin/codes/stats'));
   var s = r.data;
   var alerts = '';
   if (!s.afdian.configured) {
@@ -2019,11 +2502,13 @@ async function loadCodes() {
   if (status) params.set('status', status);
   if (q) params.set('q', q);
   params.set('limit', '100');
+  if (currentApp !== 'all') params.set('app', currentApp);
   var r = await api('/admin/codes?' + params.toString());
   var rows = r.data.codes.map(function (c) {
     return '<div class="item"><div class="item-top"><div class="item-title">' +
       planName(c.plan) + ' ****' + esc(c.code_last4 || '????') + '</div>' +
-      statusTag(c) + '</div><div class="item-sub">批次 ' +
+      statusTag(c) + '</div><div class="item-sub">应用 ' + esc(c.app_id || 'todays') +
+      ' · 批次 ' +
       esc(c.batch_id || '-') + ' · 渠道 ' + esc(c.channel || '-') +
       (c.restocked_at ? ' · 已补货' : '') + '<br>设备 ' +
       esc(c.device_id || '-') + ' · 到期 ' + fmtTime(c.expires_at) +
@@ -2061,12 +2546,13 @@ async function loadOrders() {
   var q = document.getElementById('orderQ').value.trim();
   if (q) params.set('q', q);
   params.set('filter', document.getElementById('orderFilter').value);
+  if (currentApp !== 'all') params.set('app', currentApp);
   params.set('limit', '100');
   var r = await api('/admin/orders?' + params.toString());
   document.getElementById('ordersList').innerHTML = ordersTable(r.data.orders);
 }
 async function loadAudit() {
-  var r = await api('/admin/audit?limit=100');
+  var r = await api(withApp('/admin/audit?limit=100'));
   document.getElementById('auditList').innerHTML = r.data.audit.length
     ? r.data.audit.map(function (a) {
         return '<div class="item"><div class="item-top">' +
@@ -2083,7 +2569,7 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       b.classList.remove('on');
     });
     btn.classList.add('on');
-    ['dash', 'codes', 'orders', 'ent', 'audit'].forEach(function (t) {
+    ['dash', 'codes', 'orders', 'ent', 'apps', 'audit'].forEach(function (t) {
       document.getElementById('tab-' + t).style.display =
         t === btn.getAttribute('data-tab') ? '' : 'none';
     });
@@ -2092,12 +2578,14 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       codes: ['激活码', '生成、查询与作废兑换码'],
       orders: ['订单', '爱发电订单与发码状态'],
       ent: ['权益', '按设备或后四位查询开通状态'],
+      apps: ['应用', '管理合集里的全部软件与套餐'],
       audit: ['审计', '后台关键操作记录'] };
     document.getElementById('pageTitle').textContent = heads[tab][0];
     document.getElementById('pageSub').textContent = heads[tab][1];
     if (tab === 'dash') loadDash();
     if (tab === 'codes') loadCodes();
     if (tab === 'orders') loadOrders();
+    if (tab === 'apps') loadApps();
     if (tab === 'audit') loadAudit();
   });
 });
@@ -2126,6 +2614,7 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   if (restock && !confirm('将把生成的码 append 追加到爱发电对应方案的自动随机回复。' +
       '请确认没有开启模式 B 自动发码（两者互斥）。继续？')) return;
   var body = {
+    app: document.getElementById('genApp').value || 'todays',
     plan: document.getElementById('genPlan').value,
     count: Number(document.getElementById('genCount').value),
     channel: document.getElementById('genChannel').value || 'manual',
@@ -2182,14 +2671,15 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   document.getElementById('dlCsv').addEventListener('click', function () {
     download('todays-codes-' + lastGenerated.batch_id + '.csv',
       'code,plan,batch_id\\n' + lastGenerated.codes.map(function (c) {
-        return c + ',' + lastGenerated.plan + ',' + lastGenerated.batch_id;
+        return c + ',' + (lastGenerated.app || 'todays') + ',' + lastGenerated.plan + ',' + lastGenerated.batch_id;
       }).join('\\n'), 'text/csv');
   });
   var retry = document.getElementById('retryRestock');
   if (retry) retry.addEventListener('click', async function () {
     if (!confirm('确认把这批码 append 到爱发电自动随机回复？')) return;
     var rr = await api('/admin/afdian/restock', { method: 'POST',
-      body: JSON.stringify({ plan: lastGenerated.plan,
+      body: JSON.stringify({ app: lastGenerated.app || 'todays',
+        plan: lastGenerated.plan,
         codes: lastGenerated.codes, mode: 'append', confirm: true }) });
     alert(rr.data.ok ? '补货成功：' + rr.data.restocked + ' 个。'
       : '补货失败：' + (rr.data.detail || rr.data.error));
@@ -2200,7 +2690,7 @@ document.getElementById('genBtn').addEventListener('click', async function () {
 document.getElementById('searchCodesBtn').addEventListener('click', loadCodes);
 document.getElementById('searchOrdersBtn').addEventListener('click', loadOrders);
 document.getElementById('exportBtn').addEventListener('click', function () {
-  location.href = '/admin/codes/export';
+  location.href = withApp('/admin/codes/export');
 });
 document.getElementById('revokeBatchBtn').addEventListener('click', async function () {
   var batch = prompt('输入要整批作废的批次 batch_id（该批未作废的码全部作废）：');
@@ -2216,7 +2706,7 @@ document.getElementById('entBtn').addEventListener('click', async function () {
   var q = document.getElementById('entQ').value.trim();
   var box = document.getElementById('entResult');
   if (!q) { box.innerHTML = '<div class="bad">请输入查询内容。</div>'; return; }
-  var r = await api('/admin/entitlements?type=' + type + '&q=' + encodeURIComponent(q));
+  var r = await api(withApp('/admin/entitlements?type=' + type + '&q=' + encodeURIComponent(q)));
   var htmlOut = '';
   if (!r.data.results.length) {
     htmlOut += '<div class="card flush">' + emptyBox('没有查到相关权益。') +
@@ -2244,7 +2734,44 @@ document.getElementById('entBtn').addEventListener('click', async function () {
   box.innerHTML = htmlOut;
   bindCodeActions(box);
 });
-loadDash();
+document.getElementById('appSwitch').addEventListener('change', function () {
+  currentApp = this.value;
+  if (currentApp !== 'all') document.getElementById('genApp').value = currentApp;
+  loadDash(); loadCodes(); loadOrders(); loadAudit();
+});
+document.getElementById('appSaveBtn').addEventListener('click', async function () {
+  function num(id) {
+    var v = document.getElementById(id).value;
+    return v === '' ? null : Number(v);
+  }
+  function txt(id) { return document.getElementById(id).value.trim() || null; }
+  var body = {
+    id: document.getElementById('appId').value.trim(),
+    name: document.getElementById('appName').value.trim(),
+    package_name: txt('appPackage'), platform: txt('appPlatform'),
+    afdian_url: txt('appAfdian'),
+    status: document.getElementById('appStatus').value,
+    announcement: txt('appAnnouncement'),
+    min_app_version: txt('appMinVersion'),
+    plans: [
+      { plan: 'monthly', price_cny: num('appMonthlyPrice'),
+        price_display: num('appMonthlyPrice') == null ? '' : '¥' + num('appMonthlyPrice'),
+        duration_days: num('appMonthlyDays') || 31, purchasable: true,
+        afdian_plan_id: txt('appMonthlyPlanId') },
+      { plan: 'yearly', price_cny: num('appYearlyPrice'),
+        price_display: num('appYearlyPrice') == null ? '' : '¥' + num('appYearlyPrice'),
+        duration_days: num('appYearlyDays') || 365, purchasable: true,
+        afdian_plan_id: txt('appYearlyPlanId') }
+    ]
+  };
+  var r = await api('/admin/apps', { method: 'POST', body: JSON.stringify(body) });
+  var box = document.getElementById('appSaveResult');
+  box.innerHTML = r.data.ok
+    ? '<div class="okbox">已保存应用 ' + esc(r.data.app.id) + '。</div>'
+    : '<div class="bad">保存失败：' + esc(r.data.detail || r.data.error) + '</div>';
+  if (r.data.ok) { await loadApps(); loadDash(); }
+});
+loadApps().then(loadDash);
 </script></body></html>`;
 }
 
@@ -2309,7 +2836,7 @@ async function handleRequest(request, env, deps = {}) {
     // 远程配置不依赖 DB/secret，单独放行
     if (path === '/api/v1/config') {
       if (method !== 'GET') return json({ ok: false, error: 'method_not_allowed' }, 405);
-      return applyCors(request, env, handleConfig(env, nowMs));
+      return applyCors(request, env, await handleConfig(request, env, nowMs));
     }
 
     const isAdminPath = path === '/admin' || path.startsWith('/admin/');
@@ -2375,8 +2902,14 @@ async function routeAdmin(request, env, nowMs, path, method, fetchFn, deps) {
   if (path === '/admin/codes/unbind' && method === 'POST') {
     return handleAdminUnbind(request, env, nowMs);
   }
+  if (path === '/admin/apps' && method === 'GET') {
+    return handleAdminAppsList(env);
+  }
+  if (path === '/admin/apps' && method === 'POST') {
+    return handleAdminAppSave(request, env, nowMs);
+  }
   if (path === '/admin/codes/stats' && method === 'GET') {
-    return handleAdminStats(env, nowMs);
+    return handleAdminStats(request, env, nowMs);
   }
   if (path === '/admin/codes/export' && method === 'GET') {
     return handleAdminExport(request, env, nowMs);
