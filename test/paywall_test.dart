@@ -44,6 +44,7 @@ Future<ProviderContainer> pumpPaywall(
   WidgetTester tester, {
   required Map<String, String> seed,
   bool gate = false,
+  bool activateTrial = true,
   VoidCallback? onReadOnlyEnter,
   Locale locale = const Locale('zh', 'CN'),
 }) async {
@@ -61,7 +62,9 @@ Future<ProviderContainer> pumpPaywall(
   ]);
   addTearDown(container.dispose);
   await container.read(entitlementProvider.notifier).initialize();
-  await container.read(entitlementProvider.notifier).ensureTrialStarted();
+  if (activateTrial) {
+    await container.read(entitlementProvider.notifier).activateTrial();
+  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -90,23 +93,34 @@ void main() {
     // 商店不可用时显示占位价。
     expect(find.text('\$29.99 / 年'), findsOneWidget);
     expect(find.text('\$4.99 / 月'), findsOneWidget);
-    expect(find.text('订阅'), findsOneWidget);
-    expect(find.text('恢复购买'), findsOneWidget);
+    expect(find.text('确认购买'), findsOneWidget);
+    expect(find.text('恢复订阅'), findsOneWidget);
+    expect(find.text('继续使用'), findsNothing);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.byType(PageView), findsOneWidget);
     expect(find.textContaining('自动续费'), findsOneWidget);
-    // 点月付切换选中。
-    await tester.tap(find.text('月付'));
+    // 方形卡片并列，向左滑动切换到月付选中。
+    final yearlyCard = find.ancestor(
+      of: find.text('年付'),
+      matching: find.byType(AspectRatio),
+    );
+    final cardSize = tester.getSize(yearlyCard.first);
+    expect(cardSize.width, closeTo(cardSize.height, 0.1));
+    await tester.drag(find.byType(PageView), const Offset(-320, 0));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(find.text('月付'), findsOneWidget);
   });
 
   testWidgets('付费墙英文文案', (tester) async {
     await pumpPaywall(tester, seed: {}, locale: const Locale('en', 'US'));
     expect(find.text('Keep recording every day'), findsOneWidget);
     expect(find.text('\$29.99 / year'), findsOneWidget);
-    expect(find.text('Restore purchase'), findsOneWidget);
+    expect(find.text('Restore subscription'), findsOneWidget);
+    expect(find.text('Confirm purchase'), findsOneWidget);
   });
 
-  testWidgets('过期拦截页：只读进入按钮可点', (tester) async {
+  testWidgets('过期拦截页：右上角叉只读进入，无继续使用按钮', (tester) async {
     final longAgo = DateTime.now()
         .subtract(const Duration(days: 30))
         .millisecondsSinceEpoch
@@ -120,13 +134,38 @@ void main() {
     );
     expect(container.read(entitlementProvider).isReadOnly, isTrue);
     expect(find.textContaining('免费试用已结束'), findsOneWidget);
-    await tester.tap(find.text('只读进入'));
+    expect(find.text('继续使用'), findsNothing);
+    expect(find.text('只读进入'), findsNothing);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     expect(entered, isTrue);
   });
 
-  testWidgets('只读守卫：过期时 guardWrite 弹付费墙并拦截，试用中放行',
-      (tester) async {
+  testWidgets('手动激活试用：打开付费墙不倒计时，点击确认才开始', (tester) async {
+    final container = await pumpPaywall(
+      tester,
+      seed: {},
+      activateTrial: false,
+    );
+    expect(container.read(entitlementProvider).status,
+        EntitlementStatus.notStarted);
+    expect(container.read(entitlementProvider).canWrite, isFalse);
+    expect(find.textContaining('试用尚未开始'), findsOneWidget);
+    expect(find.text('手动激活 7 天免费试用'), findsOneWidget);
+    expect(find.text('直接订阅'), findsOneWidget);
+    expect(find.text('恢复订阅'), findsOneWidget);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+
+    await tester.tap(find.text('手动激活 7 天免费试用'));
+    await tester.pumpAndSettle();
+    expect(container.read(entitlementProvider).status, EntitlementStatus.trial);
+    expect(container.read(entitlementProvider).canWrite, isTrue);
+    expect(find.textContaining('免费试用还剩 7 天'), findsOneWidget);
+    expect(find.text('确认购买'), findsOneWidget);
+  });
+
+  testWidgets('只读守卫：过期时 guardWrite 弹付费墙并拦截，试用中放行', (tester) async {
     final longAgo = DateTime.now()
         .subtract(const Duration(days: 30))
         .millisecondsSinceEpoch
@@ -142,7 +181,7 @@ void main() {
     ]);
     addTearDown(container.dispose);
     await container.read(entitlementProvider.notifier).initialize();
-    await container.read(entitlementProvider.notifier).ensureTrialStarted();
+    await container.read(entitlementProvider.notifier).refresh();
     expect(container.read(entitlementProvider).isReadOnly, isTrue);
 
     bool? guardResult;
