@@ -2324,7 +2324,7 @@ async function handleAdminBackup(request, env, nowMs) {
 // ---------- 管理员网页（/admin，自包含 HTML/CSS/JS，无外部 CDN） ----------
 
 const ADMIN_CSS = `
-:root{color-scheme:light dark;--bg:#fafafa;--surface:#ffffff;--sidebar:#fafafa;--text:#171717;--muted:#737373;--faint:#a3a3a3;--primary:#171717;--on-primary:#ffffff;--accent:#2563eb;--border:#e5e5e5;--divider:#f0f0f0;--hover:#f5f5f5;--selected:#ededed;--input-bg:#ffffff;--input-border:#d4d4d4;--green:#15803d;--orange:#b45309;--red:#b91c1c;--shadow:0 1px 2px rgba(0,0,0,.04)}
+:root{color-scheme:light dark;--bg:#fafafa;--surface:#ffffff;--sidebar:#fafafa;--text:#171717;--muted:#737373;--faint:#a3a3a3;--primary:#171717;--on-primary:#ffffff;--accent:#007AFF;--border:#e5e5e5;--divider:#f0f0f0;--hover:#f5f5f5;--selected:#ededed;--input-bg:#ffffff;--input-border:#d4d4d4;--green:#15803d;--orange:#b45309;--red:#b91c1c;--shadow:0 1px 2px rgba(0,0,0,.04)}
 @media (prefers-color-scheme:dark){:root{--bg:#0a0a0a;--surface:#171717;--sidebar:#111111;--text:#fafafa;--muted:#a3a3a3;--faint:#737373;--primary:#fafafa;--on-primary:#171717;--accent:#60a5fa;--border:#262626;--divider:#1f1f1f;--hover:#1c1c1c;--selected:#262626;--input-bg:#171717;--input-border:#333333;--green:#4ade80;--orange:#fbbf24;--red:#f87171;--shadow:none}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -2525,6 +2525,46 @@ textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size
 .login-note{color:var(--faint);font-size:12px;margin:16px 0 0}
 #err{margin-top:12px}
 #loginBtn{width:100%;margin-top:16px}
+
+/* 骨架屏：灰色占位块 + 克制微光，尺寸对齐真实内容，加载完不跳动 */
+:root{--skel:#e8e8e8;--skel-hi:#f4f4f4}
+@media (prefers-color-scheme:dark){:root{--skel:#262626;--skel-hi:#333333}}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skel{display:block;border-radius:4px;background:linear-gradient(100deg,var(--skel) 40%,var(--skel-hi) 50%,var(--skel) 60%);background-size:200% 100%;animation:skel-shimmer 1.4s ease-in-out infinite}
+@keyframes skel-shimmer{from{background-position:120% 0}to{background-position:-80% 0}}
+.skel-line{height:13px}
+.skel-stat .skel-label{height:12px;width:52%;margin-bottom:8px}
+.skel-stat .skel-num{height:26px;width:68%}
+.skel-chart{width:100%;aspect-ratio:3/1;min-height:150px;border-radius:6px}
+.skel-donut{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.skel-donut .skel-ring{width:160px;height:160px;border-radius:50%;flex:none;
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 26px),#000 calc(100% - 25px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 26px),#000 calc(100% - 25px))}
+.skel-donut .skel-legend{flex:1;min-width:180px}
+.skel-donut .skel-legend .skel{height:13px;margin:14px 0}
+.skel-funnel .skel{height:13px;margin:14px 0}
+.skel-cmp .skel-label{height:12px;width:46%;margin-bottom:8px}
+.skel-cmp .skel-num{height:26px;width:62%;margin-bottom:8px}
+.skel-cmp .skel-sub{height:12px;width:78%}
+table.tbl.skel-tbl td{height:42px}
+table.tbl.skel-tbl.tall td{height:58px}
+table.tbl.skel-tbl tbody tr:hover{background:transparent}
+table.tbl.skel-tbl .skel{height:13px}
+.skel-srows .srow .skel{height:13px}
+.skel-srows .sr-main .skel:first-child{width:34%;margin-bottom:7px}
+.skel-srows .sr-main .skel:last-child{width:58%;height:12px}
+.skel-srows .sr-value .skel{width:52px}
+.load-error{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:18px 20px}
+.load-error .le-text{flex:1;min-width:180px;font-size:13px;color:var(--muted)}
+.load-error .le-text b{display:block;color:var(--text);font-size:13px;margin-bottom:2px}
+.btn-spin{width:13px;height:13px;flex:none;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:btn-spin .7s linear infinite}
+@keyframes btn-spin{to{transform:rotate(360deg)}}
+button[aria-busy="true"]{cursor:wait}
+@media (prefers-reduced-motion:reduce){
+  .skel{animation:none}
+  .btn-spin{animation:none;border-top-color:currentColor;opacity:.5}
+  aside.sidebar,.scrim{transition:none}
+}
 @media (min-width:1280px){
   section#tab-dash{display:grid;grid-template-columns:1.15fr .85fr;column-gap:24px;align-items:start;
     grid-template-areas:"alerts alerts" "gcmp gcmp" "cmp cmp" "gfunnel gtrend" "funnel trend" "grev gact" "revenue overview" "sync ginv" "gactivity inventory" "activity grecent" "activity recent"}
@@ -2562,6 +2602,126 @@ textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size
   .app-list{max-height:46vh}
   .login-wrap{padding-top:56px}
 }
+/* ===== App 规范视觉层（结构与功能保留商业后台） =====
+   浅灰底 #F2F2F7 / 白实色卡圆角18 / 主色蓝 #007AFF / 毛玻璃只在导航层 */
+:root{--bg:#F2F2F7;--surface:#ffffff;--sidebar:rgba(242,242,247,.78);
+  --text:#1C1C1E;--muted:#8E8E93;--faint:#AEAEB2;--primary:#007AFF;
+  --on-primary:#ffffff;--accent:#007AFF;--border:rgba(0,0,0,.06);
+  --divider:rgba(0,0,0,.06);--hover:rgba(0,0,0,.04);--selected:rgba(0,122,255,.10);
+  --input-bg:#F2F2F7;--input-border:transparent;
+  --shadow:0 4px 12px rgba(0,0,0,.05);--skel:#E5E5EA;--skel-hi:#F7F7FA}
+@media (prefers-color-scheme:dark){:root{--bg:#000000;--surface:#1C1C1E;
+  --sidebar:rgba(0,0,0,.72);--text:#F2F2F7;--muted:#8E8E93;--faint:#636366;
+  --border:rgba(255,255,255,.10);--divider:rgba(255,255,255,.08);
+  --hover:rgba(255,255,255,.06);--selected:rgba(0,122,255,.18);
+  --input-bg:#2C2C2E;--shadow:0 4px 12px rgba(0,0,0,.30);
+  --skel:#2C2C2E;--skel-hi:#3A3A3C}}
+body{font-size:15px}
+aside.sidebar{background:var(--sidebar);-webkit-backdrop-filter:blur(18px) saturate(1.6);
+  backdrop-filter:blur(18px) saturate(1.6);padding:20px 14px}
+.brand{height:44px;font-size:16px;font-weight:700;padding:0 10px}
+.brand-mark{width:32px;height:32px;border-radius:10px;background:rgba(0,122,255,.12);color:var(--primary)}
+.brand-mark svg{width:18px;height:18px}
+.side-group{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:0;margin:22px 10px 8px}
+nav.tabs.side-nav{gap:2px}
+nav.tabs.side-nav button{height:44px;border-radius:12px;color:var(--text);font-size:15px;padding:0 10px;gap:12px}
+nav.tabs.side-nav button svg{width:20px;height:20px;color:var(--primary)}
+nav.tabs.side-nav button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow)}
+.sidebar-foot button{height:44px;border-radius:12px;color:var(--text);font-size:15px;padding:0 10px;gap:12px}
+.sidebar-foot button svg{width:20px;height:20px;color:var(--primary)}
+.app-picker-btn{height:44px;border-radius:12px;color:var(--text);padding:0 10px;gap:12px;font-size:15px}
+.app-picker-btn .ap-icon{color:var(--primary)}
+.app-picker-btn .ap-icon svg{width:20px;height:20px}
+.app-picker-btn .ap-name{font-size:15px}
+.app-picker:has(.app-panel.open) .app-picker-btn{background:var(--surface);box-shadow:var(--shadow)}
+.app-panel{border-radius:16px;border-color:var(--border);box-shadow:0 12px 36px rgba(0,0,0,.14);padding:10px}
+.app-opt{min-height:52px;border-radius:12px;padding:8px 10px}
+.app-opt .ao-name{font-size:15px}
+header.topbar{background:rgba(242,242,247,.78);-webkit-backdrop-filter:blur(18px) saturate(1.6);
+  backdrop-filter:blur(18px) saturate(1.6);border-bottom:1px solid var(--border)}
+@media (prefers-color-scheme:dark){header.topbar{background:rgba(0,0,0,.72)}}
+.topbar-inner{height:56px;padding:0 28px}
+.crumb,.topbar-title{font-size:15px}
+.global-search input{height:40px;border-radius:12px;background:var(--input-bg);font-size:14px}
+.burger{width:40px;height:40px;min-height:40px;border-radius:12px;border-color:var(--border);background:var(--surface)}
+main{padding:28px 28px 64px}
+.page-head{margin:0 0 20px}
+.page-title{font-size:28px;font-weight:700}
+.page-sub{font-size:14px;color:var(--muted);margin-top:4px}
+.group-title{font-size:13px;font-weight:600;color:var(--muted);margin:28px 4px 10px}
+.card{border-radius:18px;padding:20px;margin-bottom:16px}
+.card h2{font-size:17px}
+.card .card-sub{font-size:14px;color:var(--muted)}
+.stat .t{font-size:13px;color:var(--muted)}
+.stat .n{font-size:26px;font-weight:700}
+.stat.hero .n{font-size:30px}
+button{height:48px;border-radius:16px;padding:0 20px;font-size:15px;font-weight:600}
+button.ghost{background:var(--surface);color:var(--primary);border-color:var(--border)}
+button.danger{background:var(--surface);border-color:var(--border)}
+button.small{height:36px;border-radius:12px;padding:0 14px;font-size:13px}
+input,select{height:48px;padding:0 16px;border:1px solid transparent;border-radius:14px;
+  font-size:15px;background:var(--input-bg)}
+textarea{border:1px solid transparent;border-radius:14px;padding:14px 16px;font-size:15px;background:var(--input-bg)}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:none}
+label{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:8px}
+.field{margin-bottom:16px}
+.check-row{min-height:56px}
+.check-row .cr-title{font-size:15px}
+.check-row .cr-sub{font-size:13px;color:var(--muted)}
+.seg{border:0;border-radius:12px;padding:3px;background:var(--input-bg)}
+.seg button{height:36px;border-radius:10px;font-size:14px;padding:0 16px}
+.seg button.on{background:var(--surface);box-shadow:var(--shadow);font-weight:600}
+table.tbl{font-size:14px}
+table.tbl th{font-size:12px;color:var(--muted);padding:12px 16px;background:transparent}
+table.tbl td{padding:12px 16px;color:var(--text)}
+table.tbl .sub{font-size:12px;color:var(--muted)}
+.srow{min-height:64px;padding:12px 20px;gap:12px}
+.icon-box{width:44px;height:44px;border-radius:14px;background:rgba(0,122,255,.12);color:var(--primary);font-size:16px}
+.srow .sr-title{font-size:15px;font-weight:500}
+.srow .sr-sub{font-size:13px;color:var(--muted)}
+.srow .sr-value{font-size:14px;color:var(--muted)}
+.item{padding:16px 20px}
+.item-title{font-size:15px}
+.item-sub{font-size:13px;color:var(--muted)}
+.tag{padding:2px 10px;border-radius:20px;font-size:12px;font-weight:600;line-height:1.7;border:0;background:var(--input-bg);color:var(--muted)}
+.tag.green{background:rgba(52,199,89,.14);color:#248A3D}
+.tag.red{background:rgba(255,59,48,.12);color:#D70015}
+.tag.orange{background:rgba(255,149,0,.14);color:#B25E00}
+.tag.gray{background:var(--input-bg);color:var(--muted)}
+@media (prefers-color-scheme:dark){.tag.green{color:#30D158}.tag.red{color:#FF453A}.tag.orange{color:#FF9F0A}}
+.empty{padding:44px 16px;font-size:14px;color:var(--muted)}
+.muted{font-size:13px;color:var(--muted)}
+.count-line{font-size:13px;color:var(--muted);padding:14px 20px}
+.bulk-bar{padding:12px 20px;background:var(--bg)}
+.cmp .cmp-t{font-size:13px;color:var(--muted)}
+.cmp .cmp-n{font-size:26px;font-weight:700}
+.cmp .cmp-d{font-size:13px;color:var(--muted)}
+.modal-scrim{background:rgba(0,0,0,.32)}
+.modal-box{border-radius:20px;padding:24px;border-color:var(--border)}
+.modal-box h3{font-size:18px}
+.kv{font-size:14px;padding:10px 0}
+.login-wrap{max-width:400px}
+.login-wrap .card{padding:32px 28px}
+.login-icon{width:72px;height:72px;border-radius:20px;background:rgba(0,122,255,.12);color:var(--primary);margin-bottom:20px}
+.login-icon svg{width:34px;height:34px}
+.login-wrap h2{font-size:28px;font-weight:700}
+.login-wrap .login-sub{font-size:14px;color:var(--muted)}
+.warn,.bad,.okbox{border-radius:14px;padding:12px 16px;font-size:14px}
+.skel{border-radius:6px}
+table.tbl.skel-tbl td{height:48px}
+table.tbl.skel-tbl.tall td{height:64px}
+@media (max-width:899px){
+  main{padding:20px 20px 56px}
+  .topbar-inner{padding:0 20px}
+  .card{padding:16px}
+  .card.flush{padding:0}
+  .srow{padding:12px 16px}
+  .item{padding:16px}
+  .count-line,.bulk-bar{padding-left:16px;padding-right:16px}
+  .page-title{font-size:28px}
+  .app-panel{border-radius:20px}
+}
+
 `;
 
 function adminLoginPage() {
@@ -2579,9 +2739,13 @@ function adminLoginPage() {
 </div></main>
 <script>
 document.getElementById('loginBtn').addEventListener('click', async function () {
+  var btn = this;
+  if (btn.disabled) return;
   var secret = document.getElementById('secret').value;
   var err = document.getElementById('err');
   err.style.display = 'none';
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span>登录中…';
   try {
     var resp = await fetch('/admin/login', {
       method: 'POST',
@@ -2597,6 +2761,8 @@ document.getElementById('loginBtn').addEventListener('click', async function () 
     err.textContent = '网络错误，请重试。';
     err.style.display = 'block';
   }
+  btn.disabled = false; btn.removeAttribute('aria-busy');
+  btn.textContent = '登录';
 });
 document.getElementById('secret').addEventListener('keydown', function (e) {
   if (e.key === 'Enter') document.getElementById('loginBtn').click();
@@ -2677,8 +2843,8 @@ function adminAppPage() {
 <div class="card dash-trend"><div class="row" style="align-items:center">
 <div class="seg" id="trendSeg"><button data-days="7">近 7 天</button><button data-days="30" class="on">近 30 天</button></div>
 </div><div class="chart-wrap" id="trendChart"></div>
-<div class="chart-legend"><span><span class="dot" style="background:#2563eb"></span>每日激活（个）</span>
-<span><span class="dot" style="background:#d4d4d4"></span>每日收入（元）</span></div>
+<div class="chart-legend"><span><span class="dot" style="background:#007AFF"></span>每日激活（个）</span>
+<span><span class="dot" style="background:#D1D1D6"></span>每日收入（元）</span></div>
 <p class="muted" id="trendSummary" style="margin:10px 0 0"></p></div>
 <div class="group-title dash-g-activity">最近动态</div>
 <div class="card flush dash-activity"><div id="recentActivity"></div></div>
@@ -2839,7 +3005,7 @@ function withApp(path) {
   if (!q) return path;
   return path + (path.indexOf('?') >= 0 ? '&' : '?') + q;
 }
-async function loadApps() {
+async function loadAppsInner() {
   var r = await api('/admin/apps');
   appsCache = r.data.apps || [];
   var sw = document.getElementById('appSwitch');
@@ -2953,7 +3119,8 @@ function renderAppsList() {
         disabling ? '确认停用' : '确认启用')) return;
       var monthly = (a.plans || []).filter(function (x) { return x.plan === 'monthly'; })[0] || {};
       var yearly = (a.plans || []).filter(function (x) { return x.plan === 'yearly'; })[0] || {};
-      await api('/admin/apps', { method: 'POST', body: JSON.stringify({
+      await busyBtn(btn, disabling ? '停用中…' : '启用中…', function () {
+        return api('/admin/apps', { method: 'POST', body: JSON.stringify({
         id: a.id, name: a.name, package_name: a.package_name,
         platform: a.platform, afdian_url: a.afdian_url,
         announcement: a.announcement, min_app_version: a.min_app_version,
@@ -2970,6 +3137,7 @@ function renderAppsList() {
             purchasable: yearly.purchasable !== false,
             afdian_plan_id: yearly.afdian_plan_id },
         ] }) });
+      });
       await loadApps(); loadDash();
     });
   });
@@ -3014,6 +3182,218 @@ async function api(path, opts) {
   if (resp.status === 401) { location.reload(); throw new Error('unauthorized'); }
   return { status: resp.status, data: await resp.json() };
 }
+
+// ---------- 骨架屏与加载状态 ----------
+function skelBlock(w, h) {
+  return '<span class="skel" style="width:' + w + (h ? ';height:' + h : '') +
+    '"></span>';
+}
+function skelStats(n) {
+  var out = '';
+  for (var i = 0; i < n; i++) {
+    out += '<div class="stat skel-stat"><span class="skel skel-label"></span>' +
+      '<span class="skel skel-num"></span></div>';
+  }
+  return out;
+}
+function skelTable(heads, rows, tall) {
+  var widths = ['72%', '54%', '64%', '44%', '58%', '66%', '48%', '60%', '40%', '52%'];
+  var body = '';
+  for (var r = 0; r < rows; r++) {
+    body += '<tr>';
+    for (var c = 0; c < heads.length; c++) {
+      body += '<td>' + skelBlock(widths[(r + c) % widths.length]) + '</td>';
+    }
+    body += '</tr>';
+  }
+  return '<div class="tbl-wrap" aria-hidden="true"><table class="tbl skel-tbl' +
+    (tall ? ' tall' : '') + '"><thead><tr>' +
+    heads.map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+    '</tr></thead><tbody>' + body + '</tbody></table></div>';
+}
+function skelSrows(n) {
+  var out = '<div class="skel-srows" aria-hidden="true">';
+  for (var i = 0; i < n; i++) {
+    out += '<div class="srow"><div class="sr-main">' + skelBlock('') +
+      skelBlock('') + '</div><div class="sr-value">' + skelBlock('') +
+      '</div></div>';
+  }
+  return out + '</div>';
+}
+function setBusy(id, busy) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  if (busy) el.setAttribute('aria-busy', 'true');
+  else el.removeAttribute('aria-busy');
+}
+function loadErrorHtml(retry) {
+  return '<div class="load-error" role="alert"><div class="le-text">' +
+    '<b>加载失败</b>数据没拉下来，检查网络后重试。</div>' +
+    '<button class="ghost small" data-retry="' + retry + '">重试</button></div>';
+}
+function dashSkeleton() {
+  document.getElementById('dashAlerts').innerHTML =
+    '<span class="sr-only" role="status">正在加载仪表盘…</span>';
+  document.getElementById('revenue').innerHTML = skelStats(9);
+  document.getElementById('revenueNote').innerHTML = skelBlock('46%', '12px');
+  document.getElementById('syncInfo').innerHTML = skelBlock('62%', '12px');
+  document.getElementById('overview').innerHTML = skelStats(7);
+  document.getElementById('rateNote').innerHTML = skelBlock('38%', '12px');
+  document.getElementById('inventory').innerHTML = skelTable(
+    ['套餐', '未用库存', '爱发电待发', '本地未上架', '状态', ''], 7);
+  document.getElementById('periodCmp').innerHTML = [0, 1, 2].map(function () {
+    return '<div class="cmp skel-cmp"><span class="skel skel-label"></span>' +
+      '<span class="skel skel-num"></span><span class="skel skel-sub"></span></div>';
+  }).join('');
+  document.getElementById('funnelBox').innerHTML =
+    '<div class="skel-funnel" aria-hidden="true">' +
+    skelBlock('88%') + skelBlock('72%') + skelBlock('56%') + skelBlock('44%') +
+    '</div>';
+  document.getElementById('planDonut').innerHTML =
+    '<div class="skel-donut" aria-hidden="true"><span class="skel skel-ring"></span>' +
+    '<div class="skel-legend">' + skelBlock('82%') + skelBlock('68%') +
+    skelBlock('54%') + '</div></div>';
+  document.getElementById('trendChart').innerHTML =
+    '<span class="skel skel-chart" aria-hidden="true"></span>';
+  document.getElementById('trendSummary').innerHTML = skelBlock('52%', '12px');
+  document.getElementById('recentActivity').innerHTML =
+    skelTable(['操作', '详情', '时间'], 5);
+  document.getElementById('recentOrders').innerHTML = skelTable(
+    ['买家 / 订单号', '应用', '套餐', '金额', '状态', '下单时间', '发出码', '到期', ''],
+    5, true);
+}
+function codesSkeleton() {
+  document.getElementById('codesList').innerHTML =
+    '<span class="sr-only" role="status">正在加载激活码…</span>' +
+    '<p class="count-line">' + skelBlock('120px', '12px') + '</p>' +
+    skelTable(['', '激活码', '应用', '套餐', '状态', '批次 / 渠道', '设备',
+      '到期', '转移', ''], 8, true);
+  updateBulkBar();
+}
+function ordersSkeleton() {
+  document.getElementById('orderSummary').innerHTML = skelStats(5);
+  document.getElementById('ordersList').innerHTML =
+    '<span class="sr-only" role="status">正在加载订单…</span>' +
+    skelTable(['买家 / 订单号', '应用', '套餐', '金额', '状态', '下单时间',
+      '发出码', '到期', ''], 8, true);
+}
+function entSkeleton() {
+  document.getElementById('entResult').innerHTML =
+    '<div class="group-title">' + skelBlock('140px', '15px') + '</div>' +
+    '<div class="card flush"><span class="sr-only" role="status">' +
+    '正在加载权益…</span>' +
+    skelTable(['激活码', '应用', '套餐', '状态', '设备', '到期', '转移', ''],
+      6, true) + '</div>';
+}
+function appsSkeleton() {
+  document.getElementById('appsList').innerHTML =
+    '<span class="sr-only" role="status">正在加载应用…</span>' +
+    skelTable(['应用', '包名 / 平台', '套餐价格', '未用库存', '已激活',
+      '当前有效', '收入', '状态', ''], 4, true);
+  document.getElementById('appPickerList').innerHTML =
+    '<div class="skel-srows" aria-hidden="true">' +
+    [0, 1, 2].map(function () {
+      return '<div class="srow" style="min-height:40px;padding:6px 8px">' +
+        '<div class="sr-main">' + skelBlock('') + skelBlock('') +
+        '</div></div>';
+    }).join('') + '</div>';
+}
+function auditSkeleton() {
+  document.getElementById('auditList').innerHTML =
+    '<span class="sr-only" role="status">正在加载审计记录…</span>' +
+    skelTable(['操作', '应用', '详情', '时间'], 8);
+}
+function systemSkeleton() {
+  document.getElementById('systemInfo').innerHTML =
+    '<span class="sr-only" role="status">正在加载系统状态…</span>' +
+    skelSrows(5);
+}
+var PAGE_ERROR = {
+  dash: function () {
+    ['revenue', 'overview', 'inventory', 'periodCmp', 'funnelBox',
+      'planDonut', 'trendChart', 'recentActivity', 'recentOrders']
+      .forEach(function (id) { document.getElementById(id).innerHTML = ''; });
+    document.getElementById('revenueNote').textContent = '';
+    document.getElementById('rateNote').textContent = '';
+    document.getElementById('trendSummary').textContent = '';
+    document.getElementById('syncInfo').textContent = '';
+    document.getElementById('dashAlerts').innerHTML =
+      '<div class="card flush">' + loadErrorHtml('loadDash') + '</div>';
+  },
+  codes: function () {
+    document.getElementById('codesList').innerHTML = loadErrorHtml('loadCodes');
+    updateBulkBar();
+  },
+  orders: function () {
+    document.getElementById('orderSummary').innerHTML = '';
+    document.getElementById('ordersList').innerHTML = loadErrorHtml('loadOrders');
+  },
+  ent: function () {
+    document.getElementById('entResult').innerHTML =
+      '<div class="card flush">' + loadErrorHtml('loadEnt') + '</div>';
+  },
+  apps: function () {
+    document.getElementById('appsList').innerHTML = loadErrorHtml('loadApps');
+    document.getElementById('appPickerList').innerHTML =
+      '<div class="app-empty">应用列表加载失败。</div>';
+  },
+  audit: function () {
+    document.getElementById('auditList').innerHTML = loadErrorHtml('loadAudit');
+  },
+  system: function () {
+    document.getElementById('systemInfo').innerHTML = loadErrorHtml('loadSystem');
+  }
+};
+async function runLoad(tab, skeleton, inner) {
+  setBusy('tab-' + tab, true);
+  skeleton();
+  try {
+    return await inner();
+  } catch (e) {
+    if (e && e.message === 'unauthorized') throw e;
+    PAGE_ERROR[tab]();
+    return undefined;
+  } finally {
+    setBusy('tab-' + tab, false);
+  }
+}
+async function loadApps() { return runLoad('apps', appsSkeleton, loadAppsInner); }
+async function loadDash() { return runLoad('dash', dashSkeleton, loadDashInner); }
+async function loadCodes() { return runLoad('codes', codesSkeleton, loadCodesInner); }
+async function loadOrders() { return runLoad('orders', ordersSkeleton, loadOrdersInner); }
+async function loadEntList(filter) {
+  window._entFilter = filter;
+  return runLoad('ent', entSkeleton, function () { return loadEntListInner(filter); });
+}
+async function loadSystem() { return runLoad('system', systemSkeleton, loadSystemInner); }
+async function loadAudit() { return runLoad('audit', auditSkeleton, loadAuditInner); }
+async function busyBtn(btn, label, fn) {
+  if (!btn || btn.disabled) return undefined;
+  var old = btn.innerHTML;
+  btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span>' + label;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.innerHTML = old;
+  }
+}
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest ? e.target.closest('[data-retry]') : null;
+  if (!btn) return;
+  var name = btn.getAttribute('data-retry');
+  var loaders = { loadDash: loadDash, loadCodes: loadCodes,
+    loadOrders: loadOrders, loadApps: loadApps, loadAudit: loadAudit,
+    loadSystem: loadSystem,
+    loadEnt: function () {
+      return window._entFilter ? loadEntList(window._entFilter)
+        : document.getElementById('entBtn').click();
+    } };
+  if (loaders[name]) busyBtn(btn, '重试中…', loaders[name]);
+});
 var ACT_NAMES = { generate: '生成激活码', revoke: '作废激活码',
   revoke_batch: '整批作废', revoke_selected: '批量作废',
   delete_codes: '删除激活码记录', unbind: '解绑权益',
@@ -3033,8 +3413,8 @@ function planName(p) {
   return { monthly: '月付', yearly: '年付', quarterly: '季付', lifetime: '终身',
     gift: '赠送', promo: '活动', trial: '试用', unknown: '未知方案' }[p] || p || '-';
 }
-var CHART_COLORS = ['#2563eb', '#404040', '#737373', '#a3a3a3',
-  '#d4d4d4', '#525252', '#94a3b8', '#cbd5e1'];
+var CHART_COLORS = ['#007AFF', '#8E8E93', '#AEAEB2', '#C7C7CC',
+  '#D1D1D6', '#636366', '#5AC8FA', '#E5E5EA'];
 function statCard(n, t, i, hero) {
   return '<div class="stat' + (hero ? ' hero' : '') + '">' +
     '<div class="t">' + esc(t) + '</div>' +
@@ -3097,10 +3477,10 @@ function trendChart(days) {
   for (var g = 0; g <= 3; g++) {
     var y = T + ih - ih * g / 3;
     out += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y +
-      '" stroke="#e5e5e5" stroke-width="1"/>' +
-      '<text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#a3a3a3" text-anchor="end">' +
+      '" stroke="#E5E5EA" stroke-width="1"/>' +
+      '<text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#8E8E93" text-anchor="end">' +
       Math.round(maxA * g / 3) + '</text>' +
-      '<text x="' + (W - R + 6) + '" y="' + (y + 4) + '" font-size="11" fill="#a3a3a3">' +
+      '<text x="' + (W - R + 6) + '" y="' + (y + 4) + '" font-size="11" fill="#8E8E93">' +
       Math.round(maxR * g / 3) + '</text>';
   }
   days.forEach(function (d, i) {
@@ -3110,18 +3490,18 @@ function trendChart(days) {
       '" height="' + Math.max(bh, d.revenue_cny > 0 ? 3 : 0) + '" rx="1" fill="#d4d4d4">' +
       '<title>' + d.date + ' 收入 ¥' + d.revenue_cny + '</title></rect>';
     if (i % Math.ceil(days.length / 6) === 0 || i === days.length - 1) {
-      out += '<text x="' + x + '" y="' + (H - 10) + '" font-size="11" fill="#a3a3a3" text-anchor="middle">' +
+      out += '<text x="' + x + '" y="' + (H - 10) + '" font-size="11" fill="#8E8E93" text-anchor="middle">' +
         d.date.slice(5) + '</text>';
     }
   });
   var pts = days.map(function (d, i) {
     return (L + step * i) + ',' + (T + ih - d.activations / maxA * ih);
   }).join(' ');
-  out += '<polyline points="' + pts + '" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
+  out += '<polyline points="' + pts + '" fill="none" stroke="#007AFF" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
   days.forEach(function (d, i) {
     if (days.length <= 7 || d.activations > 0) {
       out += '<circle cx="' + (L + step * i) + '" cy="' +
-        (T + ih - d.activations / maxA * ih) + '" r="2.5" fill="#2563eb">' +
+        (T + ih - d.activations / maxA * ih) + '" r="2.5" fill="#007AFF">' +
         '<title>' + d.date + ' 激活 ' + d.activations + ' 个</title></circle>';
     }
   });
@@ -3155,7 +3535,7 @@ function donutChart(items) {
   }).join('');
   return '<div class="donut-row"><svg viewBox="0 0 160 160" width="160" height="160">' +
     out + '<text x="80" y="76" font-size="22" font-weight="700" fill="currentColor" text-anchor="middle">' +
-    total + '</text><text x="80" y="96" font-size="12" fill="#a3a3a3" text-anchor="middle">激活码总数</text></svg>' +
+    total + '</text><text x="80" y="96" font-size="12" fill="#8E8E93" text-anchor="middle">激活码总数</text></svg>' +
     '<div class="donut-legend">' + legend + '</div></div>';
 }
 function pctDelta(cur, prev) {
@@ -3196,7 +3576,7 @@ function ordersTable(orders) {
     '<th>下单时间</th><th>发出码</th><th>到期</th><th></th></tr></thead><tbody>' +
     orders.map(orderRow).join('') + '</tbody></table></div>';
 }
-async function loadDash() {
+async function loadDashInner() {
   var r = await api(withApp('/admin/codes/stats'));
   var s = r.data;
   var alerts = '';
@@ -3264,7 +3644,7 @@ async function loadDash() {
           '<td class="num"><b>' + inv.unused + '</b>' +
           '<div class="health-track" style="margin-left:auto"><div class="health-fill" style="width:' +
           Math.min(100, inv.unused / Math.max(1, s.low_stock_threshold * 2) * 100) +
-          '%;background:' + (low ? '#dc2626' : '#404040') + '"></div></div></td>' +
+          '%;background:' + (low ? '#FF3B30' : '#007AFF') + '"></div></div></td>' +
           '<td class="num">' + inv.afdian_pending + '</td>' +
           '<td class="num">' + inv.local_unlisted + '</td>' +
           '<td>' + (low ? '<span class="tag red">低库存</span>'
@@ -3292,8 +3672,8 @@ async function loadDash() {
     cmpCard('近 7 天（比前 7 天）', per.last_7d, per.prev_7d) +
     cmpCard('本月（比上月）', per.this_month, per.prev_month);
   var fn = s.funnel || {};
-  var funnelRows = [['生成', fn.generated, '#a3a3a3'], ['已发出', fn.issued, '#737373'],
-    ['已激活', fn.activated, '#404040'], ['当前有效', fn.active, '#2563eb']];
+  var funnelRows = [['生成', fn.generated, '#C7C7CC'], ['已发出', fn.issued, '#8E8E93'],
+    ['已激活', fn.activated, '#48484A'], ['当前有效', fn.active, '#007AFF']];
   var fMax = Math.max(1, fn.generated || 0);
   document.getElementById('funnelBox').innerHTML = funnelRows.map(function (r) {
     var pct = fn.generated ? Math.round((r[1] || 0) / fn.generated * 100) : 0;
@@ -3328,7 +3708,7 @@ async function loadDash() {
   document.getElementById('recentOrders').innerHTML = ordersTable(s.recent_orders);
   bindOrderActions(document.getElementById('recentOrders'), s.recent_orders);
 }
-async function loadCodes() {
+async function loadCodesInner() {
   var params = new URLSearchParams();
   var plan = document.getElementById('fPlan').value;
   var status = document.getElementById('fStatus').value;
@@ -3422,8 +3802,10 @@ function bindCodeActions(root) {
       var days = Number(btn.getAttribute('data-days'));
       if (!await confirmBox('延期 ' + days + ' 天',
         '到期日往后加 ' + days + ' 天，已过期的从今天起算。', '确认延期')) return;
-      await api('/admin/codes/extend', { method: 'POST',
-        body: JSON.stringify({ id: btn.getAttribute('data-extend'), days: days }) });
+      await busyBtn(btn, '延期中…', function () {
+        return api('/admin/codes/extend', { method: 'POST',
+          body: JSON.stringify({ id: btn.getAttribute('data-extend'), days: days }) });
+      });
       loadDash();
       var seg = document.querySelector('#entSeg button.on');
       if (seg) loadEntList(seg.getAttribute('data-filter'));
@@ -3433,8 +3815,10 @@ function bindCodeActions(root) {
     btn.addEventListener('click', async function () {
       if (!await confirmBox('作废这个激活码？',
         '已激活的权益会立即失效，退款处理时用这个。', '确认作废')) return;
-      await api('/admin/codes/revoke', { method: 'POST',
-        body: JSON.stringify({ id: btn.getAttribute('data-revoke') }) });
+      await busyBtn(btn, '作废中…', function () {
+        return api('/admin/codes/revoke', { method: 'POST',
+          body: JSON.stringify({ id: btn.getAttribute('data-revoke') }) });
+      });
       loadCodes(); loadDash();
     });
   });
@@ -3443,8 +3827,10 @@ function bindCodeActions(root) {
       if (!await confirmBox('删除这条记录？',
         '记录删掉后不可恢复。关联订单会保留，只解除与这条码的关联。',
         '确认删除')) return;
-      var r = await api(withApp('/admin/codes/delete'), { method: 'POST',
-        body: JSON.stringify({ ids: [btn.getAttribute('data-delete')], mode: 'single' }) });
+      var r = await busyBtn(btn, '删除中…', function () {
+        return api(withApp('/admin/codes/delete'), { method: 'POST',
+          body: JSON.stringify({ ids: [btn.getAttribute('data-delete')], mode: 'single' }) });
+      });
       if (!r.data.deleted) {
         await confirmBox('没有删除',
           '只有已作废、已过期的记录能删，未使用和有效权益请先作废。', '知道了');
@@ -3456,8 +3842,10 @@ function bindCodeActions(root) {
     btn.addEventListener('click', async function () {
       if (!await confirmBox('解绑该权益？',
         '原设备将失效，用户凭激活码在新设备重新绑定，不加时长。', '确认解绑')) return;
-      await api('/admin/codes/unbind', { method: 'POST',
-        body: JSON.stringify({ id: btn.getAttribute('data-unbind') }) });
+      await busyBtn(btn, '解绑中…', function () {
+        return api('/admin/codes/unbind', { method: 'POST',
+          body: JSON.stringify({ id: btn.getAttribute('data-unbind') }) });
+      });
       loadCodes(); loadDash();
     });
   });
@@ -3491,14 +3879,16 @@ function bindOrderActions(root, orders) {
         refunded ? '取消后订单恢复正常显示。'
           : '只是后台标记，方便对账；要停用权益请到激活码页作废对应码。',
         refunded ? '取消标记' : '标记退款')) return;
-      await api('/admin/orders/refund', { method: 'POST',
-        body: JSON.stringify({ out_trade_no: btn.getAttribute('data-order-refund'),
-          refunded: !refunded }) });
+      await busyBtn(btn, '处理中…', function () {
+        return api('/admin/orders/refund', { method: 'POST',
+          body: JSON.stringify({ out_trade_no: btn.getAttribute('data-order-refund'),
+            refunded: !refunded }) });
+      });
       loadOrders(); loadDash();
     });
   });
 }
-async function loadOrders() {
+async function loadOrdersInner() {
   var params = new URLSearchParams();
   var q = document.getElementById('orderQ').value.trim();
   if (q) params.set('q', q);
@@ -3518,7 +3908,7 @@ async function loadOrders() {
   document.getElementById('ordersList').innerHTML = ordersTable(r.data.orders);
   bindOrderActions(document.getElementById('ordersList'), r.data.orders);
 }
-async function loadEntList(filter) {
+async function loadEntListInner(filter) {
   var box = document.getElementById('entResult');
   var r = await api(withApp('/admin/entitlements?type=list&filter=' + filter));
   var titles = { expiring: '7 天内到期', active: '当前有效', expired: '已过期' };
@@ -3545,7 +3935,7 @@ async function loadEntList(filter) {
       : emptyBox('这一类暂时没有权益。')) + '</div>';
   bindCodeActions(box);
 }
-async function loadSystem() {
+async function loadSystemInner() {
   var r = await api('/admin/system');
   var d = r.data;
   var t = d.tables || {};
@@ -3568,7 +3958,7 @@ async function loadSystem() {
     row('低库存阈值', '未用码少于这个数时概览页提醒', '<b>' + d.low_stock_threshold + '</b> 个') +
     row('服务器时间', '后台时间以此为准', fmtTime(d.server_time));
 }
-async function loadAudit() {
+async function loadAuditInner() {
   var params = new URLSearchParams();
   params.set('limit', '100');
   var act = document.getElementById('auditAction').value;
@@ -3635,7 +4025,9 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
   });
 });
 document.getElementById('logoutBtn').addEventListener('click', async function () {
-  await api('/admin/logout', { method: 'POST', body: '{}' });
+  await busyBtn(this, '退出中…', function () {
+    return api('/admin/logout', { method: 'POST', body: '{}' });
+  });
   location.reload();
 });
 document.getElementById('globalSearch').addEventListener('keydown', function (e) {
@@ -3648,7 +4040,7 @@ document.getElementById('globalSearch').addEventListener('keydown', function (e)
 });
 document.getElementById('syncBtn').addEventListener('click', async function () {
   var btn = this;
-  btn.disabled = true; btn.textContent = '同步中…';
+  await busyBtn(btn, '同步中…', async function () {
   try {
     var r = await api('/admin/sync', { method: 'POST', body: '{}' });
     if (r.data.ok) {
@@ -3659,7 +4051,7 @@ document.getElementById('syncBtn').addEventListener('click', async function () {
         ? '未配置爱发电凭据。' : (r.data.detail || r.data.error)));
     }
   } catch (e) { alert('同步请求失败，请重试。'); }
-  btn.disabled = false; btn.textContent = '立即同步';
+  });
   loadDash();
 });
 document.getElementById('genBtn').addEventListener('click', async function () {
@@ -3676,7 +4068,9 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   if (batch) body.batch_id = batch;
   var expireDays = document.getElementById('genExpireDays').value;
   if (expireDays) body.expires_unused_days = Number(expireDays);
-  var r = await api('/admin/codes/generate', { method: 'POST', body: JSON.stringify(body) });
+  var r = await busyBtn(document.getElementById('genBtn'), '生成中…', function () {
+    return api('/admin/codes/generate', { method: 'POST', body: JSON.stringify(body) });
+  });
   var box = document.getElementById('genResult');
   if (!r.data.ok) {
     box.innerHTML = '<div class="bad">生成失败：' + esc(r.data.error) + '</div>';
@@ -3729,20 +4123,30 @@ document.getElementById('genBtn').addEventListener('click', async function () {
   var retry = document.getElementById('retryRestock');
   if (retry) retry.addEventListener('click', async function () {
     if (!await confirmBox('补货到爱发电？', '把这批码追加到自动随机回复。', '确认补货')) return;
-    var rr = await api('/admin/afdian/restock', { method: 'POST',
-      body: JSON.stringify({ app: lastGenerated.app || 'todays',
-        plan: lastGenerated.plan,
-        codes: lastGenerated.codes, mode: 'append', confirm: true }) });
+    var rr = await busyBtn(retry, '补货中…', function () {
+      return api('/admin/afdian/restock', { method: 'POST',
+        body: JSON.stringify({ app: lastGenerated.app || 'todays',
+          plan: lastGenerated.plan,
+          codes: lastGenerated.codes, mode: 'append', confirm: true }) });
+    });
     alert(rr.data.ok ? '补货成功：' + rr.data.restocked + ' 个。'
       : '补货失败：' + (rr.data.detail || rr.data.error));
     loadDash();
   });
   loadDash();
 });
-document.getElementById('searchCodesBtn').addEventListener('click', loadCodes);
-document.getElementById('searchOrdersBtn').addEventListener('click', loadOrders);
+document.getElementById('searchCodesBtn').addEventListener('click', function () {
+  busyBtn(this, '查询中…', loadCodes);
+});
+document.getElementById('searchOrdersBtn').addEventListener('click', function () {
+  busyBtn(this, '查询中…', loadOrders);
+});
 document.getElementById('exportBtn').addEventListener('click', function () {
-  location.href = withApp('/admin/codes/export');
+  var btn = this;
+  busyBtn(btn, '导出中…', function () {
+    location.href = withApp('/admin/codes/export');
+    return new Promise(function (res) { setTimeout(res, 800); });
+  });
 });
 document.getElementById('revokeBatchBtn').addEventListener('click', async function () {
   var batch = document.getElementById('fBatch').value.trim();
@@ -3752,8 +4156,11 @@ document.getElementById('revokeBatchBtn').addEventListener('click', async functi
   }
   if (!await confirmBox('整批作废 ' + batch + '？',
     '该批未作废的码全部作废，已激活权益也会失效。', '确认作废')) return;
-  var r = await api('/admin/codes/revoke-batch', { method: 'POST',
-    body: JSON.stringify({ batch_id: batch }) });
+  var r = await busyBtn(document.getElementById('revokeBatchBtn'), '作废中…',
+    function () {
+      return api('/admin/codes/revoke-batch', { method: 'POST',
+        body: JSON.stringify({ batch_id: batch }) });
+    });
   alert('已作废 ' + r.data.revoked + ' 个码。');
   loadCodes(); loadDash();
 });
@@ -3762,7 +4169,22 @@ document.getElementById('entBtn').addEventListener('click', async function () {
   var q = document.getElementById('entQ').value.trim();
   var box = document.getElementById('entResult');
   if (!q) { box.innerHTML = '<div class="bad">请输入查询内容。</div>'; return; }
-  var r = await api(withApp('/admin/entitlements?type=' + type + '&q=' + encodeURIComponent(q)));
+  window._entFilter = null;
+  setBusy('tab-ent', true);
+  entSkeleton();
+  var r;
+  try {
+    r = await busyBtn(document.getElementById('entBtn'), '查询中…', function () {
+      return api(withApp('/admin/entitlements?type=' + type + '&q=' +
+        encodeURIComponent(q)));
+    });
+  } catch (e) {
+    setBusy('tab-ent', false);
+    if (e && e.message === 'unauthorized') throw e;
+    PAGE_ERROR.ent();
+    return;
+  }
+  setBusy('tab-ent', false);
   var htmlOut = '';
   if (!r.data.results.length) {
     htmlOut += '<div class="card flush">' + emptyBox('没有查到相关权益。') +
@@ -3822,7 +4244,9 @@ document.getElementById('appSaveBtn').addEventListener('click', async function (
         afdian_plan_id: txt('appYearlyPlanId') }
     ]
   };
-  var r = await api('/admin/apps', { method: 'POST', body: JSON.stringify(body) });
+  var r = await busyBtn(document.getElementById('appSaveBtn'), '保存中…', function () {
+    return api('/admin/apps', { method: 'POST', body: JSON.stringify(body) });
+  });
   var box = document.getElementById('appSaveResult');
   box.innerHTML = r.data.ok
     ? '<div class="okbox">已保存应用 ' + esc(r.data.app.id) + '。</div>'
@@ -3892,8 +4316,11 @@ document.getElementById('bulkRevokeBtn').addEventListener('click', async functio
   if (!ids.length) return;
   if (!await confirmBox('作废选中的 ' + ids.length + ' 个码？',
     '已激活的权益会立即失效。', '确认作废')) return;
-  var r = await api('/admin/codes/revoke-ids', { method: 'POST',
-    body: JSON.stringify({ ids: ids }) });
+  var r = await busyBtn(document.getElementById('bulkRevokeBtn'), '作废中…',
+    function () {
+      return api('/admin/codes/revoke-ids', { method: 'POST',
+        body: JSON.stringify({ ids: ids }) });
+    });
   await confirmBox('已作废 ' + r.data.revoked + ' 个', '', '知道了');
   loadCodes(); loadDash();
 });
@@ -3916,15 +4343,20 @@ document.getElementById('bulkDeleteBtn').addEventListener('click', async functio
     '删掉后不可恢复。' + (skip
       ? '另有 ' + skip + ' 条未使用/有效权益会跳过，不删除。' : '') +
     '关联订单会保留。', '确认删除')) return;
-  var r = await api(withApp('/admin/codes/delete'), { method: 'POST',
-    body: JSON.stringify({ ids: ids, mode: 'bulk' }) });
+  var r = await busyBtn(document.getElementById('bulkDeleteBtn'), '删除中…',
+    function () {
+      return api(withApp('/admin/codes/delete'), { method: 'POST',
+        body: JSON.stringify({ ids: ids, mode: 'bulk' }) });
+    });
   await confirmBox('已删除 ' + r.data.deleted + ' 条',
     r.data.skipped ? '跳过 ' + r.data.skipped + ' 条（未使用/有效权益或已不存在）。' : '',
     '知道了');
   loadCodes(); loadDash();
 });
 document.getElementById('cleanupCodesBtn').addEventListener('click', async function () {
-  var stats = await api(withApp('/admin/codes/stats'));
+  var stats = await busyBtn(this, '统计中…', function () {
+    return api(withApp('/admin/codes/stats'));
+  });
   var ov = (stats.data && stats.data.overview) || {};
   var n = (ov.revoked || 0) + (ov.expired || 0);
   var scope = currentApp === 'all' ? '全部应用' : '当前应用';
@@ -3932,8 +4364,11 @@ document.getElementById('cleanupCodesBtn').addEventListener('click', async funct
     '预计删除约 ' + n + ' 条（未用已过期的也一并清理，实际以删除结果为准）。' +
     '删掉后不可恢复，未使用和有效权益不受影响，关联订单会保留。',
     '确认清理')) return;
-  var r = await api(withApp('/admin/codes/delete'), { method: 'POST',
-    body: JSON.stringify({ cleanup: true }) });
+  var r = await busyBtn(document.getElementById('cleanupCodesBtn'), '清理中…',
+    function () {
+      return api(withApp('/admin/codes/delete'), { method: 'POST',
+        body: JSON.stringify({ cleanup: true }) });
+    });
   await confirmBox('已清理 ' + r.data.deleted + ' 条', '', '知道了');
   loadCodes(); loadDash();
 });
@@ -3953,12 +4388,20 @@ document.getElementById('bulkExportBtn').addEventListener('click', function () {
   a.download = 'selected-codes.csv'; a.click();
   URL.revokeObjectURL(a.href);
 });
-document.getElementById('auditSearchBtn').addEventListener('click', loadAudit);
+document.getElementById('auditSearchBtn').addEventListener('click', function () {
+  busyBtn(this, '查询中…', loadAudit);
+});
 document.getElementById('backupBtn').addEventListener('click', function () {
-  location.href = '/admin/backup';
+  busyBtn(this, '导出中…', function () {
+    location.href = '/admin/backup';
+    return new Promise(function (res) { setTimeout(res, 800); });
+  });
 });
 document.getElementById('sysExportBtn').addEventListener('click', function () {
-  location.href = withApp('/admin/codes/export');
+  busyBtn(this, '导出中…', function () {
+    location.href = withApp('/admin/codes/export');
+    return new Promise(function (res) { setTimeout(res, 800); });
+  });
 });
 document.addEventListener('click', function (e) {
   var btn = e.target.closest ? e.target.closest('[data-restock-plan]') : null;
@@ -3968,6 +4411,9 @@ document.addEventListener('click', function (e) {
   document.getElementById('genRestock').checked = true;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
+setBusy('tab-dash', true);
+dashSkeleton(); codesSkeleton(); ordersSkeleton(); entSkeleton();
+appsSkeleton(); auditSkeleton(); systemSkeleton();
 loadApps().then(loadDash);
 </script></body></html>`;
 }
