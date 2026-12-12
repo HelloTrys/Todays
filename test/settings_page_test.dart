@@ -155,7 +155,6 @@ void main() {
       '含日记、心情与标签，可分享保存',
       '选择 JSON 备份，重复内容自动跳过',
       '导入、启用、卸载 JavaScript 插件',
-      '重新看一遍首次打开时的介绍',
       '通过邮件向我们反馈问题',
       '打开官网了解更多',
     ]) {
@@ -168,15 +167,14 @@ void main() {
     expect(customY, greaterThan(timeY));
     expect(customY, lessThan(exactY));
 
-    // 关于顺序：版本 → 联系我们 → 查看更多 → 新手引导；
+    // 关于顺序：版本 → 联系我们 → 查看更多（无新手引导入口）；
     // 查看更多副标题不显示网址原文。
     final versionY = tester.getTopLeft(find.text('Todays')).dy;
     final contactY = tester.getTopLeft(find.text('联系我们')).dy;
     final moreY = tester.getTopLeft(find.text('查看更多')).dy;
-    final guideY = tester.getTopLeft(find.text('查看新手引导')).dy;
     expect(contactY, greaterThan(versionY));
     expect(moreY, greaterThan(contactY));
-    expect(guideY, greaterThan(moreY));
+    expect(find.text('查看新手引导'), findsNothing);
     expect(find.textContaining('projects.kusteo.com'), findsNothing);
   });
 
@@ -294,7 +292,9 @@ void main() {
         i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.text('已开启，提醒准时到达'), findsOneWidget);
+    // 精确闹钟开启后该行隐藏，只剩电池优化的去开启。
+    expect(find.text('精确闹钟'), findsNothing);
+    expect(find.text('电池优化'), findsOneWidget);
     expect(find.text('去开启'), findsOneWidget);
     expect(
       notificationCalls.where((call) => call.method == 'zonedSchedule'),
