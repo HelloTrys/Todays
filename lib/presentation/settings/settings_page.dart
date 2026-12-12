@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
@@ -15,11 +16,13 @@ import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/system/app_settings_opener.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
 import 'package:todays/l10n/app_strings.dart';
+import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/capsule/capsule_page.dart';
 import 'package:todays/presentation/onboarding/onboarding_page.dart';
 import 'package:todays/presentation/search/search_page.dart';
 import 'package:todays/presentation/settings/plugin_manager_page.dart';
 import 'package:todays/presentation/stats/stats_page.dart';
+import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 设置页：主题、周起始日、每日提醒、应用锁、备份恢复、时光胶囊、插件管理。
 ///
@@ -89,6 +92,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       );
   }
 
+  /// 隐藏开发者模式开关：长按关于卡片头部（Todays 行）切换。
+  /// 开启后权益视为已订阅，用户本人测试不会被只读锁在外面；
+  /// 与连点 6 次导出日志互不冲突（长按不计入连点）。
+  Future<void> _toggleDeveloperMode() async {
+    final s = AppStrings.of(context);
+    final on =
+        await ref.read(entitlementProvider.notifier).toggleDeveloperMode();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(on ? s.developerModeEnabled : s.developerModeDisabled),
+        ),
+      );
+  }
+
   @override
   void dispose() {
     _glass.dispose();
@@ -117,6 +137,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         controller: _glass.controller,
         padding: AppTheme.pagePadding(context),
         children: [
+          _section(context, s.subscription),
+          _SettingsCard(
+            children: [
+              _SubscriptionTile(),
+            ],
+          ),
           _section(context, s.appearance),
           _SettingsCard(
             children: [
@@ -242,6 +268,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 subtitle: s.restoreBackupSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () async {
+                  // 只读模式：恢复备份是写入，锁定（导出不受影响）。
+                  if (!await guardWrite(context)) return;
+                  if (!context.mounted) return;
                   final result = await FilePicker.platform.pickFiles(
                     type: FileType.custom,
                     allowedExtensions: ['json'],
@@ -279,7 +308,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 title: s.pluginManager,
                 subtitle: s.pluginManagerSubtitle,
                 trailing: const _SettingsValueChevron(),
-                onTap: () => pushPage(context, const PluginManagerPage()),
+                onTap: () async {
+                  // 只读模式：插件锁定，弹付费墙。
+                  if (!await guardWrite(context)) return;
+                  if (!context.mounted) return;
+                  pushPage(context, const PluginManagerPage());
+                },
               ),
             ],
           ),
@@ -293,8 +327,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: s.aboutVersion('0.1.11'),
+                subtitle: s.aboutVersion('0.1.12'),
                 onTap: _onAboutAppNameTap,
+                // 长按切换开发者模式（隐藏开关，见 _toggleDeveloperMode）。
+                onLongPress: _toggleDeveloperMode,
               ),
               _SettingsRow(
                 icon: Icons.auto_stories_outlined,
@@ -571,6 +607,7 @@ class _SettingsRow extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.onTap,
+    this.onLongPress,
   });
 
   final IconData icon;
@@ -578,12 +615,14 @@ class _SettingsRow extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(12),
       child: ConstrainedBox(
         constraints:
@@ -885,6 +924,9 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
   /// 自定义通知表单：标题可选、正文必填，可立即发送（3 秒后）
   /// 或选时间定时发送。走与每日提醒同一通知链路；日志只记长度。
   Future<void> _showCustomNotificationSheet() async {
+    // 只读模式：自定义通知锁定，弹付费墙（每日提醒不受影响）。
+    if (!await guardWrite(context)) return;
+    if (!mounted) return;
     AppLogger.info('reminder', '设置页打开自定义通知');
     final sent = await showGlassBottomSheet<({bool immediate, DateTime? at})>(
       context: context,
@@ -1387,6 +1429,39 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
         onChanged: (_) => _toggle(),
       ),
       onTap: _toggle,
+    );
+  }
+}
+
+/// 订阅状态行：试用剩余天数 / 已订阅到期 / 只读提示，
+/// 点进去是付费墙（订阅、恢复购买）。开发者模式开启时明示。
+class _SubscriptionTile extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
+    final entitlement = ref.watch(entitlementProvider);
+    final String subtitle;
+    if (entitlement.developerMode) {
+      subtitle = s.developerModeOn;
+    } else {
+      subtitle = switch (entitlement.status) {
+        EntitlementStatus.trial =>
+          s.trialDaysLeft(entitlement.trialDaysLeft(DateTime.now())),
+        EntitlementStatus.subscribed => entitlement.subscriptionExpiresAt ==
+                null
+            ? s.subscribedSubtitle
+            : s.subscriptionExpiresOn(
+                s.formatFull(entitlement.subscriptionExpiresAt!)),
+        EntitlementStatus.expiredReadOnly => s.readOnlyBanner,
+        EntitlementStatus.notStarted => s.paywallSubtitleTrial,
+      };
+    }
+    return _SettingsRow(
+      icon: Icons.workspace_premium_outlined,
+      title: s.subscription,
+      subtitle: subtitle,
+      trailing: const _SettingsValueChevron(),
+      onTap: () => showPaywall(context),
     );
   }
 }
