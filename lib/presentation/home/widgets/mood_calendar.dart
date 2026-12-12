@@ -4,6 +4,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/utils/date_utils.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/home/widgets/year_month_picker.dart';
 
 /// 心情月历（首页上半部分，包在纯色面板里，自身不再留横向边距）。
@@ -46,6 +47,7 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final ref = this.ref;
     final month = widget.month;
     final selectedDate = widget.selectedDate;
@@ -56,9 +58,9 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
     final entryDates = entryDatesAsync.valueOrNull ?? {};
 
     final gridStart = DateUtils2.calendarGridStart(month, weekStartDay);
-    final weekdays = weekStartDay == 1
-        ? ['一', '二', '三', '四', '五', '六', '日']
-        : ['日', '一', '二', '三', '四', '五', '六'];
+    final headers = s.weekdayHeaders;
+    final weekdays =
+        weekStartDay == 1 ? [...headers.sublist(1), headers[0]] : headers;
     final today = DateUtils2.dayOnly(DateTime.now());
 
     return Column(
@@ -69,8 +71,8 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
           children: [
             IconButton(
               icon: const Icon(Icons.chevron_left),
-              onPressed: () => widget.onMonthChanged(
-                  DateTime(month.year, month.month - 1, 1)),
+              onPressed: () => widget
+                  .onMonthChanged(DateTime(month.year, month.month - 1, 1)),
             ),
             InkWell(
               onTap: () async {
@@ -79,13 +81,12 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
               },
               borderRadius: BorderRadius.circular(8),
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${month.year}年 ${month.month}月',
+                      s.formatYearMonth(month.year, month.month),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(width: 2),
@@ -100,8 +101,8 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
             ),
             IconButton(
               icon: const Icon(Icons.chevron_right),
-              onPressed: () => widget.onMonthChanged(
-                  DateTime(month.year, month.month + 1, 1)),
+              onPressed: () => widget
+                  .onMonthChanged(DateTime(month.year, month.month + 1, 1)),
             ),
           ],
         ),
@@ -126,11 +127,9 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
               animation: animation,
               builder: (context, child) {
                 final t = animation.value;
-                final isOutgoing =
-                    animation.status == AnimationStatus.reverse;
-                final dx = isOutgoing
-                    ? -_direction * (1 - t)
-                    : _direction * (1 - t);
+                final isOutgoing = animation.status == AnimationStatus.reverse;
+                final dx =
+                    isOutgoing ? -_direction * (1 - t) : _direction * (1 - t);
                 // FractionalTranslation 按子项尺寸比例平移（与 SlideTransition
                 // 同义），Transform.translate 的 offset 是逻辑像素、不能用。
                 return FractionalTranslation(
@@ -177,8 +176,7 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
                 child: GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 7,
                     mainAxisSpacing: 2,
                     crossAxisSpacing: 2,
@@ -189,8 +187,7 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
                     final date = gridStart.add(Duration(days: index));
                     final inMonth = date.month == month.month;
                     final isToday = DateUtils2.isSameDay(date, today);
-                    final isSelected =
-                        DateUtils2.isSameDay(date, selectedDate);
+                    final isSelected = DateUtils2.isSameDay(date, selectedDate);
                     final mood = moods[DateUtils2.dayOnly(date)];
                     final moodDef =
                         mood == null ? null : Moods.byId(mood.moodTypeId);
@@ -206,9 +203,7 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
                           shape: BoxShape.circle,
                           border: isSelected
                               ? Border.all(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .primary,
+                                  color: Theme.of(context).colorScheme.primary,
                                   width: 2)
                               : null,
                         ),
@@ -219,9 +214,8 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
                               '${date.day}',
                               style: TextStyle(
                                 fontSize: 15,
-                                fontWeight: isToday
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
+                                fontWeight:
+                                    isToday ? FontWeight.w700 : FontWeight.w400,
                                 color: inMonth
                                     ? Theme.of(context)
                                         .textTheme
@@ -241,9 +235,7 @@ class _MoodCalendarState extends ConsumerState<MoodCalendar> {
                                   height: 5,
                                   decoration: BoxDecoration(
                                     color: moodDef?.color ??
-                                        Theme.of(context)
-                                            .colorScheme
-                                            .primary,
+                                        Theme.of(context).colorScheme.primary,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
