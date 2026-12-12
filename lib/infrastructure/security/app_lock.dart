@@ -9,6 +9,7 @@ import 'package:local_auth_darwin/local_auth_darwin.dart' show IOSAuthMessages;
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/domain/repositories/repositories.dart';
 import 'package:todays/infrastructure/logging/app_logger.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 生物识别可用性：区分“能用 / 没录入 / 设备不支持 / 检查出错”，
 /// 锁屏据此给明确提示并回退 PIN，不再静默没反应。
@@ -142,32 +143,33 @@ class AppLockService {
   /// 调系统指纹验证。结果分类返回，锁屏据此提示或回退 PIN；
   /// 不再像旧版那样把一切失败吞成一个 false 让用户觉得没反应。
   Future<BiometricAuthResult> authenticateBiometric() async {
+    final s = AppStrings.current;
     AppLogger.info('biometric', '指纹验证开始');
     try {
       final ok = await _auth.authenticate(
-        localizedReason: '使用指纹解锁 Todays',
+        localizedReason: s.fpReason,
         // 系统指纹弹窗文案全中文：不传 authMessages 时插件用
         // 英文默认值（Cancel / Verify identity 等），用户反馈
         // 弹窗里出现英文看着别扭。
-        authMessages: const [
+        authMessages: [
           AndroidAuthMessages(
-            signInTitle: '指纹解锁',
-            biometricHint: '请验证指纹',
-            biometricNotRecognized: '指纹未识别，请重试',
-            biometricSuccess: '验证成功',
-            biometricRequiredTitle: '需要先录入指纹',
-            cancelButton: '取消',
-            deviceCredentialsRequiredTitle: '需要先设置锁屏密码',
-            deviceCredentialsSetupDescription: '请先在系统设置里设置锁屏密码',
-            goToSettingsButton: '去设置',
-            goToSettingsDescription: '这台设备还没有录入指纹，请到系统设置里录入指纹',
+            signInTitle: s.fpTitle,
+            biometricHint: s.fpHint,
+            biometricNotRecognized: s.fpNotRecognized,
+            biometricSuccess: s.fpSuccess,
+            biometricRequiredTitle: s.fpRequiredTitle,
+            cancelButton: s.cancel,
+            deviceCredentialsRequiredTitle: s.fpDeviceCredTitle,
+            deviceCredentialsSetupDescription: s.fpDeviceCredDesc,
+            goToSettingsButton: s.goSettings,
+            goToSettingsDescription: s.fpGoSettingsDesc,
           ),
           IOSAuthMessages(
-            cancelButton: '取消',
-            localizedFallbackTitle: '使用密码',
-            goToSettingsButton: '去设置',
-            goToSettingsDescription: '这台设备还没有设置生物识别，请到系统设置里开启',
-            lockOut: '生物识别已被锁定，请先锁定再解锁屏幕后重试',
+            cancelButton: s.cancel,
+            localizedFallbackTitle: s.usePassword,
+            goToSettingsButton: s.goSettings,
+            goToSettingsDescription: s.biometricSetupDesc,
+            lockOut: s.biometricLockedOut,
           ),
         ],
         options: const AuthenticationOptions(
@@ -195,24 +197,24 @@ class AppLockService {
         st,
       );
       return switch (e.code) {
-        'NotAvailable' || 'NotEnrolled' => const BiometricAuthResult(
+        'NotAvailable' || 'NotEnrolled' => BiometricAuthResult(
             BiometricAuthOutcome.notAvailable,
-            '这台设备还没有录入指纹，请使用密码解锁',
+            s.fingerprintNotEnrolled,
           ),
-        'LockedOut' || 'PermanentlyLockedOut' => const BiometricAuthResult(
+        'LockedOut' || 'PermanentlyLockedOut' => BiometricAuthResult(
             BiometricAuthOutcome.lockedOut,
-            '指纹尝试次数过多，已被系统暂时锁定，请使用密码解锁',
+            s.fingerprintLockedOut,
           ),
-        _ => const BiometricAuthResult(
+        _ => BiometricAuthResult(
             BiometricAuthOutcome.error,
-            '指纹验证调用失败，请使用密码解锁',
+            s.fingerprintFailed,
           ),
       };
     } catch (e, st) {
       AppLogger.error('biometric', '指纹验证抛异常', e, st);
-      return const BiometricAuthResult(
+      return BiometricAuthResult(
         BiometricAuthOutcome.error,
-        '指纹验证调用失败，请使用密码解锁',
+        s.fingerprintFailed,
       );
     }
   }
