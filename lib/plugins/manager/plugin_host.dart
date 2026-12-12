@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:todays/data/repositories/drift_repositories.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/plugins/api/permissions.dart';
 import 'package:todays/plugins/api/plugin_api.dart';
@@ -27,8 +28,7 @@ class PluginHost {
     required this.settingsRepository,
     required this.manager,
     JsRuntimeAdapter Function()? runtimeFactory,
-  }) : _runtimeFactory =
-            runtimeFactory ?? (() => FlutterJsRuntimeAdapter());
+  }) : _runtimeFactory = runtimeFactory ?? (() => FlutterJsRuntimeAdapter());
 
   final PluginInfo plugin;
   final Set<PluginPermission> grantedPermissions;
@@ -103,7 +103,7 @@ var Todays = {
         } catch (_) {
           // 回填失败也只记日志，不崩溃。
         }
-        log.add('API 调用失败：$e');
+        log.add(AppStrings.current.pluginApiFailed(e));
       }
       return null;
     });
@@ -125,17 +125,17 @@ var Todays = {
         }
         final result = await runtime.evaluate('__todaysResult');
         if (result is String && result.isNotEmpty && result != 'null') {
-          log.add('运行完成');
+          log.add(AppStrings.current.pluginRunLogDone);
           return jsonDecode(result);
         }
         await Future.delayed(const Duration(milliseconds: 200));
       }
       throw PluginTimeoutException();
     } on PluginException catch (e) {
-      log.add('运行异常：$e');
+      log.add(AppStrings.current.pluginRunLogError(e));
       return null;
     } catch (e) {
-      log.add('运行异常：$e');
+      log.add(AppStrings.current.pluginRunLogError(e));
       return null;
     } finally {
       runtime.dispose();
