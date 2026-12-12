@@ -138,7 +138,7 @@ Future<ProviderContainer> pumpPaywall(
 }
 
 void main() {
-  testWidgets('订阅页三卡：试用/月付/年付滑动、默认年付、动态按钮、爱发电入口', (tester) async {
+  testWidgets('订阅页三卡：试用/月付/年付滑动、默认年付、动态按钮、次级入口', (tester) async {
     final opened = <Uri>[];
     await pumpPaywall(
       tester,
@@ -157,15 +157,18 @@ void main() {
     // 爱发电渠道文案：付款方式与到期手动续费写清。
     expect(find.textContaining('爱发电付款，到期手动续费'), findsWidgets);
     expect(find.textContaining('不会自动扣款'), findsOneWidget);
-    // 默认选中年付，按钮是确认订阅；恢复订阅是下方小字。
-    expect(find.text('确认订阅'), findsOneWidget);
+    // 默认选中年付，确认按钮直接去爱发电购买（无独立购买按钮）；
+    // 恢复订阅与输入激活码是底部次级入口两行，副标题区分。
+    expect(find.text('去爱发电购买'), findsOneWidget);
+    expect(find.text('确认订阅'), findsNothing);
+    expect(find.text('已有兑换码，在此开通'), findsOneWidget);
+    expect(find.text('换手机后，恢复已激活的权益'), findsOneWidget);
     expect(find.text('恢复订阅'), findsOneWidget);
     expect(find.text('继续使用'), findsNothing);
     expect(find.byIcon(Icons.close), findsOneWidget);
     expect(find.byType(PageView), findsOneWidget);
-    // 爱发电入口齐全。
     expect(find.text('输入激活码'), findsOneWidget);
-    expect(find.text('去爱发电购买激活码'), findsOneWidget);
+    expect(find.text('去爱发电购买激活码'), findsNothing);
     // 方形卡片。
     final yearlyCard = find.ancestor(
       of: find.text('年付'),
@@ -177,14 +180,18 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(160, 0));
     await tester.pumpAndSettle();
     expect(find.text('月付'), findsOneWidget);
-    expect(find.text('确认订阅'), findsOneWidget);
+    expect(find.text('去爱发电购买'), findsOneWidget);
     await tester.drag(find.byType(PageView), const Offset(160, 0));
     await tester.pumpAndSettle();
     expect(find.text('7 天免费试用'), findsOneWidget);
     expect(find.text('免费'), findsOneWidget);
     expect(find.text('开始 7 天免费试用'), findsOneWidget);
-    // 点去爱发电购买激活码打开配置链接（占位常量）。
-    await tester.tap(find.text('去爱发电购买激活码'));
+    // 滑回年付点确认按钮打开爱发电链接（占位常量）。
+    await tester.drag(find.byType(PageView), const Offset(-160, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(-160, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('去爱发电购买'));
     await tester.pumpAndSettle();
     expect(opened, [Uri.parse(SubscriptionChannelConfig.afdianPurchaseUrl)]);
   });
@@ -194,15 +201,16 @@ void main() {
     expect(find.text('Keep recording every day'), findsOneWidget);
     expect(find.text('¥60 / year'), findsOneWidget);
     expect(find.text('Restore subscription'), findsOneWidget);
-    expect(find.text('Confirm subscription'), findsOneWidget);
+    expect(find.text('Buy on Afdian'), findsOneWidget);
     expect(find.text('Enter activation code'), findsOneWidget);
-    expect(find.text('Buy a code on Afdian'), findsOneWidget);
+    expect(find.text('Have a code? Activate it here'), findsOneWidget);
   });
 
   testWidgets('Play 渠道：爱发电入口隐藏，谷歌订阅文案', (tester) async {
     await pumpPaywall(tester, seed: {}, afdianEnabled: false);
     expect(find.text('输入激活码'), findsNothing);
-    expect(find.text('去爱发电购买激活码'), findsNothing);
+    expect(find.text('去爱发电购买'), findsNothing);
+    expect(find.text('换手机后，恢复已购订阅'), findsOneWidget);
     expect(find.textContaining('谷歌订阅，自动续费'), findsWidgets);
     // Play 渠道商店不可用时显示占位价。
     expect(find.text('\$29.99 / 年'), findsOneWidget);
@@ -229,8 +237,8 @@ void main() {
     expect(find.text('只读进入'), findsNothing);
     expect(find.byIcon(Icons.close), findsOneWidget);
     // 默认选中年付；滑到试用卡：变灰、标注试用已结束、不可选，
-    // 按钮保持确认订阅。
-    expect(find.text('确认订阅'), findsOneWidget);
+    // 按钮保持去爱发电购买。
+    expect(find.text('去爱发电购买'), findsOneWidget);
     await tester.drag(find.byType(PageView), const Offset(160, 0));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(PageView), const Offset(160, 0));
@@ -245,7 +253,7 @@ void main() {
     await tester.tap(find.text('7 天免费试用'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('开始 7 天免费试用'), findsNothing);
-    expect(find.text('确认订阅'), findsOneWidget);
+    expect(find.text('去爱发电购买'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     expect(entered, isTrue);
@@ -273,7 +281,7 @@ void main() {
     expect(container.read(entitlementProvider).status, EntitlementStatus.trial);
     expect(container.read(entitlementProvider).canWrite, isTrue);
     expect(find.textContaining('免费试用还剩 7 天'), findsWidgets);
-    expect(find.text('确认订阅'), findsOneWidget);
+    expect(find.text('去爱发电购买'), findsOneWidget);
   });
 
   testWidgets('输入激活码：格式校验、错误提示、异设备转移、成功显示到期日', (tester) async {
