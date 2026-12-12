@@ -54,8 +54,7 @@ class PlainCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final borderRadius = BorderRadius.circular(radius ?? AppTheme.radiusCard);
-    final surface =
-        color ?? (isDark ? const Color(0xFF1C1C1E) : Colors.white);
+    final surface = color ?? (isDark ? const Color(0xFF1C1C1E) : Colors.white);
     final border = Border.all(
       color: isDark
           ? Colors.white.withOpacity(0.10)
@@ -71,7 +70,8 @@ class PlainCard extends StatelessWidget {
         offset: const Offset(0, 4),
       ),
     ];
-    final content = padding == null ? child : Padding(padding: padding!, child: child);
+    final content =
+        padding == null ? child : Padding(padding: padding!, child: child);
     if (onTap == null) {
       return Container(
         decoration: BoxDecoration(
@@ -115,16 +115,16 @@ class IconBox extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
     return Container(
-      width: 44,
-      height: 44,
+      width: AppTheme.iconBoxSize,
+      height: AppTheme.iconBoxSize,
       decoration: BoxDecoration(
         color: Color.alphaBlend(
           accent.withOpacity(isDark ? 0.22 : 0.12),
           surface,
         ),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppTheme.iconBoxRadius),
       ),
-      child: Icon(icon, size: 22, color: accent),
+      child: Icon(icon, size: AppTheme.iconGlyphSize, color: accent),
     );
   }
 }
@@ -187,9 +187,7 @@ class NavGlassBackground extends StatelessWidget {
               filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
               child: Container(
                 decoration: BoxDecoration(
-                  color: (isDark
-                          ? const Color(0xFF1C1C1E)
-                          : Colors.white)
+                  color: (isDark ? const Color(0xFF1C1C1E) : Colors.white)
                       .withOpacity(0.72),
                   border: Border(
                     bottom: BorderSide(
@@ -275,9 +273,11 @@ class GlassPanel extends StatelessWidget {
 Future<T?> showGlassBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool isScrollControlled = false,
 }) {
   return showModalBottomSheet<T>(
     context: context,
+    isScrollControlled: isScrollControlled,
     backgroundColor: Colors.transparent,
     elevation: 0,
     builder: (context) => GlassPanel(
