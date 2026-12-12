@@ -5,6 +5,7 @@ import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 时光胶囊页：写一封给未来自己的信，到达开启日期才能查看。
 class CapsulePage extends ConsumerStatefulWidget {
@@ -39,6 +40,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
   }
 
   Future<void> _create() async {
+    final s = AppStrings.of(context);
     final titleController = TextEditingController();
     final contentController = TextEditingController();
     var openDate = DateTime.now().add(const Duration(days: 365));
@@ -46,26 +48,26 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('写一封给未来的信'),
+          title: Text(s.writeLetter),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: titleController,
-                  decoration: const InputDecoration(hintText: '标题（可选）'),
+                  decoration: InputDecoration(hintText: s.letterTitleOptional),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: contentController,
-                  decoration: const InputDecoration(hintText: '想对未来的自己说…'),
+                  decoration: InputDecoration(hintText: s.letterBodyHint),
                   maxLines: 6,
                 ),
                 const SizedBox(height: 12),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('开启日期'),
-                  subtitle: Text(DateUtils2.formatFull(openDate)),
+                  title: Text(s.openDate),
+                  subtitle: Text(s.formatFull(openDate)),
                   trailing: Icon(
                     Icons.chevron_right,
                     size: AppTheme.settingsChevronSize,
@@ -90,11 +92,11 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
+              child: Text(s.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('封存'),
+              child: Text(s.seal),
             ),
           ],
         ),
@@ -112,11 +114,11 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
   }
 
   Future<void> _open(TimeCapsule capsule) async {
+    final s = AppStrings.of(context);
     if (!capsule.canOpen) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text('还没到开启日期（${DateUtils2.formatFull(capsule.openDate)}），再等等吧'),
+          content: Text(s.capsuleNotYet(s.formatFull(capsule.openDate))),
         ),
       );
       return;
@@ -128,12 +130,12 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
     await showAppDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(capsule.title.isEmpty ? '给未来的信' : capsule.title),
+        title: Text(capsule.title.isEmpty ? s.letterToFuture : capsule.title),
         content: Text(capsule.content),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('收好'),
+            child: Text(s.putAway),
           ),
         ],
       ),
@@ -142,22 +144,23 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final capsules = _capsules;
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('时光胶囊'),
+        title: Text(s.capsule),
         flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: capsules == null
           ? const Center(child: CircularProgressIndicator())
           : capsules.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 48),
                     child: Text(
-                      '还没有时光胶囊。\n写一封信给未来的自己吧。',
+                      s.capsuleEmpty,
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -186,19 +189,21 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                                 ? Icons.lock_outline
                                 : Icons.mail_outline,
                           ),
-                          title: Text(
-                              capsule.title.isEmpty ? '给未来的信' : capsule.title),
+                          title: Text(capsule.title.isEmpty
+                              ? s.letterToFuture
+                              : capsule.title),
                           subtitle: Text(
                             locked
-                                ? '开启日期：${DateUtils2.formatFull(capsule.openDate)}'
-                                : '可以开启了',
+                                ? s.capsuleOpenDate(
+                                    s.formatFull(capsule.openDate))
+                                : s.capsuleReady,
                           ),
                           trailing: capsule.isOpened
                               ? SizedBox(
                                   height: AppTheme.settingsTrailingHeight,
                                   child: Center(
                                     child: Text(
-                                      '已读',
+                                      s.read,
                                       style: TextStyle(
                                         fontSize: 14,
                                         color: Theme.of(context)
@@ -215,17 +220,17 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                             final confirmed = await showAppDialog<bool>(
                               context: context,
                               builder: (context) => AlertDialog(
-                                title: const Text('删除这封信？'),
+                                title: Text(s.deleteLetterTitle),
                                 actions: [
                                   TextButton(
                                     onPressed: () =>
                                         Navigator.of(context).pop(false),
-                                    child: const Text('取消'),
+                                    child: Text(s.cancel),
                                   ),
                                   TextButton(
                                     onPressed: () =>
                                         Navigator.of(context).pop(true),
-                                    child: const Text('删除'),
+                                    child: Text(s.delete),
                                   ),
                                 ],
                               ),
@@ -245,7 +250,7 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
       floatingActionButton: GlassFabShell(
         child: FloatingActionButton(
           onPressed: _create,
-          tooltip: '写一封信',
+          tooltip: AppStrings.of(context).writeLetterFab,
           backgroundColor:
               Theme.of(context).colorScheme.primary.withOpacity(0.86),
           highlightElevation: 0,
