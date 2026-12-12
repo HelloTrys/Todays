@@ -10,6 +10,7 @@ import 'package:todays/core/constants/moods.dart';
 import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/home/home_page.dart';
 import 'package:todays/presentation/lock/lock_page.dart';
 import 'package:todays/presentation/onboarding/onboarding_page.dart';
@@ -21,6 +22,7 @@ class TodaysApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final locale = ref.watch(localeProvider);
     return MaterialApp(
       title: 'Todays',
       debugShowCheckedModeBanner: false,
@@ -41,8 +43,9 @@ class TodaysApp extends ConsumerWidget {
           child: child!,
         );
       },
-      locale: const Locale('zh', 'CN'),
+      locale: locale, // null = 跟随系统
       localizationsDelegates: const [
+        AppStrings.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
