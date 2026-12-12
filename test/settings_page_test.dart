@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/domain/repositories/repositories.dart';
+import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/presentation/settings/settings_page.dart';
 
 /// 内存版设置仓储：复现设置页交互用。
@@ -26,14 +28,26 @@ class FakeSettingsRepository implements SettingsRepository {
 }
 
 Future<void> pumpSettings(
-    WidgetTester tester, FakeSettingsRepository repo) async {
+  WidgetTester tester,
+  FakeSettingsRepository repo, {
+  Map<String, bool>? reminderPermissionStatus,
+  List<String>? systemSettingsCalls,
+  List<MethodCall>? notificationCalls,
+}) async {
+  final permissionStatus = reminderPermissionStatus ??
+      <String, bool>{
+        'exactAlarmsGranted': false,
+        'batteryOptimizationIgnored': false,
+      };
   // 注册真机通知插件的 method-channel 实现，并用 mock 顶住平台通道，
   // 让提醒流程（initialize → zonedSchedule → cancel）能完整跑完。
+  ReminderService.resetForTesting();
   AndroidFlutterLocalNotificationsPlugin.registerWith();
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(
     const MethodChannel('dexterous.com/flutter/local_notifications'),
     (MethodCall call) async {
+      notificationCalls?.add(call);
       switch (call.method) {
         // 原生 initialize 返回 bool，mock 必须返回 bool 而不是 null，
         // 否则插件侧报类型错，init 直接失败。
@@ -43,6 +57,17 @@ Future<void> pumpSettings(
         default:
           return null;
       }
+    },
+  );
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('todays/app_settings'),
+    (MethodCall call) async {
+      if (call.method == 'getReminderPermissionStatus') {
+        return permissionStatus;
+      }
+      systemSettingsCalls?.add(call.method);
+      return true;
     },
   );
   // 加高测试视口，让整个设置页一次可见，避免 ListView 懒加载
@@ -77,8 +102,8 @@ void main() {
   testWidgets('主题：点整行弹出底部选项单，选深色立即生效', (tester) async {
     final repo = FakeSettingsRepository();
     await pumpSettings(tester, repo);
-    final container = ProviderScope.containerOf(
-        tester.element(find.byType(SettingsPage)));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(SettingsPage)));
     await tester.tap(find.text('主题'));
     await tester.pumpAndSettle();
     // 底部选项单打开，有三个选项（行尾当前值 + 单内选项会重复出现）
@@ -95,8 +120,8 @@ void main() {
   testWidgets('每周起始日：点整行弹出底部选项单，选周一生效', (tester) async {
     final repo = FakeSettingsRepository();
     await pumpSettings(tester, repo);
-    final container = ProviderScope.containerOf(
-        tester.element(find.byType(SettingsPage)));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(SettingsPage)));
     await tester.tap(find.text('每周起始日'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('周一'));
@@ -113,8 +138,7 @@ void main() {
     expect(sw, findsOneWidget);
     await tester.tap(sw);
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull,
-        reason: '打开提醒不应抛未处理异常（时区未初始化等）');
+    expect(tester.takeException(), isNull, reason: '打开提醒不应抛未处理异常（时区未初始化等）');
     expect(repo.store['reminder_enabled'], 'true');
     // 开关应保持开启态（排程失败时不应假装开启）
     final widget = tester.widget<Switch>(sw);
@@ -140,6 +164,118 @@ void main() {
     expect(repo.store['reminder_enabled'], 'true');
   });
 
+  testWidgets('提醒可靠性状态：展示、去开启、回前台自动精确重排', (tester) async {
+    final repo = FakeSettingsRepository();
+    repo.store['reminder_enabled'] = 'true';
+    repo.store['reminder_time'] = '20:00';
+    final status = <String, bool>{
+      'exactAlarmsGranted': false,
+      'batteryOptimizationIgnored': false,
+    };
+    final systemSettingsCalls = <String>[];
+    final notificationCalls = <MethodCall>[];
+    await pumpSettings(
+      tester,
+      repo,
+      reminderPermissionStatus: status,
+      systemSettingsCalls: systemSettingsCalls,
+      notificationCalls: notificationCalls,
+    );
+
+    expect(find.text('精确闹钟'), findsOneWidget);
+    expect(find.text('未开启，当前为普通模式，可能延迟'), findsOneWidget);
+    expect(find.text('电池优化'), findsOneWidget);
+    expect(find.text('未豁免，系统省电可能延迟提醒'), findsOneWidget);
+    expect(find.text('去开启'), findsNWidgets(2));
+
+    // 视觉规格：图标盒 44×44、行内按钮高 36、箭头 20、开关宽 52。
+    for (final element in find.byType(IconBox).evaluate()) {
+      expect(tester.getSize(find.byWidget(element.widget)), const Size(44, 44));
+    }
+    expect(tester.getSize(find.byType(OutlinedButton).first).height, 36);
+    final chevron = tester.widget<Icon>(find.byIcon(Icons.chevron_right).first);
+    expect(chevron.size, AppTheme.settingsChevronSize);
+    expect(tester.getSize(find.byType(Switch).first).width, 52);
+
+    await tester.tap(find.text('去开启').first);
+    await tester.pumpAndSettle();
+    expect(systemSettingsCalls, ['openExactAlarmSettings']);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    status['exactAlarmsGranted'] = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    for (var i = 0;
+        i < 20 &&
+            notificationCalls
+                .where((call) => call.method == 'zonedSchedule')
+                .isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('已开启，提醒会准时到达'), findsOneWidget);
+    expect(find.text('去开启'), findsOneWidget);
+    expect(
+      notificationCalls.where((call) => call.method == 'zonedSchedule'),
+      isNotEmpty,
+    );
+
+    await tester.tap(find.text('去开启'));
+    await tester.pumpAndSettle();
+    expect(
+      systemSettingsCalls,
+      ['openExactAlarmSettings', 'openBatteryOptimizationSettings'],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自定义通知：可立即发送，也可定时发送', (tester) async {
+    final repo = FakeSettingsRepository();
+    final notificationCalls = <MethodCall>[];
+    await pumpSettings(tester, repo, notificationCalls: notificationCalls);
+
+    expect(find.text('测试提醒'), findsNothing);
+    await tester.tap(find.text('自定义通知'));
+    await tester.pumpAndSettle();
+    expect(find.text('标题（可选）'), findsOneWidget);
+    expect(find.text('通知内容'), findsOneWidget);
+    expect(find.text('立即发送'), findsOneWidget);
+    expect(find.text('定时发送'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, '喝水提醒');
+    await tester.enterText(find.byType(TextField).last, '现在喝一杯水');
+    await tester.tap(find.text('发送通知'));
+    await tester.pumpAndSettle();
+    var schedules = notificationCalls
+        .where((call) => call.method == 'zonedSchedule')
+        .toList();
+    expect(schedules, hasLength(1));
+    expect(schedules.single.arguments.toString(), contains('喝水提醒'));
+    expect(schedules.single.arguments.toString(), contains('现在喝一杯水'));
+    expect(find.text('自定义通知已安排，3 秒后留意通知'), findsOneWidget);
+
+    await tester.tap(find.text('自定义通知'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '记得带钥匙');
+    await tester.tap(find.text('定时发送'));
+    await tester.pumpAndSettle();
+    expect(find.text('通知时间'), findsOneWidget);
+    await tester.tap(find.text('通知时间'));
+    await tester.pumpAndSettle();
+    expect(find.text('确定'), findsOneWidget);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发送通知'));
+    await tester.pumpAndSettle();
+    schedules = notificationCalls
+        .where((call) => call.method == 'zonedSchedule')
+        .toList();
+    expect(schedules, hasLength(2));
+    expect(schedules.last.arguments.toString(), contains('记得带钥匙'));
+    expect(find.textContaining('自定义通知已安排，将于'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('应用锁开关：打开后弹出 PIN 设置并能保存', (tester) async {
     final repo = FakeSettingsRepository();
     await pumpSettings(tester, repo);
@@ -147,8 +283,7 @@ void main() {
     expect(sw, findsOneWidget);
     await tester.tap(sw);
     await tester.pumpAndSettle();
-    expect(find.text('设置应用密码'), findsOneWidget,
-        reason: '点开应用锁开关应弹出 PIN 设置对话框');
+    expect(find.text('设置应用密码'), findsOneWidget, reason: '点开应用锁开关应弹出 PIN 设置对话框');
     await tester.enterText(find.byType(TextField), '1234');
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
