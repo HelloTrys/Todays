@@ -7,7 +7,7 @@ import 'package:todays/infrastructure/logging/app_logger.dart';
 
 /// 订阅付费框架（2026-12-12 用户定的商业模式）：
 ///
-/// - 纯订阅：月付 / 年付，7 天免费试用全功能；
+/// - 纯订阅：月付 / 年付，7 天免费试用需用户手动激活；
 /// - 试用过期且未订阅 → 只读模式（能看旧日记、能导出备份，
 ///   不能写/改/删，不能用其他写入类功能）；
 /// - 不做登录系统：权益绑谷歌账号，换机重装靠商店恢复购买；
@@ -16,9 +16,9 @@ import 'package:todays/infrastructure/logging/app_logger.dart';
 /// 所有功能入口只通过 [EntitlementState.canWrite] 判断，
 /// 不要在各页面散落写死试用天数或商品 id。
 
-/// 权益状态机：未开始试用 → 试用中 → 已订阅 / 已过期只读。
+/// 权益状态机：未激活 →（手动确认）试用中 → 已订阅 / 已过期只读。
 enum EntitlementStatus {
-  /// 还没开始试用（首次启动、引导未完成，或权益尚未加载）。
+  /// 还没手动激活试用（可只读浏览，不自动倒计时）。
   notStarted,
 
   /// 7 天免费试用中，全功能。
@@ -144,8 +144,7 @@ class PlayBillingStore implements SubscriptionStore {
       final response =
           await _iap.queryProductDetails(SubscriptionProducts.allIds);
       if (response.error != null) {
-        AppLogger.warn(
-            'subscription', '查询订阅商品失败：${response.error!.message}');
+        AppLogger.warn('subscription', '查询订阅商品失败：${response.error!.message}');
       }
       if (response.notFoundIDs.isNotEmpty) {
         AppLogger.warn(
@@ -154,8 +153,7 @@ class PlayBillingStore implements SubscriptionStore {
       // 缓存 ProductDetails 原件，购买时必须用商店返回的对象。
       _detailsCache
         ..clear()
-        ..addEntries(
-            response.productDetails.map((d) => MapEntry(d.id, d)));
+        ..addEntries(response.productDetails.map((d) => MapEntry(d.id, d)));
       return response.productDetails
           .map((d) => StoreProduct(
                 id: d.id,
@@ -182,9 +180,8 @@ class PlayBillingStore implements SubscriptionStore {
       productId: d.productID,
       status: d.status,
       purchaseId: d.purchaseID,
-      transactionDate: millis == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(millis),
+      transactionDate:
+          millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis),
       pendingComplete: d.pendingCompletePurchase,
       errorMessage: d.error?.message,
       raw: d,
@@ -267,9 +264,9 @@ class EntitlementState {
   bool get canWrite =>
       developerMode ||
       status == EntitlementStatus.trial ||
-      status == EntitlementStatus.subscribed ||
-      // 未开始试用（引导中）不锁，避免新用户还没开始就被挡。
-      status == EntitlementStatus.notStarted;
+      status == EntitlementStatus.subscribed;
+  // 未激活时只读浏览：不自动开始 7 天倒计时，写入入口会引导
+  // 用户到付费墙手动确认激活，确认当天才起算。
 
   bool get isReadOnly => loaded && !canWrite;
 
@@ -310,7 +307,8 @@ class EntitlementState {
       status: status ?? this.status,
       trialEndsAt: trialEndsAt ?? this.trialEndsAt,
       plan: plan ?? this.plan,
-      subscriptionExpiresAt: subscriptionExpiresAt ?? this.subscriptionExpiresAt,
+      subscriptionExpiresAt:
+          subscriptionExpiresAt ?? this.subscriptionExpiresAt,
       developerMode: developerMode ?? this.developerMode,
       storeAvailable: storeAvailable ?? this.storeAvailable,
       products: products ?? this.products,
@@ -442,8 +440,7 @@ class EntitlementService {
     try {
       _purchaseSub = _store.purchaseStream.listen(
         _onPurchases,
-        onError: (Object e) =>
-            AppLogger.warn('subscription', '购买流错误（已降级）：$e'),
+        onError: (Object e) => AppLogger.warn('subscription', '购买流错误（已降级）：$e'),
       );
     } catch (e) {
       AppLogger.warn('subscription', '购买流监听失败（已降级）：$e');
@@ -506,23 +503,44 @@ class EntitlementService {
     );
   }
 
-  /// 首次启动（引导完成）开始 7 天试用；已开始过则只刷新状态。
-  Future<EntitlementState> ensureTrialStarted() async {
+  /// 手动激活 7 天免费试用：只有用户在付费墙明确点击确认时
+  /// 才调用，激活当天起算。已经激活过则只刷新状态，绝不重置
+  /// 开始时间（过期后也不能靠再次点击重新获得试用）。
+  Future<EntitlementState> activateTrial() async {
     final existing =
         int.tryParse(await _settings.get(SettingKeys.subTrialStartMs) ?? '');
     final now = await _effectiveNow();
     if (existing == null) {
       await _settings.set(
           SettingKeys.subTrialStartMs, now.millisecondsSinceEpoch.toString());
-      AppLogger.info('subscription', '7 天免费试用开始');
+      AppLogger.info('subscription', '用户手动激活 7 天免费试用');
     }
-    final trialStart = existing == null
-        ? now
-        : DateTime.fromMillisecondsSinceEpoch(existing);
+    final trialStart =
+        existing == null ? now : DateTime.fromMillisecondsSinceEpoch(existing);
     _emit(_compute(
       now: now,
       developerMode: _state.developerMode,
       trialStart: trialStart,
+      plan: _state.plan,
+      subscriptionExpiresAt: _state.subscriptionExpiresAt,
+      storeAvailable: _state.storeAvailable,
+      products: _state.products,
+    ));
+    return _state;
+  }
+
+  /// 按持久化状态重新计算权益（不激活试用）。应用长时间运行
+  /// 跨过试用到期点、或测试推进时钟时用它刷新。
+  Future<EntitlementState> refresh() async {
+    final now = await _effectiveNow();
+    final trialStartMs =
+        int.tryParse(await _settings.get(SettingKeys.subTrialStartMs) ?? '');
+    _emit(_compute(
+      now: now,
+      developerMode: _state.developerMode,
+      trialStart: trialStartMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(trialStartMs),
       plan: _state.plan,
       subscriptionExpiresAt: _state.subscriptionExpiresAt,
       storeAvailable: _state.storeAvailable,
