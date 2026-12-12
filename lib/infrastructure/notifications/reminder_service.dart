@@ -4,6 +4,7 @@ import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/system/app_settings_opener.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 每日提醒排程失败的原因（设置页据此给不同的提示，
 /// 不要把所有失败都叫“授权失败”）。
@@ -289,16 +290,16 @@ class ReminderService {
     return tz.UTC;
   }
 
-  static const AndroidNotificationDetails _dailyDetails =
+  static AndroidNotificationDetails get _dailyDetails =>
       AndroidNotificationDetails(
-    'todays_daily',
-    '每日记录提醒',
-    channelDescription: '每天提醒你写日记',
-    // 之前没设重要性，默认 defaultImportance：通知只静默躺在
-    // 通知栏里，不响铃、不横幅、不震动。设为 high 才会响铃弹横幅。
-    importance: Importance.high,
-    priority: Priority.high,
-  );
+        'todays_daily',
+        AppStrings.current.reminderChannelName,
+        channelDescription: AppStrings.current.reminderChannelDesc,
+        // 之前没设重要性，默认 defaultImportance：通知只静默躺在
+        // 通知栏里，不响铃、不横幅、不震动。设为 high 才会响铃弹横幅。
+        importance: Importance.high,
+        priority: Priority.high,
+      );
 
   /// 排程前的准备：初始化插件 → 请求并检查通知权限。
   /// 返回 (ready, permissionGranted)：ready 为 false 说明插件
@@ -375,9 +376,9 @@ class ReminderService {
         title,
         body,
         scheduledAt,
-        const NotificationDetails(
+        NotificationDetails(
           android: _dailyDetails,
-          iOS: DarwinNotificationDetails(),
+          iOS: const DarwinNotificationDetails(),
         ),
         androidScheduleMode: mode.androidScheduleMode,
         uiLocalNotificationDateInterpretation:
@@ -434,7 +435,7 @@ class ReminderService {
         operation: 'scheduleDaily',
         id: 1001,
         title: 'Todays',
-        body: text.isEmpty ? '今天过得怎么样？写下此刻的想法吧。' : text,
+        body: text.isEmpty ? AppStrings.current.reminderDefaultBody : text,
         scheduledAt: scheduledAt,
         matchDateTimeComponents: DateTimeComponents.time,
       );
