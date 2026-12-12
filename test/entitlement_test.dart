@@ -46,7 +46,7 @@ class _FakeStore implements SubscriptionStore {
 
 void main() {
   group('权益状态机与试用计时', () {
-    test('未开始试用 → 开始试用 → 7 天后只读', () async {
+    test('未激活不自动倒计时 → 手动激活 → 7 天后只读', () async {
       final settings = _FakeSettings();
       var now = DateTime(2026, 12, 12, 10);
       final service = EntitlementService(
@@ -56,9 +56,14 @@ void main() {
       );
       final initial = await service.initialize();
       expect(initial.status, EntitlementStatus.notStarted);
-      expect(initial.canWrite, isTrue); // 引导中不锁人
+      expect(initial.canWrite, isFalse); // 未激活只读浏览
+      expect(initial.isReadOnly, isTrue);
+      expect(settings.store[SettingKeys.subTrialStartMs], isNull);
+      // 重新打开 / 刷新状态也不会自动开始倒计时。
+      expect((await service.refresh()).status, EntitlementStatus.notStarted);
+      expect(settings.store[SettingKeys.subTrialStartMs], isNull);
 
-      final trial = await service.ensureTrialStarted();
+      final trial = await service.activateTrial();
       expect(trial.status, EntitlementStatus.trial);
       expect(trial.trialDaysLeft(now), 7);
       expect(trial.canWrite, isTrue);
@@ -66,13 +71,13 @@ void main() {
 
       // 试用第 6 天：还剩 1 天多 → 显示 2 天（向上取整）。
       now = now.add(const Duration(days: 6));
-      final day6 = await service.ensureTrialStarted();
+      final day6 = await service.refresh();
       expect(day6.status, EntitlementStatus.trial);
       expect(day6.trialDaysLeft(now), 1);
 
       // 满 7 天：只读。
       now = DateTime(2026, 12, 19, 10, 0, 1);
-      final expired = await service.ensureTrialStarted();
+      final expired = await service.refresh();
       expect(expired.status, EntitlementStatus.expiredReadOnly);
       expect(expired.canWrite, isFalse);
       expect(expired.isReadOnly, isTrue);
@@ -88,14 +93,14 @@ void main() {
         clock: () => now,
       );
       await service.initialize();
-      await service.ensureTrialStarted();
+      await service.activateTrial();
 
       // 正常用到第 8 天（已过期），再把表调回第 1 天。
       now = DateTime(2026, 12, 20, 10);
-      expect((await service.ensureTrialStarted()).status,
-          EntitlementStatus.expiredReadOnly);
+      expect(
+          (await service.refresh()).status, EntitlementStatus.expiredReadOnly);
       now = DateTime(2026, 12, 13, 10);
-      final afterRewind = await service.ensureTrialStarted();
+      final afterRewind = await service.refresh();
       expect(afterRewind.status, EntitlementStatus.expiredReadOnly);
       expect(afterRewind.canWrite, isFalse);
       service.dispose();
@@ -108,7 +113,7 @@ void main() {
         clock: () => DateTime(2026, 12, 12),
       );
       await service.initialize();
-      await service.ensureTrialStarted();
+      await service.activateTrial();
       // 等后台商店刷新跑完。
       await Future<void>.delayed(Duration.zero);
       expect(service.state.storeAvailable, isFalse);
@@ -140,7 +145,7 @@ void main() {
         clock: () => now,
       );
       await service.initialize();
-      await service.ensureTrialStarted();
+      await service.activateTrial();
       await Future<void>.delayed(Duration.zero);
       expect(service.state.storeAvailable, isTrue);
       expect(service.state.priceOf(SubscriptionPlan.yearly), '\$29.99');
@@ -184,9 +189,9 @@ void main() {
         clock: () => now,
       );
       await service.initialize();
-      await service.ensureTrialStarted();
+      await service.activateTrial();
       now = DateTime(2026, 12, 20, 10);
-      expect((await service.ensureTrialStarted()).isReadOnly, isTrue);
+      expect((await service.refresh()).isReadOnly, isTrue);
 
       final notices = <SubscriptionNotice>[];
       final sub = service.notices.listen(notices.add);
@@ -215,7 +220,7 @@ void main() {
         clock: () => DateTime(2026, 12, 12),
       );
       await service.initialize();
-      await service.ensureTrialStarted();
+      await service.activateTrial();
       final notices = <SubscriptionNotice>[];
       final sub = service.notices.listen(notices.add);
       store.controller.add([
@@ -242,9 +247,9 @@ void main() {
         clock: () => now,
       );
       await service.initialize();
-      await service.ensureTrialStarted();
+      await service.activateTrial();
       now = DateTime(2026, 12, 20, 10);
-      expect((await service.ensureTrialStarted()).isReadOnly, isTrue);
+      expect((await service.refresh()).isReadOnly, isTrue);
 
       expect(await service.toggleDeveloperMode(), isTrue);
       expect(service.state.developerMode, isTrue);
