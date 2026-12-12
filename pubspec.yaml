@@ -1,7 +1,7 @@
 name: todays
 description: "Todays — 个人日记与心情日历 App：用日历记录时间，用颜色记录心情，用文字记录生活。"
 publish_to: "none"
-version: 0.1.15+21
+version: 0.1.16+22
 
 environment:
   sdk: ^3.5.0
