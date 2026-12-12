@@ -36,11 +36,14 @@ enum _PlanChoice { trial, monthly, yearly }
 /// 顶部简洁标题与一句价值主张，三张方形方案卡横向并列可
 /// 左右滑动（试用/月付/年付），权益清单简洁列在卡片下方，
 /// 底部一个正常大小的确认按钮（文字随选中卡变化），
-/// 恢复订阅是按钮下方的小字，右上角只有一个叉关闭，
+/// 下方一张次级入口卡：输入激活码（已有兑换码开通）与
+/// 恢复订阅（换机恢复已购/已激活权益）两行分开，
+/// 右上角只有一个叉关闭，
 /// 条款小字在最底部。不设“继续使用”按钮。
 ///
-/// 渠道（见 SubscriptionChannelConfig）：爱发电渠道显示
-/// “输入激活码 / 去爱发电购买激活码”入口，月付/年付写明
+/// 渠道（见 SubscriptionChannelConfig）：爱发电渠道月付/年付
+/// 确认按钮直接跳爱发电购买（不另设购买按钮），并显示
+/// 输入激活码入口；月付/年付写明
 /// 爱发电付款、到期手动续费；Play 渠道关闭爱发电入口，
 /// 写明谷歌订阅自动续费（Play 政策要求数字商品走
 /// Google Play Billing，不得引导外部付款）。
@@ -268,11 +271,11 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     }
   }
 
-  /// 恢复订阅（按钮下方小字）：爱发电渠道打开激活码输入
-  /// （含转移到本机），Play 渠道走商店恢复购买。
+  /// 恢复订阅：爱发电渠道打开恢复模式激活码弹窗
+  /// （原码/订单号恢复并转移到本机），Play 渠道走商店恢复购买。
   Future<void> _restore() async {
     if (widget.afdianEnabled) {
-      await _showActivationCodeDialog();
+      await _showActivationCodeDialog(restore: true);
       return;
     }
     setState(() => _busy = true);
@@ -307,11 +310,12 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
   /// 输入激活码弹窗：支持粘贴，自动去空格转大写，
   /// 格式不对本地拦截；后台错误按错误码给明确提示，
   /// 异设备时提供“转移到本机”。
-  Future<void> _showActivationCodeDialog({String? initialCode}) async {
+  Future<void> _showActivationCodeDialog(
+      {String? initialCode, bool restore = false}) async {
     final result = await showDialog<ActivationResult>(
       context: context,
       builder: (dialogContext) =>
-          _ActivationCodeDialog(initialCode: initialCode),
+          _ActivationCodeDialog(initialCode: initialCode, restore: restore),
     );
     if (!mounted || result == null || !result.ok) return;
     final s = AppStrings.of(context);
@@ -485,7 +489,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                             const SizedBox(height: 22),
                             // 底部确认按钮（正常大小）：文字随选中卡
                             // 变化——试用卡“开始 7 天免费试用”，
-                            // 月付/年付“确认订阅”。
+                            // 月付/年付爱发电渠道“去爱发电购买”、Play“确认订阅”。
                             SizedBox(
                               height: 52,
                               child: FilledButton(
@@ -508,51 +512,23 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                                       )
                                     : Text(_selected == _PlanChoice.trial
                                         ? s.startTrial
-                                        : s.confirmSubscribe),
+                                        : widget.afdianEnabled
+                                            ? s.buyOnAfdian
+                                            : s.confirmSubscribe),
                               ),
                             ),
-                            // 恢复订阅：确认按钮下方的小字入口。
-                            Center(
-                              child: TextButton(
-                                onPressed: _busy ? null : _restore,
-                                style: TextButton.styleFrom(
-                                  textStyle: const TextStyle(fontSize: 13),
-                                  foregroundColor:
-                                      theme.textTheme.bodySmall?.color,
-                                ),
-                                child: Text(s.restorePurchase),
-                              ),
+                            const SizedBox(height: 16),
+                            // 次级入口卡：输入激活码与恢复订阅是两件
+                            // 不同的事，分两行写清——前者已有兑换码
+                            // 直接开通，后者换机恢复已购/已激活权益。
+                            // 不再另设“去爱发电购买”按钮，确认按钮
+                            // 已直接跳爱发电。Play 渠道只留恢复行。
+                            _SecondaryEntries(
+                              afdianEnabled: widget.afdianEnabled,
+                              busy: _busy,
+                              onEnterCode: _showActivationCodeDialog,
+                              onRestore: _restore,
                             ),
-                            if (widget.afdianEnabled) ...[
-                              const SizedBox(height: 4),
-                              // 爱发电入口：输入激活码 / 去购买激活码。
-                              // Play 构建关闭渠道开关后整行不显示。
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: SizedBox(
-                                      height: AppTheme.buttonHeight,
-                                      child: OutlinedButton(
-                                        onPressed: _busy
-                                            ? null
-                                            : _showActivationCodeDialog,
-                                        child: Text(s.enterActivationCode),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: SizedBox(
-                                      height: AppTheme.buttonHeight,
-                                      child: OutlinedButton(
-                                        onPressed: _busy ? null : _openAfdian,
-                                        child: Text(s.buyCodeOnAfdian),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
                             const SizedBox(height: 14),
                             Text(
                               widget.afdianEnabled
@@ -593,9 +569,13 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
 /// 输入激活码弹窗。成功后以 ActivationResult 关闭弹窗，
 /// 由付费墙提示到期日并关闭；失败留在弹窗内显示原因。
 class _ActivationCodeDialog extends ConsumerStatefulWidget {
-  const _ActivationCodeDialog({this.initialCode});
+  const _ActivationCodeDialog({this.initialCode, this.restore = false});
 
   final String? initialCode;
+
+  /// 恢复模式：主按钮走恢复/转移（原码或订单号），
+  /// 标题与说明与新码激活区分开。
+  final bool restore;
 
   @override
   ConsumerState<_ActivationCodeDialog> createState() =>
@@ -668,7 +648,7 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return AlertDialog(
-      title: Text(s.enterActivationCode),
+      title: Text(widget.restore ? s.restorePurchase : s.enterActivationCode),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -695,7 +675,7 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
               errorMaxLines: 3,
             ),
             onSubmitted: (_) {
-              if (!_busy) _submit(transfer: false);
+              if (!_busy) _submit(transfer: widget.restore);
             },
           ),
           const SizedBox(height: 12),
@@ -711,8 +691,10 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: _busy ? null : () => _submit(transfer: true),
-            child: Text(s.restoreOrTransfer),
+            onPressed: _busy
+                ? null
+                : () => _submit(transfer: !widget.restore),
+            child: Text(widget.restore ? s.activateCode : s.restoreOrTransfer),
           ),
         ],
       ),
@@ -722,16 +704,132 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
           child: Text(s.cancel),
         ),
         FilledButton(
-          onPressed: _busy ? null : () => _submit(transfer: false),
+          onPressed:
+              _busy ? null : () => _submit(transfer: widget.restore),
           child: _busy
               ? const SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(s.activateCode),
+              : Text(widget.restore ? s.restoreOrTransfer : s.activateCode),
         ),
       ],
+    );
+  }
+}
+
+
+/// 订阅页底部次级入口卡：实色卡片、统一行高，
+/// 每行图标盒 + 标题 + 一句副标题 + 箭头。
+class _SecondaryEntries extends StatelessWidget {
+  const _SecondaryEntries({
+    required this.afdianEnabled,
+    required this.busy,
+    required this.onEnterCode,
+    required this.onRestore,
+  });
+
+  final bool afdianEnabled;
+  final bool busy;
+  final VoidCallback onEnterCode;
+  final VoidCallback onRestore;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Material(
+      color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withOpacity(0.10)
+                : Colors.black.withOpacity(0.06),
+          ),
+        ),
+        child: Column(
+          children: [
+            if (afdianEnabled) ...[
+              _entry(
+                context,
+                icon: Icons.key_outlined,
+                title: s.enterActivationCode,
+                subtitle: s.enterCodeSubtitle,
+                onTap: busy ? null : onEnterCode,
+              ),
+              const Divider(indent: 68, height: 1),
+            ],
+            _entry(
+              context,
+              icon: Icons.restore_outlined,
+              title: s.restorePurchase,
+              subtitle:
+                  afdianEnabled ? s.restoreSubtitleAfdian : s.restoreSubtitlePlay,
+              onTap: busy ? null : onRestore,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _entry(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: primary.withOpacity(
+                    theme.brightness == Brightness.dark ? 0.22 : 0.10),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 21, color: primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: theme.textTheme.bodySmall?.color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right,
+                size: 20, color: theme.textTheme.bodySmall?.color),
+          ],
+        ),
+      ),
     );
   }
 }
