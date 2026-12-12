@@ -1562,6 +1562,95 @@ async function handleAdminRevokeIds(request, env, nowMs) {
   return json({ ok: true, selected: body.ids.length, revoked });
 }
 
+// 删除激活码记录：只有已作废 / 已过期（已激活到期、未用过期）可删，
+// 未使用与有效权益不删，防误删（先作废才能删）。真删 codes 行；
+// 关联订单保留，matched_code_id 置空，reply_last4 保留后四位快照，
+// 订单页仍能显示发出的码后四位。审计只记数量与后四位，不记原文。
+const DELETABLE_CODE_SQL = `(status = 'revoked'
+  OR (status = 'used' AND expires_at IS NOT NULL AND expires_at <= ?)
+  OR (status = 'unused' AND expires_unused_at IS NOT NULL
+      AND expires_unused_at <= ?))`;
+
+async function handleAdminDeleteCodes(request, env, nowMs) {
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== 'object') return invalidRequest();
+  const url = new URL(request.url);
+  const appFilter = await adminAppFilter(env, url);
+  if (appFilter.errorResult) {
+    return json(appFilter.errorResult.body, appFilter.errorResult.status);
+  }
+  const migrated = await hasAppsTable(env);
+  const appCond = appFilter.appId && migrated ? ' AND app_id = ?' : '';
+  const appParams = appCond ? [appFilter.appId] : [];
+  const nowIso = iso(nowMs);
+  const cleanup = body.cleanup === true;
+  let selected = 0;
+  let idCond = '';
+  let idParams = [];
+  if (!cleanup) {
+    if (!Array.isArray(body.ids) || body.ids.length < 1 ||
+        body.ids.length > 500 ||
+        body.ids.some((id) => typeof id !== 'string' || !id)) {
+      return invalidRequest();
+    }
+    const ids = [...new Set(body.ids)];
+    selected = ids.length;
+    idCond = ` AND id IN (${ids.map(() => '?').join(',')})`;
+    idParams = ids;
+  }
+  const where = `WHERE ${DELETABLE_CODE_SQL}${appCond}${idCond}`;
+  const whereParams = [nowIso, nowIso, ...appParams, ...idParams];
+  const rows = await dbAll(env.DB,
+    `SELECT id, code_last4, plan, status, expires_at, expires_unused_at${migrated ? ', app_id' : ''} FROM codes ${where}`,
+    ...whereParams);
+  if (rows.length) {
+    // 订单保留：先把后四位快照写进 reply_last4，再解除关联
+    await dbRun(env.DB,
+      `UPDATE orders SET
+         reply_last4 = COALESCE(reply_last4,
+           (SELECT code_last4 FROM codes WHERE codes.id = orders.matched_code_id)),
+         matched_code_id = NULL
+       WHERE matched_code_id IN (SELECT id FROM codes ${where})`,
+      ...whereParams);
+    await dbRun(env.DB,
+      `UPDATE orders SET
+         reply_last4 = COALESCE(reply_last4,
+           (SELECT code_last4 FROM codes
+             WHERE codes.order_no = orders.out_trade_no
+             ORDER BY codes.created_at ASC LIMIT 1))
+       WHERE out_trade_no IN
+         (SELECT order_no FROM codes ${where} AND order_no IS NOT NULL)`,
+      ...whereParams);
+  }
+  const deleted = rows.length
+    ? await dbRun(env.DB, `DELETE FROM codes ${where}`, ...whereParams)
+    : 0;
+  const skipped = cleanup ? 0 : selected - deleted;
+  const mode = cleanup ? 'cleanup'
+    : (body.mode === 'single' || selected === 1 ? 'single' : 'bulk');
+  const modeLabel = { single: '单条删除', bulk: '批量删除',
+    cleanup: '一键清理' }[mode];
+  const statusLabel = (r) => r.status === 'revoked' ? '已作废'
+    : r.status === 'used' ? '已过期' : '未用已过期';
+  const detailItems = rows.slice(0, 50).map((r) =>
+    `****${r.code_last4 ?? '????'}（${PLANS[r.plan]?.label ?? r.plan}，` +
+    `${statusLabel(r)}${migrated && !appFilter.appId
+      ? `，应用 ${r.app_id ?? DEFAULT_APP_ID}` : ''}）`);
+  const rowApps = [...new Set(rows.map((r) => r.app_id ?? DEFAULT_APP_ID))];
+  const auditApp = appFilter.appId ??
+    (rowApps.length === 1 ? rowApps[0] : null);
+  await audit(env, 'delete_codes', auditApp ?? '全部应用',
+    `${modeLabel} · 应用 ${auditApp ?? '全部应用'} · 删除 ${deleted} 条` +
+    (skipped ? ` · 跳过 ${skipped} 条（未使用/有效权益或已不存在）` : '') +
+    (detailItems.length
+      ? ` · 明细：${detailItems.join('；')}` +
+        (rows.length > 50 ? `；等共 ${rows.length} 条` : '')
+      : ''),
+    clientIp(request), nowMs, auditApp);
+  return json({ ok: true, mode,
+    selected: cleanup ? deleted : selected, deleted, skipped });
+}
+
 // 手动延期：已激活的往到期日加天数（已过期从现在起算），未激活的加到码时长。
 async function handleAdminExtend(request, env, nowMs) {
   const body = await readJsonBody(request);
@@ -2634,10 +2723,13 @@ function adminAppPage() {
 <div class="field"><label>批次</label><input id="fBatch" placeholder="输入批次号精确筛选"></div></div>
 <div class="row"><button id="searchCodesBtn">查询</button>
 <button class="ghost" id="exportBtn">导出 CSV</button>
-<button class="danger" id="revokeBatchBtn">整批作废</button></div></div>
+<button class="danger" id="revokeBatchBtn">整批作废</button>
+<button class="ghost" id="cleanupCodesBtn">一键清理已作废</button></div>
+<p class="muted" style="margin:10px 0 0">已作废、已过期的记录可以删除；未使用和有效权益不能直接删，先作废再删。</p></div>
 <div class="card flush"><div class="bulk-bar" id="bulkBar">
 <span class="bulk-n" id="bulkN"></span>
 <button class="danger small" id="bulkRevokeBtn">作废选中</button>
+<button class="danger small" id="bulkDeleteBtn">删除选中</button>
 <button class="ghost small" id="bulkExportBtn">导出选中</button>
 <button class="ghost small" id="bulkClearBtn">取消选择</button></div>
 <div id="codesList"></div></div>
@@ -2715,7 +2807,7 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <section id="tab-audit" style="display:none">
 <div class="group-title">筛选</div>
 <div class="card"><div class="fields">
-<div class="field"><label>操作类型</label><select id="auditAction"><option value="">全部类型</option></select></div>
+<div class="field"><label>操作类型</label><select id="auditAction"><option value="">全部类型</option><option value="delete_codes">删除激活码记录</option></select></div>
 <div class="field"><label>搜索</label><input id="auditQ" placeholder="目标 / 详情关键词"></div></div>
 <button id="auditSearchBtn" style="width:100%">查询</button></div>
 <div class="group-title">最近操作</div>
@@ -2922,6 +3014,14 @@ async function api(path, opts) {
   if (resp.status === 401) { location.reload(); throw new Error('unauthorized'); }
   return { status: resp.status, data: await resp.json() };
 }
+var ACT_NAMES = { generate: '生成激活码', revoke: '作废激活码',
+  revoke_batch: '整批作废', revoke_selected: '批量作废',
+  delete_codes: '删除激活码记录', unbind: '解绑权益',
+  extend: '手动延期', sync: '同步爱发电', restock: '补货到爱发电',
+  export: '导出激活码', backup_export: '导出备份', app_create: '新建应用',
+  app_update: '编辑应用', order_refund: '标记退款',
+  order_refund_cancel: '取消退款标记', login_success: '管理员登录',
+  login_failed: '登录失败', logout: '退出登录' };
 function statusTag(c) {
   var map = { unused: ['未激活', 'orange'], used: ['已激活', 'green'],
     expired: ['已过期', 'gray'], expired_unused: ['未用已过期', 'gray'],
@@ -3214,12 +3314,7 @@ async function loadDash() {
   var showDays = segBtn ? Number(segBtn.getAttribute('data-days')) : 30;
   document.getElementById('trendChart').innerHTML =
     trendChart(s.trends.days.slice(-showDays));
-  var actNames = { generate: '生成激活码', revoke: '作废激活码',
-    revoke_batch: '整批作废', revoke_selected: '批量作废', unbind: '解绑权益',
-    extend: '手动延期', sync: '同步爱发电', restock: '补货到爱发电',
-    export: '导出激活码', backup_export: '导出备份', app_create: '新建应用',
-    app_update: '编辑应用', order_refund: '标记退款',
-    order_refund_cancel: '取消退款标记', login_success: '管理员登录' };
+  var actNames = ACT_NAMES;
   document.getElementById('recentActivity').innerHTML =
     (s.recent_activity || []).length
       ? '<div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr>' +
@@ -3261,7 +3356,11 @@ async function loadCodes() {
       '<button class="ghost small" data-code-detail="' + c.id + '">详情</button>' +
       '<button class="ghost small" data-code-copy="' + esc(c.code_last4 || '') +
       '">复制后四位</button>' +
-      '<button class="danger small" data-revoke="' + c.id + '">作废</button>' +
+      (c.display_status === 'revoked' ? '' :
+        '<button class="danger small" data-revoke="' + c.id + '">作废</button>') +
+      (['revoked', 'expired', 'expired_unused'].indexOf(c.display_status) >= 0
+        ? '<button class="danger small" data-delete="' + c.id + '">删除</button>'
+        : '') +
       (c.device_id ? '<button class="ghost small" data-unbind="' + c.id +
         '">解绑</button>' : '') + '</td></tr>';
   }).join('');
@@ -3336,6 +3435,20 @@ function bindCodeActions(root) {
         '已激活的权益会立即失效，退款处理时用这个。', '确认作废')) return;
       await api('/admin/codes/revoke', { method: 'POST',
         body: JSON.stringify({ id: btn.getAttribute('data-revoke') }) });
+      loadCodes(); loadDash();
+    });
+  });
+  root.querySelectorAll('[data-delete]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (!await confirmBox('删除这条记录？',
+        '记录删掉后不可恢复。关联订单会保留，只解除与这条码的关联。',
+        '确认删除')) return;
+      var r = await api(withApp('/admin/codes/delete'), { method: 'POST',
+        body: JSON.stringify({ ids: [btn.getAttribute('data-delete')], mode: 'single' }) });
+      if (!r.data.deleted) {
+        await confirmBox('没有删除',
+          '只有已作废、已过期的记录能删，未使用和有效权益请先作废。', '知道了');
+      }
       loadCodes(); loadDash();
     });
   });
@@ -3465,21 +3578,28 @@ async function loadAudit() {
   if (currentApp !== 'all') params.set('app', currentApp);
   var r = await api('/admin/audit?' + params.toString());
   var sel = document.getElementById('auditAction');
-  if (sel.options.length <= 1 && r.data.actions) {
+  if (!sel.dataset.populated && r.data.actions) {
+    sel.dataset.populated = '1';
     r.data.actions.forEach(function (a) {
+      var existing = sel.querySelector('option[value="' + a.action + '"]');
+      if (existing) {
+        existing.textContent = (ACT_NAMES[a.action] || a.action) +
+          '（' + a.n + '）';
+        return;
+      }
       var opt = document.createElement('option');
       opt.value = a.action;
-      opt.textContent = a.action + '（' + a.n + '）';
+      opt.textContent = (ACT_NAMES[a.action] || a.action) + '（' + a.n + '）';
       sel.appendChild(opt);
     });
   }
   document.getElementById('auditList').innerHTML = r.data.audit.length
-    ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>操作</th><th>目标</th>' +
+    ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>操作</th><th>应用</th>' +
       '<th>详情</th><th>时间</th></tr></thead><tbody>' +
       r.data.audit.map(function (a) {
-        return '<tr><td class="mono">' + esc(a.action) + '</td>' +
-          '<td>' + esc(a.target || '-') + '</td>' +
-          '<td>' + esc(a.detail || '-') + '</td>' +
+        return '<tr><td>' + esc(ACT_NAMES[a.action] || a.action) + '</td>' +
+          '<td>' + esc(a.app_id || a.target || '-') + '</td>' +
+          '<td>' + esc(a.detail || a.target || '-') + '</td>' +
           '<td>' + fmtTime(a.created_at) + '</td></tr>';
       }).join('') + '</tbody></table></div>'
     : emptyBox('暂无审计记录。');
@@ -3777,6 +3897,46 @@ document.getElementById('bulkRevokeBtn').addEventListener('click', async functio
   await confirmBox('已作废 ' + r.data.revoked + ' 个', '', '知道了');
   loadCodes(); loadDash();
 });
+document.getElementById('bulkDeleteBtn').addEventListener('click', async function () {
+  var ids = selectedCodeIds();
+  if (!ids.length) return;
+  var cache = window._codesCache || [];
+  var deletable = ids.filter(function (id) {
+    var c = cache.filter(function (x) { return x.id === id; })[0];
+    return c && ['revoked', 'expired', 'expired_unused']
+      .indexOf(c.display_status) >= 0;
+  }).length;
+  var skip = ids.length - deletable;
+  if (!deletable) {
+    await confirmBox('选中的都不能删',
+      '只有已作废、已过期的记录能删，未使用和有效权益请先作废。', '知道了');
+    return;
+  }
+  if (!await confirmBox('删除选中的 ' + deletable + ' 条记录？',
+    '删掉后不可恢复。' + (skip
+      ? '另有 ' + skip + ' 条未使用/有效权益会跳过，不删除。' : '') +
+    '关联订单会保留。', '确认删除')) return;
+  var r = await api(withApp('/admin/codes/delete'), { method: 'POST',
+    body: JSON.stringify({ ids: ids, mode: 'bulk' }) });
+  await confirmBox('已删除 ' + r.data.deleted + ' 条',
+    r.data.skipped ? '跳过 ' + r.data.skipped + ' 条（未使用/有效权益或已不存在）。' : '',
+    '知道了');
+  loadCodes(); loadDash();
+});
+document.getElementById('cleanupCodesBtn').addEventListener('click', async function () {
+  var stats = await api(withApp('/admin/codes/stats'));
+  var ov = (stats.data && stats.data.overview) || {};
+  var n = (ov.revoked || 0) + (ov.expired || 0);
+  var scope = currentApp === 'all' ? '全部应用' : '当前应用';
+  if (!await confirmBox('清理' + scope + '的已作废/已过期记录？',
+    '预计删除约 ' + n + ' 条（未用已过期的也一并清理，实际以删除结果为准）。' +
+    '删掉后不可恢复，未使用和有效权益不受影响，关联订单会保留。',
+    '确认清理')) return;
+  var r = await api(withApp('/admin/codes/delete'), { method: 'POST',
+    body: JSON.stringify({ cleanup: true }) });
+  await confirmBox('已清理 ' + r.data.deleted + ' 条', '', '知道了');
+  loadCodes(); loadDash();
+});
 document.getElementById('bulkExportBtn').addEventListener('click', function () {
   var ids = selectedCodeIds();
   var rows = (window._codesCache || []).filter(function (c) {
@@ -3938,6 +4098,9 @@ async function routeAdmin(request, env, nowMs, path, method, fetchFn, deps) {
   }
   if (path === '/admin/codes/revoke-ids' && method === 'POST') {
     return handleAdminRevokeIds(request, env, nowMs);
+  }
+  if (path === '/admin/codes/delete' && method === 'POST') {
+    return handleAdminDeleteCodes(request, env, nowMs);
   }
   if (path === '/admin/codes/extend' && method === 'POST') {
     return handleAdminExtend(request, env, nowMs);
