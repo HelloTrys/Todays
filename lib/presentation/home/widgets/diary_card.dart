@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/detail/detail_page.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 
@@ -14,6 +15,7 @@ class DiaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final time =
         '${entry.createdAt.hour.toString().padLeft(2, '0')}:${entry.createdAt.minute.toString().padLeft(2, '0')}';
     // 滚动列表里的卡片：不透明纯色面 + 细边框 + 极淡阴影，无 BackdropFilter，保证滚动流畅。
@@ -29,7 +31,7 @@ class DiaryCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  entry.title.isEmpty ? '（无标题）' : entry.title,
+                  entry.title.isEmpty ? s.untitled : entry.title,
                   style: Theme.of(context).textTheme.titleMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -48,13 +50,12 @@ class DiaryCard extends StatelessWidget {
                       await pushPage(
                         context,
                         EditorPage(
-                            initialDate: entry.entryDate,
-                            editingEntry: entry),
+                            initialDate: entry.entryDate, editingEntry: entry),
                       );
                     }
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'edit', child: Text('编辑')),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(value: 'edit', child: Text(s.edit)),
                   ],
                 ),
               ),
