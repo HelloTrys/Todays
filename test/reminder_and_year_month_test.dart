@@ -1,6 +1,8 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
+import 'package:todays/infrastructure/system/app_settings_opener.dart';
 import 'package:todays/presentation/home/widgets/year_month_picker.dart';
 
 void main() {
@@ -67,8 +69,8 @@ void main() {
       expect(result.failure, ReminderScheduleFailure.schedulingFailed);
     });
 
-    test('测试环境无通知平台：sendTestReminder 同样报排程失败', () async {
-      final result = await ReminderService.sendTestReminder();
+    test('测试环境无通知平台：sendCustomNotification 同样报排程失败', () async {
+      final result = await ReminderService.sendCustomNotification(body: '喝水');
       expect(result.ok, isFalse);
       expect(result.failure, ReminderScheduleFailure.schedulingFailed);
     });
@@ -99,16 +101,90 @@ void main() {
       expect(result.failure, ReminderScheduleFailure.schedulingFailed);
     });
 
-    test('并发调两次 sendTestReminder 不抛异常', () async {
+    test('并发调两次 sendCustomNotification 不抛异常', () async {
       final results = await Future.wait([
-        ReminderService.sendTestReminder(),
-        ReminderService.sendTestReminder(),
+        ReminderService.sendCustomNotification(body: '喝水'),
+        ReminderService.sendCustomNotification(body: '喝水'),
       ]);
       expect(results, hasLength(2));
       for (final r in results) {
         expect(r.ok, isFalse);
         expect(r.failure, ReminderScheduleFailure.schedulingFailed);
       }
+    });
+  });
+
+  group('ReminderService 自定义通知', () {
+    test('正文为空时不排程，报排程失败', () async {
+      final result = await ReminderService.sendCustomNotification(body: '   ');
+      expect(result.ok, isFalse);
+      expect(result.failure, ReminderScheduleFailure.schedulingFailed);
+    });
+
+    test('定时时间今天未过排今天，已过排明天', () {
+      final now = DateTime(2026, 12, 12, 10, 30);
+      expect(
+        ReminderService.nextOneOffTime(hour: 11, minute: 0, now: now),
+        DateTime(2026, 12, 12, 11),
+      );
+      expect(
+        ReminderService.nextOneOffTime(hour: 10, minute: 30, now: now),
+        DateTime(2026, 12, 13, 10, 30),
+      );
+      expect(
+        ReminderService.nextOneOffTime(hour: 9, minute: 0, now: now),
+        DateTime(2026, 12, 13, 9),
+      );
+    });
+  });
+
+  group('ReminderService 精确闹钟模式选择与降级', () {
+    test('已获精确闹钟权限时使用 exactAllowWhileIdle', () {
+      const status = ReminderPermissionStatus(
+        exactAlarmsGranted: true,
+        batteryOptimizationIgnored: false,
+      );
+      expect(
+        ReminderService.alarmModeForStatus(status),
+        ReminderAlarmMode.exact,
+      );
+      expect(
+        ReminderAlarmMode.exact.androidScheduleMode,
+        AndroidScheduleMode.exactAllowWhileIdle,
+      );
+    });
+
+    test('未获精确闹钟权限时降级普通模式', () {
+      const status = ReminderPermissionStatus(
+        exactAlarmsGranted: false,
+        batteryOptimizationIgnored: true,
+      );
+      expect(
+        ReminderService.alarmModeForStatus(status),
+        ReminderAlarmMode.inexact,
+      );
+      expect(
+        ReminderAlarmMode.inexact.androidScheduleMode,
+        AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    });
+
+    test('权限状态未知时保守降级普通模式', () {
+      expect(
+        ReminderService.alarmModeForStatus(null),
+        ReminderAlarmMode.inexact,
+      );
+    });
+
+    test('只有精确模式失败后才降级重试', () {
+      expect(
+        ReminderService.shouldFallbackAfterFailure(ReminderAlarmMode.exact),
+        isTrue,
+      );
+      expect(
+        ReminderService.shouldFallbackAfterFailure(ReminderAlarmMode.inexact),
+        isFalse,
+      );
     });
   });
 
