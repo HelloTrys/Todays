@@ -2125,6 +2125,122 @@ header.topbar{display:none}
   .app-panel{position:fixed;left:16px;right:16px;top:auto;bottom:16px;max-height:70vh;padding:14px;border-radius:20px}
   .app-list{max-height:46vh}
 }
+
+/* ---- 响应式精修 + 视觉对齐（只改布局，不改功能） ---- */
+/* 对齐基线：内容左缘统一，标签/注释与卡片内缘齐平 */
+.group-title{margin:28px 0 10px}
+label{margin-left:0}
+.card .muted,.card p.muted{margin-left:0!important;margin-right:0!important}
+.legend .dot{vertical-align:1px}
+.item-top{align-items:center}
+.tag{line-height:1.45;padding:4px 10px}
+.count-line{padding-top:12px}
+#err{margin-top:12px}
+/* 侧边栏左缘统一：品牌图标 / 分组标题 / 导航文字 / 应用名同列 */
+.sidebar .brand{padding:2px 14px 16px}
+.side-group{margin:20px 14px 8px}
+.app-picker-btn{padding:10px 14px}
+.app-panel{padding:12px}
+.app-panel input{padding:12px 14px}
+.app-panel input:focus{padding:11.5px 13.5px}
+.app-opt{padding:8px 12px;min-height:60px}
+.sidebar-foot{padding-top:20px}
+
+/* 手机（<640）：布局更宽松，密度降低 */
+@media (max-width:639px){
+  main{padding:22px 20px 52px}
+  .page-head{margin:6px 0 24px}
+  .page-sub{margin-top:6px}
+  .group-title{margin:34px 0 12px}
+  .group-title:first-child{margin-top:0}
+  .card{padding:20px;margin-bottom:20px;border-radius:20px}
+  .card.flush{padding:8px 20px}
+  .grid{gap:14px}
+  .stat{padding:20px 18px;min-height:126px;border-radius:20px}
+  .stat .dot{margin-bottom:14px}
+  .stat .n{font-size:23px}
+  .stat.hero .n{font-size:32px}
+  .stat .t{margin-top:5px}
+  .srow{min-height:72px;padding:14px 0;gap:14px}
+  .srow .sr-sub{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;word-break:normal}
+  .item{padding:18px 0}
+  .item-sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:5px}
+  .item-actions{margin-top:14px;gap:12px}
+  .item-actions button.small{flex:1;min-height:44px;border-radius:14px}
+  .field{margin-bottom:18px}
+  .check-row{min-height:72px;padding:12px 0}
+  .row{gap:12px}
+  .empty{padding:36px 16px}
+  .login-wrap{padding:52px 20px 44px}
+  .login-wrap .card{padding:28px 22px}
+  aside.sidebar{width:min(300px,80vw);padding:22px 16px 18px}
+  .topbar-inner{padding:10px 20px}
+  .burger{margin-left:-12px}
+  .app-panel{left:16px;right:16px;bottom:16px;padding:14px}
+  .app-opt{min-height:62px}
+}
+
+/* 平板（640-899）：抽屉侧栏，主内容居中放宽 */
+@media (min-width:640px) and (max-width:899px){
+  main{max-width:780px;padding:30px 28px 60px}
+  .card{padding:22px;margin-bottom:20px}
+  .card.flush{padding:8px 22px}
+  .grid{grid-template-columns:repeat(3,1fr);gap:16px}
+  .stat{padding:20px;min-height:122px}
+  .fields{gap:0 18px}
+  .srow{min-height:68px;padding:12px 0}
+  .item{padding:16px 0}
+  aside.sidebar{width:min(320px,80vw)}
+  .topbar-inner{padding:10px 28px}
+  .burger{margin-left:-12px}
+}
+
+/* 电脑（>=900）：内容放宽，统计 4 列，表单双列 */
+@media (min-width:900px){
+  main{max-width:1060px;padding:34px 36px 68px}
+  .header-inner{max-width:1060px}
+  .page-head{margin:6px 0 26px}
+  .page-title{font-size:32px}
+  .group-title{margin:36px 0 12px}
+  .group-title:first-child{margin-top:0}
+  .card{padding:24px;margin-bottom:22px;border-radius:20px}
+  .card.flush{padding:10px 24px}
+  .grid{grid-template-columns:repeat(4,1fr);gap:16px}
+  .stat{padding:20px;min-height:124px;border-radius:20px}
+  .stat .dot{margin-bottom:14px}
+  .fields{gap:0 20px}
+  .field{margin-bottom:18px}
+  .srow{min-height:70px;padding:13px 0;gap:14px}
+  .item{padding:17px 0}
+  .item-sub{margin-top:5px}
+  .login-wrap{padding-top:88px}
+  .login-wrap .card{padding:32px 28px}
+}
+
+/* 大屏（>=1280）：概览双列分栏，列表横向展开，表单三列 */
+@media (min-width:1280px){
+  main{max-width:1180px;padding:40px 44px 76px}
+  .header-inner{max-width:1180px}
+  .fields-3{grid-template-columns:repeat(3,1fr)}
+  section#tab-dash{display:grid;grid-template-columns:1.12fr .88fr;column-gap:22px;row-gap:0;align-items:start;
+    grid-template-areas:"alerts alerts" "grev gact" "revenue overview" "sync ginv" "gtrend inventory" "trend grecent" "trend recent"}
+  .dash-alerts{grid-area:alerts}
+  .dash-g-rev{grid-area:grev}.dash-revenue{grid-area:revenue}
+  .dash-sync{grid-area:sync}
+  .dash-g-act{grid-area:gact}.dash-overview{grid-area:overview}
+  .dash-g-inv{grid-area:ginv}.dash-inventory{grid-area:inventory}
+  .dash-g-trend{grid-area:gtrend}.dash-trend{grid-area:trend}
+  .dash-g-recent{grid-area:grecent}.dash-recent{grid-area:recent}
+  section#tab-dash .group-title{margin:30px 0 12px}
+  section#tab-dash .dash-g-rev,section#tab-dash .dash-g-act{margin-top:0}
+  section#tab-dash .card{margin-bottom:0}
+  section#tab-dash .dash-sync{margin-top:22px}
+  .item{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:24px;align-items:center}
+  .item-top{grid-column:1}
+  .item-sub{grid-column:1}
+  .item-actions{grid-column:2;grid-row:1/span 2;margin-top:0;flex-wrap:nowrap}
+  .item-actions button.small{min-height:40px}
+}
 `;
 
 function adminLoginPage() {
@@ -2213,31 +2329,31 @@ function adminAppPage() {
 <div class="page-head"><h1 class="page-title" id="pageTitle">仪表盘</h1>
 <p class="page-sub" id="pageSub">收入、库存与激活情况</p></div>
 <section id="tab-dash">
-<div id="dashAlerts"></div>
-<div class="group-title">收入</div>
-<div class="card"><div id="revenue" class="grid"></div>
+<div id="dashAlerts" class="dash-alerts"></div>
+<div class="group-title dash-g-rev">收入</div>
+<div class="card dash-revenue"><div id="revenue" class="grid"></div>
 <p class="muted" id="revenueNote" style="margin:12px 2px 0"></p></div>
-<div class="card flush"><div class="srow"><div class="icon-box" style="background:rgba(0,122,255,.12);color:var(--primary)">↻</div>
+<div class="card flush dash-sync"><div class="srow"><div class="icon-box" style="background:rgba(0,122,255,.12);color:var(--primary)">↻</div>
 <div class="sr-main"><div class="sr-title">立即同步爱发电</div>
 <div class="sr-sub" id="syncInfo"></div></div>
 <button class="ghost small" id="syncBtn">立即同步</button></div></div>
-<div class="group-title">激活</div>
-<div class="card"><div id="overview" class="grid"></div>
+<div class="group-title dash-g-act">激活</div>
+<div class="card dash-overview"><div id="overview" class="grid"></div>
 <p class="muted" id="rateNote" style="margin:12px 2px 0"></p></div>
-<div class="group-title">库存</div>
-<div class="card flush"><div id="inventory"></div></div>
-<div class="group-title">近 30 天趋势</div>
-<div class="card"><div class="legend"><span><span class="dot" style="background:var(--primary)"></span>每日激活</span>
+<div class="group-title dash-g-inv">库存</div>
+<div class="card flush dash-inventory"><div id="inventory"></div></div>
+<div class="group-title dash-g-trend">近 30 天趋势</div>
+<div class="card dash-trend"><div class="legend"><span><span class="dot" style="background:var(--primary)"></span>每日激活</span>
 <span><span class="dot" style="background:var(--green)"></span>每日收入</span></div>
 <div class="bars" id="trendAct"></div><div class="bars" id="trendRev"></div>
 <p class="muted" id="trendSummary" style="margin:12px 2px 0"></p></div>
-<div class="group-title">最近订单</div>
-<div class="card flush"><div id="recentOrders"></div></div>
+<div class="group-title dash-g-recent">最近订单</div>
+<div class="card flush dash-recent"><div id="recentOrders"></div></div>
 </section>
 
 <section id="tab-codes" style="display:none">
 <div class="group-title">批量生成</div>
-<div class="card"><div class="fields">
+<div class="card"><div class="fields fields-3">
 <div class="field"><label>应用</label><select id="genApp">
 <option value="todays">Todays</option></select></div>
 <div class="field"><label>套餐</label><select id="genPlan">
@@ -2307,7 +2423,7 @@ function adminAppPage() {
 </div></div>
 <div class="card flush"><div id="appsList"></div></div>
 <div class="group-title">新建 / 编辑应用</div>
-<div class="card"><div class="fields">
+<div class="card"><div class="fields fields-3">
 <div class="field"><label>应用 slug（小写字母/数字/连字符）</label>
 <input id="appId" placeholder="如 wordmemory"></div>
 <div class="field"><label>名称</label><input id="appName" placeholder="如 WordMemory"></div>
