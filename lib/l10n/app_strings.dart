@@ -248,8 +248,6 @@ class AppStrings {
   String get pluginManagerSubtitle => _s('pluginManagerSubtitle');
   String get about => _s('about');
   String aboutVersion(String v) => _s('aboutVersion').replaceAll('{v}', v);
-  String get viewOnboarding => _s('viewOnboarding');
-  String get viewOnboardingSubtitle => _s('viewOnboardingSubtitle');
   String get contactUs => _s('contactUs');
   String get contactUsSubtitle => _s('contactUsSubtitle');
   String get contactEmailSubject => _s('contactEmailSubject');
@@ -380,7 +378,10 @@ class AppStrings {
   String get enterActivationCode => _s('enterActivationCode');
   String get activationCodeHint => _s('activationCodeHint');
   String get activateCode => _s('activateCode');
-  String get buyCodeOnAfdian => _s('buyCodeOnAfdian');
+  String get buyOnAfdian => _s('buyOnAfdian');
+  String get enterCodeSubtitle => _s('enterCodeSubtitle');
+  String get restoreSubtitleAfdian => _s('restoreSubtitleAfdian');
+  String get restoreSubtitlePlay => _s('restoreSubtitlePlay');
   String get transferToThisDevice => _s('transferToThisDevice');
   String activationSuccess(String date) =>
       _s('activationSuccess').replaceAll('{date}', date);
@@ -608,8 +609,6 @@ const Map<String, String> _zhMap = {
   'pluginManagerSubtitle': '导入、启用、卸载 JavaScript 插件',
   'about': '关于',
   'aboutVersion': '版本 {v} · 数据只保存在本地',
-  'viewOnboarding': '查看新手引导',
-  'viewOnboardingSubtitle': '重新看一遍首次打开时的介绍',
   'contactUs': '联系我们',
   'contactUsSubtitle': '通过邮件向我们反馈问题',
   'contactEmailSubject': 'Todays 反馈',
@@ -740,7 +739,10 @@ const Map<String, String> _zhMap = {
   'enterActivationCode': '输入激活码',
   'activationCodeHint': '粘贴或输入激活码',
   'activateCode': '激活',
-  'buyCodeOnAfdian': '去爱发电购买激活码',
+  'buyOnAfdian': '去爱发电购买',
+  'enterCodeSubtitle': '已有兑换码，在此开通',
+  'restoreSubtitleAfdian': '换手机后，恢复已激活的权益',
+  'restoreSubtitlePlay': '换手机后，恢复已购订阅',
   'transferToThisDevice': '转移到本机',
   'activationSuccess': '激活成功，全部功能已开放，到期日 {date}',
   'codeInvalidFormat': '激活码格式不对，请检查后重试',
@@ -961,8 +963,6 @@ const Map<String, String> _enMap = {
   'pluginManagerSubtitle': 'Import, enable and remove JavaScript plugins',
   'about': 'About',
   'aboutVersion': 'Version {v} · Data stays on this device',
-  'viewOnboarding': 'View intro',
-  'viewOnboardingSubtitle': 'Replay the first-launch introduction',
   'contactUs': 'Contact us',
   'contactUsSubtitle': 'Email us with feedback or questions',
   'contactEmailSubject': 'Todays feedback',
@@ -1107,7 +1107,10 @@ const Map<String, String> _enMap = {
   'enterActivationCode': 'Enter activation code',
   'activationCodeHint': 'Paste or type your activation code',
   'activateCode': 'Activate',
-  'buyCodeOnAfdian': 'Buy a code on Afdian',
+  'buyOnAfdian': 'Buy on Afdian',
+  'enterCodeSubtitle': 'Have a code? Activate it here',
+  'restoreSubtitleAfdian': 'New phone? Restore your activated access',
+  'restoreSubtitlePlay': 'New phone? Restore your subscription',
   'transferToThisDevice': 'Transfer to this device',
   'activationSuccess': 'Activated — everything is unlocked until {date}',
   'codeInvalidFormat': 'That code format looks wrong. Check it and try again.',
