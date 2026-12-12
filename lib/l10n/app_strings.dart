@@ -1,0 +1,892 @@
+import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
+
+/// 应用文案本地化（简体中文 / English）。
+///
+/// 轻量手写方案：每种语言一个 [AppStrings] 实例，字段即文案，
+/// 带参数的文案用方法。加新语言时照着 [AppStrings.zh] 再写一个
+/// 实例，并在 [AppStrings.delegate] 与 app.dart 的 supportedLocales
+/// 里登记即可，不需要代码生成，CI 可直接构建。
+///
+/// 取文案：`AppStrings.of(context)`；没有 delegate 的场景
+/// （如旧测试直接 pump 页面）回退中文，保持原有行为。
+/// 非 Widget 层（通知、指纹弹窗）用 [AppStrings.current]，
+/// 由 app.dart 在语言确定/切换时同步更新。
+class AppStrings {
+  const AppStrings._(this.locale, this._v);
+
+  final Locale locale;
+  final Map<String, String> _v;
+
+  bool get isZh => locale.languageCode == 'zh';
+  String get _intlLocale => isZh ? 'zh_CN' : 'en_US';
+
+  String _s(String key) => _v[key] ?? _zh._v[key] ?? key;
+
+  static const AppStrings zh = AppStrings._(Locale('zh', 'CN'), _zhMap);
+  static const AppStrings en = AppStrings._(Locale('en', 'US'), _enMap);
+  static const AppStrings _zh = zh;
+
+  /// 非 Widget 层当前文案（通知默认文案、指纹弹窗等）。
+  static AppStrings current = zh;
+
+  static AppStrings of(BuildContext context) =>
+      Localizations.of<AppStrings>(context, AppStrings) ?? zh;
+
+  static AppStrings forLocale(Locale locale) =>
+      locale.languageCode == 'zh' ? zh : en;
+
+  static const LocalizationsDelegate<AppStrings> delegate =
+      _AppStringsDelegate();
+
+  // ---- 通用 ----
+  String get cancel => _s('cancel');
+  String get confirm => _s('confirm');
+  String get delete => _s('delete');
+  String get edit => _s('edit');
+  String get close => _s('close');
+  String get save => _s('save');
+  String get search => _s('search');
+  String get settings => _s('settings');
+  String get goSettings => _s('goSettings');
+  String get goEnable => _s('goEnable');
+  String get enabled => _s('enabled');
+  String get untitled => _s('untitled');
+  String loadFailed(Object e) => _s('loadFailed').replaceAll('{e}', '$e');
+  String moodLoadFailed(Object e) =>
+      _s('moodLoadFailed').replaceAll('{e}', '$e');
+  String tagLoadFailed(Object e) => _s('tagLoadFailed').replaceAll('{e}', '$e');
+  String saveFailed(Object e) => _s('saveFailed').replaceAll('{e}', '$e');
+
+  // ---- 日期 ----
+  /// 「2026年12月6日」/ “Dec 6, 2026”
+  String formatFull(DateTime d) => isZh
+      ? '${d.year}年${d.month}月${d.day}日'
+      : DateFormat('MMM d, yyyy', _intlLocale).format(d);
+
+  /// 「12月6日」/ “Dec 6”
+  String formatShort(DateTime d) => isZh
+      ? '${d.month}月${d.day}日'
+      : DateFormat('MMM d', _intlLocale).format(d);
+
+  /// 「2026年 12月」/ “Dec 2026”
+  String formatYearMonth(int year, int month) => isZh
+      ? '$year年 $month月'
+      : DateFormat('MMM yyyy', _intlLocale).format(DateTime(year, month));
+
+  /// 「2026年12月」/ “December 2026”（年月选择器标题）
+  String formatYearMonthLong(int year, int month) => isZh
+      ? '$year年$month月'
+      : DateFormat('MMMM yyyy', _intlLocale).format(DateTime(year, month));
+
+  String monthLabel(int month) => isZh
+      ? '$month月'
+      : DateFormat('MMM', _intlLocale).format(DateTime(2026, month));
+
+  String weekdayName(DateTime d) => isZh
+      ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][d.weekday - 1]
+      : DateFormat('EEEE', _intlLocale).format(d);
+
+  /// 日历表头单字星期，index 0=周日 … 6=周六。
+  List<String> get weekdayHeaders => isZh
+      ? const ['日', '一', '二', '三', '四', '五', '六']
+      : const ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+  String hourLabel(int h) => isZh ? '$h 时' : '$h';
+  String minuteLabel(int m) => isZh ? '$m 分' : '$m';
+
+  // ---- 心情 ----
+  String moodName(String id) => _s('mood_$id');
+
+  // ---- 首页 ----
+  String get backToToday => _s('backToToday');
+  String get writeDiary => _s('writeDiary');
+  String diaryCount(int n) => _s('diaryCount').replaceAll('{n}', '$n');
+  String get noDiaryToday => _s('noDiaryToday');
+
+  // ---- 年月选择器 ----
+  String get pickYearMonth => _s('pickYearMonth');
+  String get year => _s('year');
+  String get month => _s('month');
+  String get manualInput => _s('manualInput');
+  String get yearHint => _s('yearHint');
+  String get manualInputHint => _s('manualInputHint');
+  String get yearMonthRangeError => _s('yearMonthRangeError');
+
+  // ---- 编辑 / 详情 ----
+  String get writeSomethingFirst => _s('writeSomethingFirst');
+  String get discardEditTitle => _s('discardEditTitle');
+  String get discardEditBody => _s('discardEditBody');
+  String get keepWriting => _s('keepWriting');
+  String get discard => _s('discard');
+  String get editDiary => _s('editDiary');
+  String get todayMood => _s('todayMood');
+  String get titleHint => _s('titleHint');
+  String get bodyHint => _s('bodyHint');
+  String get tags => _s('tags');
+  String get customTag => _s('customTag');
+  String get images => _s('images');
+  String get pickFromAlbum => _s('pickFromAlbum');
+  String get newTag => _s('newTag');
+  String get tagName => _s('tagName');
+  String get deleteDiaryTitle => _s('deleteDiaryTitle');
+  String get deleteDiaryBody => _s('deleteDiaryBody');
+  String get diaryNotFound => _s('diaryNotFound');
+  String createdUpdated(String created, String updated) => _s('createdUpdated')
+      .replaceAll('{created}', created)
+      .replaceAll('{updated}', updated);
+
+  // ---- 搜索 ----
+  String get searchHint => _s('searchHint');
+  String get startDate => _s('startDate');
+  String get endDate => _s('endDate');
+  String get searchPrompt => _s('searchPrompt');
+  String get searchNoResult => _s('searchNoResult');
+
+  // ---- 统计 ----
+  String get moodStats => _s('moodStats');
+  String statsLoadFailed(Object e) =>
+      _s('statsLoadFailed').replaceAll('{e}', '$e');
+  String yearMoodDistribution(int year) =>
+      _s('yearMoodDistribution').replaceAll('{year}', '$year');
+  String daysCount(int n) => _s('daysCount').replaceAll('{n}', '$n');
+  String get annualMoodMap => _s('annualMoodMap');
+  String get annualMoodMapHint => _s('annualMoodMapHint');
+  String get streak => _s('streak');
+  String get totalEntries => _s('totalEntries');
+  String entriesCount(int n) => _s('entriesCount').replaceAll('{n}', '$n');
+  String get topMood => _s('topMood');
+
+  // ---- 时光胶囊 ----
+  String get capsule => _s('capsule');
+  String get writeLetter => _s('writeLetter');
+  String get writeLetterFab => _s('writeLetterFab');
+  String get letterTitleOptional => _s('letterTitleOptional');
+  String get letterBodyHint => _s('letterBodyHint');
+  String get openDate => _s('openDate');
+  String get seal => _s('seal');
+  String capsuleNotYet(String date) =>
+      _s('capsuleNotYet').replaceAll('{date}', date);
+  String get letterToFuture => _s('letterToFuture');
+  String get putAway => _s('putAway');
+  String get capsuleEmpty => _s('capsuleEmpty');
+  String capsuleOpenDate(String date) =>
+      _s('capsuleOpenDate').replaceAll('{date}', date);
+  String get capsuleReady => _s('capsuleReady');
+  String get read => _s('read');
+  String get deleteLetterTitle => _s('deleteLetterTitle');
+
+  // ---- 新手引导 ----
+  String get skip => _s('skip');
+  String get next => _s('next');
+  String get startUsing => _s('startUsing');
+  List<(String, String)> get onboardingPages => [
+        (_s('ob1Title'), _s('ob1Body')),
+        (_s('ob2Title'), _s('ob2Body')),
+        (_s('ob3Title'), _s('ob3Body')),
+        (_s('ob4Title'), _s('ob4Body')),
+      ];
+
+  // ---- 锁屏 / 指纹 ----
+  String get wrongPin => _s('wrongPin');
+  String get fingerprintNotEnrolled => _s('fingerprintNotEnrolled');
+  String get fingerprintUnsupported => _s('fingerprintUnsupported');
+  String get fingerprintUnavailable => _s('fingerprintUnavailable');
+  String get lockedTitle => _s('lockedTitle');
+  String get unlockSubtitleFingerprint => _s('unlockSubtitleFingerprint');
+  String get unlockSubtitlePin => _s('unlockSubtitlePin');
+  String get useFingerprint => _s('useFingerprint');
+  String get deleteDigit => _s('deleteDigit');
+  // 指纹系统弹窗文案
+  String get fpReason => _s('fpReason');
+  String get fpTitle => _s('fpTitle');
+  String get fpHint => _s('fpHint');
+  String get fpNotRecognized => _s('fpNotRecognized');
+  String get fpSuccess => _s('fpSuccess');
+  String get fpRequiredTitle => _s('fpRequiredTitle');
+  String get fpDeviceCredTitle => _s('fpDeviceCredTitle');
+  String get fpDeviceCredDesc => _s('fpDeviceCredDesc');
+  String get fpGoSettingsDesc => _s('fpGoSettingsDesc');
+  String get usePassword => _s('usePassword');
+  String get biometricSetupDesc => _s('biometricSetupDesc');
+  String get biometricLockedOut => _s('biometricLockedOut');
+  String get fingerprintLockedOut => _s('fingerprintLockedOut');
+  String get fingerprintFailed => _s('fingerprintFailed');
+
+  // ---- 设置 ----
+  String get appearance => _s('appearance');
+  String get theme => _s('theme');
+  String get language => _s('language');
+  String get followSystem => _s('followSystem');
+  String get light => _s('light');
+  String get dark => _s('dark');
+  String get weekStartDay => _s('weekStartDay');
+  String get monday => _s('monday');
+  String get sunday => _s('sunday');
+  String get records => _s('records');
+  String get searchDiary => _s('searchDiary');
+  String get moodStatsEntry => _s('moodStatsEntry');
+  String get capsuleSubtitle => _s('capsuleSubtitle');
+  String get reminderAndPrivacy => _s('reminderAndPrivacy');
+  String get data => _s('data');
+  String get exportBackup => _s('exportBackup');
+  String get exportBackupSubtitle => _s('exportBackupSubtitle');
+  String get restoreBackup => _s('restoreBackup');
+  String get restoreBackupSubtitle => _s('restoreBackupSubtitle');
+  String restoredCount(int n) => _s('restoredCount').replaceAll('{n}', '$n');
+  String restoreFailed(Object e) => _s('restoreFailed').replaceAll('{e}', '$e');
+  String get extensions => _s('extensions');
+  String get pluginManager => _s('pluginManager');
+  String get pluginManagerSubtitle => _s('pluginManagerSubtitle');
+  String get about => _s('about');
+  String aboutVersion(String v) => _s('aboutVersion').replaceAll('{v}', v);
+  String get viewOnboarding => _s('viewOnboarding');
+  String get viewOnboardingSubtitle => _s('viewOnboardingSubtitle');
+  String get viewMore => _s('viewMore');
+  String get openLinkFailed => _s('openLinkFailed');
+  String get reminderTime => _s('reminderTime');
+  String get dailyReminder => _s('dailyReminder');
+  String dailyReminderSubtitle(String time) =>
+      _s('dailyReminderSubtitle').replaceAll('{time}', time);
+  String get turnedOff => _s('turnedOff');
+  String get exactAlarm => _s('exactAlarm');
+  String get exactAlarmOn => _s('exactAlarmOn');
+  String get exactAlarmOff => _s('exactAlarmOff');
+  String get exactAlarmOpenFailed => _s('exactAlarmOpenFailed');
+  String get batteryOptimization => _s('batteryOptimization');
+  String get batteryExempt => _s('batteryExempt');
+  String get batteryNotExempt => _s('batteryNotExempt');
+  String get batteryOpenFailed => _s('batteryOpenFailed');
+  String get exactAlarmRescheduled => _s('exactAlarmRescheduled');
+  String get notificationPermissionOff => _s('notificationPermissionOff');
+  String get reminderScheduleFailed => _s('reminderScheduleFailed');
+  String get customNotification => _s('customNotification');
+  String get customNotificationSubtitle => _s('customNotificationSubtitle');
+  String get customNotificationSheetSubtitle =>
+      _s('customNotificationSheetSubtitle');
+  String get notifTitleOptional => _s('notifTitleOptional');
+  String get notifTitleHint => _s('notifTitleHint');
+  String get notifBody => _s('notifBody');
+  String get notifBodyHint => _s('notifBodyHint');
+  String get sendNow => _s('sendNow');
+  String get sendScheduled => _s('sendScheduled');
+  String get notificationTime => _s('notificationTime');
+  String get sending => _s('sending');
+  String get sendNotification => _s('sendNotification');
+  String get writeNotifContentFirst => _s('writeNotifContentFirst');
+  String get customNotifScheduledNow => _s('customNotifScheduledNow');
+  String customNotifScheduledAt(String when) =>
+      _s('customNotifScheduledAt').replaceAll('{when}', when);
+  String get today => _s('today');
+  String get tomorrow => _s('tomorrow');
+  String get notifPermissionOffShort => _s('notifPermissionOffShort');
+  String get notifSendFailed => _s('notifSendFailed');
+  String get setAppPin => _s('setAppPin');
+  String get pinLengthHint => _s('pinLengthHint');
+  String get appLockSetupFailed => _s('appLockSetupFailed');
+  String get appLockEnabled => _s('appLockEnabled');
+  String get disableAppLockTitle => _s('disableAppLockTitle');
+  String get disableAppLockBody => _s('disableAppLockBody');
+  String get disable => _s('disable');
+  String get disableFailed => _s('disableFailed');
+  String get appLock => _s('appLock');
+  String get appLockSubtitle => _s('appLockSubtitle');
+  String logExportTapMore(int n) =>
+      _s('logExportTapMore').replaceAll('{n}', '$n');
+  String get openingLogExport => _s('openingLogExport');
+  String get logSaved => _s('logSaved');
+  String get logExportCancelled => _s('logExportCancelled');
+  String get logExportFailed => _s('logExportFailed');
+
+  // ---- 通知默认文案 ----
+  String get reminderChannelName => _s('reminderChannelName');
+  String get reminderChannelDesc => _s('reminderChannelDesc');
+  String get reminderDefaultBody => _s('reminderDefaultBody');
+
+  // ---- 插件 ----
+  String pluginInstalled(String name) =>
+      _s('pluginInstalled').replaceAll('{name}', name);
+  String importFailed(Object e) => _s('importFailed').replaceAll('{e}', '$e');
+  String installPlugin(String name) =>
+      _s('installPlugin').replaceAll('{name}', name);
+  String pluginVersion(String v) => _s('pluginVersion').replaceAll('{v}', v);
+  String get pluginPermissionsIntro => _s('pluginPermissionsIntro');
+  String get pluginNoPermissions => _s('pluginNoPermissions');
+  String get install => _s('install');
+  String get pluginRunFailed => _s('pluginRunFailed');
+  String get pluginRunDone => _s('pluginRunDone');
+  String pluginVersionLine(String v) =>
+      _s('pluginVersionLine').replaceAll('{v}', v);
+  String pluginAuthorLine(String a) =>
+      _s('pluginAuthorLine').replaceAll('{a}', a);
+  String get pluginPermissionsRevoke => _s('pluginPermissionsRevoke');
+  String get pluginRunLog => _s('pluginRunLog');
+  String get pluginNotRunYet => _s('pluginNotRunYet');
+  String get pluginLastResult => _s('pluginLastResult');
+  String get pluginEmpty => _s('pluginEmpty');
+  String uninstallPlugin(String name) =>
+      _s('uninstallPlugin').replaceAll('{name}', name);
+  String get uninstallPluginBody => _s('uninstallPluginBody');
+  String get uninstall => _s('uninstall');
+  String get runEnabledPlugins => _s('runEnabledPlugins');
+  String get importPlugin => _s('importPlugin');
+  String permissionName(String id) => _s('perm_${id}_name');
+  String permissionDesc(String id) => _s('perm_${id}_desc');
+  String get backupShareText => _s('backupShareText');
+  String get markdownExportTitle => _s('markdownExportTitle');
+  String markdownTags(String tags) =>
+      _s('markdownTags').replaceAll('{tags}', tags);
+  String get notBackupFile => _s('notBackupFile');
+  String get moodInUseCannotDelete => _s('moodInUseCannotDelete');
+  String get pluginRunLogDone => _s('pluginRunLogDone');
+  String pluginRunLogError(Object e) =>
+      _s('pluginRunLogError').replaceAll('{e}', '$e');
+  String pluginApiFailed(Object e) =>
+      _s('pluginApiFailed').replaceAll('{e}', '$e');
+}
+
+class _AppStringsDelegate extends LocalizationsDelegate<AppStrings> {
+  const _AppStringsDelegate();
+
+  @override
+  bool isSupported(Locale locale) =>
+      locale.languageCode == 'zh' || locale.languageCode == 'en';
+
+  @override
+  Future<AppStrings> load(Locale locale) async {
+    final strings = AppStrings.forLocale(locale);
+    AppStrings.current = strings;
+    return strings;
+  }
+
+  @override
+  bool shouldReload(_AppStringsDelegate old) => false;
+}
+
+const Map<String, String> _zhMap = {
+  'cancel': '取消',
+  'confirm': '确定',
+  'delete': '删除',
+  'edit': '编辑',
+  'close': '关闭',
+  'save': '保存',
+  'search': '搜索',
+  'settings': '设置',
+  'goSettings': '去设置',
+  'goEnable': '去开启',
+  'enabled': '已开启',
+  'untitled': '（无标题）',
+  'loadFailed': '读取失败：{e}',
+  'moodLoadFailed': '心情加载失败：{e}',
+  'tagLoadFailed': '标签加载失败：{e}',
+  'saveFailed': '保存失败：{e}',
+  'mood_happy': '开心',
+  'mood_calm': '平静',
+  'mood_neutral': '普通',
+  'mood_sad': '难过',
+  'mood_anxious': '焦虑',
+  'mood_angry': '生气',
+  'mood_excited': '期待',
+  'mood_tired': '疲惫',
+  'backToToday': '回到今天',
+  'writeDiary': '写日记',
+  'diaryCount': '{n} 篇日记',
+  'noDiaryToday': '今天还没有留下文字，写下此刻的想法吧。',
+  'pickYearMonth': '选择年月',
+  'year': '年份',
+  'month': '月份',
+  'manualInput': '手动输入',
+  'yearHint': '如 2026',
+  'manualInputHint': '也可直接输入年份和月份，点确定跳转',
+  'yearMonthRangeError': '年份填 1900~2100，月份填 1~12',
+  'writeSomethingFirst': '写点什么再保存吧',
+  'discardEditTitle': '放弃编辑？',
+  'discardEditBody': '未保存的内容将丢失（草稿已自动保存，可下次继续）。',
+  'keepWriting': '继续写',
+  'discard': '放弃',
+  'editDiary': '编辑日记',
+  'todayMood': '今天的心情',
+  'titleHint': '给今天起个标题',
+  'bodyHint': '写下此刻的想法…',
+  'tags': '标签',
+  'customTag': '+ 自定义',
+  'images': '图片',
+  'pickFromAlbum': '从相册选择',
+  'newTag': '新建标签',
+  'tagName': '标签名',
+  'deleteDiaryTitle': '删除这篇日记？',
+  'deleteDiaryBody': '只删除这一篇，当天其他日记和心情不受影响。',
+  'diaryNotFound': '这篇日记不存在或已被删除',
+  'createdUpdated': '创建于 {created}　更新于 {updated}',
+  'searchHint': '搜标题或正文…',
+  'startDate': '开始日期',
+  'endDate': '结束日期',
+  'searchPrompt': '输入关键词或选好条件后点搜索',
+  'searchNoResult': '没有找到相关日记',
+  'moodStats': '心情统计',
+  'statsLoadFailed': '统计加载失败：{e}',
+  'yearMoodDistribution': '{year} 年心情分布',
+  'daysCount': '{n} 天',
+  'annualMoodMap': '年度心情图',
+  'annualMoodMapHint': '点击任意一天可回到首页查看当日日记',
+  'streak': '连续记录',
+  'totalEntries': '日记总数',
+  'entriesCount': '{n} 篇',
+  'topMood': '最常心情',
+  'capsule': '时光胶囊',
+  'writeLetter': '写一封给未来的信',
+  'writeLetterFab': '写一封信',
+  'letterTitleOptional': '标题（可选）',
+  'letterBodyHint': '想对未来的自己说…',
+  'openDate': '开启日期',
+  'seal': '封存',
+  'capsuleNotYet': '还没到开启日期（{date}），再等等吧',
+  'letterToFuture': '给未来的信',
+  'putAway': '收好',
+  'capsuleEmpty': '还没有时光胶囊。\n写一封信给未来的自己吧。',
+  'capsuleOpenDate': '开启日期：{date}',
+  'capsuleReady': '可以开启了',
+  'read': '已读',
+  'deleteLetterTitle': '删除这封信？',
+  'skip': '跳过',
+  'next': '下一步',
+  'startUsing': '开始使用',
+  'ob1Title': '每天写一点',
+  'ob1Body': '在日历上写日记，一天可以写多篇，配图、加标签都可以，写下的每一天都会留在那一天。',
+  'ob2Title': '每天记一种心情',
+  'ob2Body': '开心、平静、难过、焦虑……每天选一种心情，日历会用颜色记住它，翻一翻就知道这个月过得怎么样。',
+  'ob3Title': '回头看看这一年',
+  'ob3Body': '年度心情图把 365 天排成一张图，心情统计告诉你哪种心情出现得最多，搜索能一下找到写过的那篇日记。',
+  'ob4Title': '数据只在你手里',
+  'ob4Body': '日记默认只保存在手机本地，不上传。可以设应用锁、导出备份，还能写一封时光胶囊给未来的自己。',
+  'wrongPin': '密码不对，请重试',
+  'fingerprintNotEnrolled': '这台设备还没有录入指纹，请使用密码解锁',
+  'fingerprintUnsupported': '这台设备不支持指纹解锁，请使用密码解锁',
+  'fingerprintUnavailable': '指纹解锁暂不可用，请使用密码解锁',
+  'lockedTitle': 'Todays 已锁定',
+  'unlockSubtitleFingerprint': '输入密码，或使用指纹解锁',
+  'unlockSubtitlePin': '输入应用密码解锁',
+  'useFingerprint': '使用指纹解锁',
+  'deleteDigit': '删除',
+  'fpReason': '使用指纹解锁 Todays',
+  'fpTitle': '指纹解锁',
+  'fpHint': '请验证指纹',
+  'fpNotRecognized': '指纹未识别，请重试',
+  'fpSuccess': '验证成功',
+  'fpRequiredTitle': '需要先录入指纹',
+  'fpDeviceCredTitle': '需要先设置锁屏密码',
+  'fpDeviceCredDesc': '请先在系统设置里设置锁屏密码',
+  'fpGoSettingsDesc': '这台设备还没有录入指纹，请到系统设置里录入指纹',
+  'usePassword': '使用密码',
+  'biometricSetupDesc': '这台设备还没有设置生物识别，请到系统设置里开启',
+  'biometricLockedOut': '生物识别已被锁定，请先锁定再解锁屏幕后重试',
+  'fingerprintLockedOut': '指纹尝试次数过多，已被系统暂时锁定，请使用密码解锁',
+  'fingerprintFailed': '指纹验证调用失败，请使用密码解锁',
+  'appearance': '外观',
+  'theme': '主题',
+  'language': '语言',
+  'followSystem': '跟随系统',
+  'light': '浅色',
+  'dark': '深色',
+  'weekStartDay': '每周起始日',
+  'monday': '周一',
+  'sunday': '周日',
+  'records': '记录',
+  'searchDiary': '搜索日记',
+  'moodStatsEntry': '心情统计与年度心情图',
+  'capsuleSubtitle': '写一封给未来自己的信',
+  'reminderAndPrivacy': '提醒与隐私',
+  'data': '数据',
+  'exportBackup': '导出备份（JSON）',
+  'exportBackupSubtitle': '含日记、心情与标签，可分享保存',
+  'restoreBackup': '从备份恢复',
+  'restoreBackupSubtitle': '选择 Todays 的 JSON 备份文件，重复数据自动跳过',
+  'restoredCount': '已恢复 {n} 篇日记',
+  'restoreFailed': '恢复失败：{e}',
+  'extensions': '扩展',
+  'pluginManager': '插件管理',
+  'pluginManagerSubtitle': '导入、启用、卸载 JavaScript 插件',
+  'about': '关于',
+  'aboutVersion': '版本 {v} · 数据只保存在本地',
+  'viewOnboarding': '查看新手引导',
+  'viewOnboardingSubtitle': '重新看一遍首次打开时的介绍',
+  'viewMore': '查看更多',
+  'openLinkFailed': '无法打开链接，请检查网络后重试',
+  'reminderTime': '提醒时间',
+  'dailyReminder': '每日提醒',
+  'dailyReminderSubtitle': '每天 {time} 提醒你写日记',
+  'turnedOff': '已关闭',
+  'exactAlarm': '精确闹钟',
+  'exactAlarmOn': '已开启，提醒会准时到达',
+  'exactAlarmOff': '未开启，当前为普通模式，可能延迟',
+  'exactAlarmOpenFailed': '无法打开精确闹钟设置，请到系统设置里手动开启',
+  'batteryOptimization': '电池优化',
+  'batteryExempt': '已豁免，后台提醒更可靠',
+  'batteryNotExempt': '未豁免，系统省电可能延迟提醒',
+  'batteryOpenFailed': '无法打开电池优化设置，请到系统设置里手动开启',
+  'exactAlarmRescheduled': '精确闹钟已开启，每日提醒已准时安排',
+  'notificationPermissionOff': '通知权限未开启，提醒弹不出来，请去设置里打开',
+  'reminderScheduleFailed': '提醒排程失败，请重试（若反复失败请重启 App）',
+  'customNotification': '自定义通知',
+  'customNotificationSubtitle': '写一段文字，立即或定时发通知',
+  'customNotificationSheetSubtitle': '把你写的内容做成通知发出来',
+  'notifTitleOptional': '标题（可选）',
+  'notifTitleHint': '不填则显示 Todays',
+  'notifBody': '通知内容',
+  'notifBodyHint': '写下想提醒自己的话',
+  'sendNow': '立即发送',
+  'sendScheduled': '定时发送',
+  'notificationTime': '通知时间',
+  'sending': '发送中…',
+  'sendNotification': '发送通知',
+  'writeNotifContentFirst': '请先写通知内容',
+  'customNotifScheduledNow': '自定义通知已安排，3 秒后留意通知',
+  'customNotifScheduledAt': '自定义通知已安排，将于 {when} 发送',
+  'today': '今天',
+  'tomorrow': '明天',
+  'notifPermissionOffShort': '通知权限未开启，请去系统设置里打开',
+  'notifSendFailed': '通知发送失败，请重试',
+  'setAppPin': '设置应用密码',
+  'pinLengthHint': '4-6 位数字',
+  'appLockSetupFailed': '应用锁设置失败，请重试',
+  'appLockEnabled': '应用锁已开启',
+  'disableAppLockTitle': '关闭应用锁？',
+  'disableAppLockBody': '关闭后打开 App 不再需要密码或生物识别。',
+  'disable': '关闭',
+  'disableFailed': '关闭失败，请重试',
+  'appLock': '应用锁',
+  'appLockSubtitle': '打开 App 时需要密码或生物识别',
+  'logExportTapMore': '再点 {n} 次导出日志',
+  'openingLogExport': '正在打开日志导出…',
+  'logSaved': '日志已保存',
+  'logExportCancelled': '已取消保存日志',
+  'logExportFailed': '日志保存失败，请重试',
+  'reminderChannelName': '每日记录提醒',
+  'reminderChannelDesc': '每天提醒你写日记',
+  'reminderDefaultBody': '今天过得怎么样？写下此刻的想法吧。',
+  'pluginInstalled': '已安装插件：{name}',
+  'importFailed': '导入失败：{e}',
+  'installPlugin': '安装插件：{name}',
+  'pluginVersion': '版本 {v}',
+  'pluginPermissionsIntro': '插件申请以下权限（可取消勾选）：',
+  'pluginNoPermissions': '该插件不申请任何权限。',
+  'install': '安装',
+  'pluginRunFailed': '插件运行失败，见运行日志',
+  'pluginRunDone': '插件运行完成',
+  'pluginVersionLine': '版本：{v}',
+  'pluginAuthorLine': '作者：{a}',
+  'pluginPermissionsRevoke': '权限（可随时撤销）：',
+  'pluginRunLog': '运行日志：',
+  'pluginNotRunYet': '尚未运行',
+  'pluginLastResult': '上次运行结果：',
+  'pluginEmpty':
+      '还没有安装插件。\n点右下角 + 导入 .js 插件文件。\n\n示例插件 MoodStatistics.js 在项目 assets/plugins/ 中。',
+  'uninstallPlugin': '卸载 {name}？',
+  'uninstallPluginBody': '将删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。',
+  'uninstall': '卸载',
+  'runEnabledPlugins': '运行已启用的插件',
+  'importPlugin': '导入插件',
+  'perm_diaryRead_name': '读取日记',
+  'perm_diaryRead_desc': '允许插件读取你的日记内容',
+  'perm_diaryCreate_name': '创建日记',
+  'perm_diaryCreate_desc': '允许插件为你创建日记',
+  'perm_diaryUpdate_name': '修改日记',
+  'perm_diaryUpdate_desc': '允许插件修改你的日记',
+  'perm_diaryDelete_name': '删除日记',
+  'perm_diaryDelete_desc': '允许插件请求删除日记，每次删除都需你确认',
+  'perm_moodRead_name': '读取心情',
+  'perm_moodRead_desc': '允许插件读取你的心情记录',
+  'perm_moodWrite_name': '修改心情',
+  'perm_moodWrite_desc': '允许插件修改你的每日心情',
+  'perm_uiWidgets_name': '界面扩展',
+  'perm_uiWidgets_desc': '允许插件在首页注册小组件与工具入口',
+  'perm_notifications_name': '本地提醒',
+  'perm_notifications_desc': '允许插件为你创建本地提醒',
+  'perm_storage_name': '插件存储',
+  'perm_storage_desc': '允许插件保存自己的数据，与其他插件隔离',
+  'backupShareText': 'Todays 备份',
+  'markdownExportTitle': '# Todays 日记导出\n\n',
+  'markdownTags': '\n标签：{tags}',
+  'notBackupFile': '不是 Todays 的备份文件',
+  'moodInUseCannotDelete': '该心情已被使用，无法删除',
+  'pluginRunLogDone': '运行完成',
+  'pluginRunLogError': '运行异常：{e}',
+  'pluginApiFailed': 'API 调用失败：{e}',
+};
+
+const Map<String, String> _enMap = {
+  'cancel': 'Cancel',
+  'confirm': 'OK',
+  'delete': 'Delete',
+  'edit': 'Edit',
+  'close': 'Close',
+  'save': 'Save',
+  'search': 'Search',
+  'settings': 'Settings',
+  'goSettings': 'Settings',
+  'goEnable': 'Turn on',
+  'enabled': 'On',
+  'untitled': '(Untitled)',
+  'loadFailed': 'Could not load: {e}',
+  'moodLoadFailed': 'Could not load moods: {e}',
+  'tagLoadFailed': 'Could not load tags: {e}',
+  'saveFailed': 'Could not save: {e}',
+  'mood_happy': 'Happy',
+  'mood_calm': 'Calm',
+  'mood_neutral': 'Okay',
+  'mood_sad': 'Sad',
+  'mood_anxious': 'Anxious',
+  'mood_angry': 'Angry',
+  'mood_excited': 'Excited',
+  'mood_tired': 'Tired',
+  'backToToday': 'Back to today',
+  'writeDiary': 'Write',
+  'diaryCount': '{n} entries',
+  'noDiaryToday': 'Nothing here yet today. Write down what is on your mind.',
+  'pickYearMonth': 'Jump to month',
+  'year': 'Year',
+  'month': 'Month',
+  'manualInput': 'Type it in',
+  'yearHint': 'e.g. 2026',
+  'manualInputHint': 'Or type a year and month, then tap OK to jump there',
+  'yearMonthRangeError': 'Year 1900–2100, month 1–12',
+  'writeSomethingFirst': 'Write something first',
+  'discardEditTitle': 'Discard changes?',
+  'discardEditBody':
+      'Unsaved changes will be lost (your draft is auto-saved for next time).',
+  'keepWriting': 'Keep writing',
+  'discard': 'Discard',
+  'editDiary': 'Edit entry',
+  'todayMood': "Today's mood",
+  'titleHint': 'Give today a title',
+  'bodyHint': 'Write what is on your mind…',
+  'tags': 'Tags',
+  'customTag': '+ New',
+  'images': 'Photos',
+  'pickFromAlbum': 'Choose from album',
+  'newTag': 'New tag',
+  'tagName': 'Tag name',
+  'deleteDiaryTitle': 'Delete this entry?',
+  'deleteDiaryBody':
+      'Only this entry is deleted. Other entries and the mood for this day stay.',
+  'diaryNotFound': 'This entry does not exist or was deleted',
+  'createdUpdated': 'Created {created}　Updated {updated}',
+  'searchHint': 'Search titles or text…',
+  'startDate': 'Start date',
+  'endDate': 'End date',
+  'searchPrompt': 'Enter a keyword or pick filters, then tap Search',
+  'searchNoResult': 'No entries found',
+  'moodStats': 'Mood stats',
+  'statsLoadFailed': 'Could not load stats: {e}',
+  'yearMoodDistribution': '{year} mood breakdown',
+  'daysCount': '{n} days',
+  'annualMoodMap': 'Year in moods',
+  'annualMoodMapHint': 'Tap any day to see that day on the home screen',
+  'streak': 'Day streak',
+  'totalEntries': 'Total entries',
+  'entriesCount': '{n}',
+  'topMood': 'Most common mood',
+  'capsule': 'Time capsule',
+  'writeLetter': 'Write to your future self',
+  'writeLetterFab': 'Write a letter',
+  'letterTitleOptional': 'Title (optional)',
+  'letterBodyHint': 'Dear future me…',
+  'openDate': 'Open on',
+  'seal': 'Seal it',
+  'capsuleNotYet': 'Not time yet ({date}). Hang tight.',
+  'letterToFuture': 'A letter to the future',
+  'putAway': 'Put away',
+  'capsuleEmpty': 'No time capsules yet.\nWrite a letter to your future self.',
+  'capsuleOpenDate': 'Opens: {date}',
+  'capsuleReady': 'Ready to open',
+  'read': 'Read',
+  'deleteLetterTitle': 'Delete this letter?',
+  'skip': 'Skip',
+  'next': 'Next',
+  'startUsing': 'Get started',
+  'ob1Title': 'A little every day',
+  'ob1Body':
+      'Write right on the calendar. Multiple entries a day, with photos and tags — every day stays with its date.',
+  'ob2Title': 'One mood a day',
+  'ob2Body':
+      'Happy, calm, sad, anxious… pick one mood a day and the calendar remembers it in color, so a glance tells you how the month felt.',
+  'ob3Title': 'Look back on your year',
+  'ob3Body':
+      'The year-in-moods map lays out all 365 days, stats show your most common mood, and search finds any entry in a tap.',
+  'ob4Title': 'Your data stays yours',
+  'ob4Body':
+      'Entries live only on your phone by default — nothing is uploaded. Set an app lock, export backups, or seal a time capsule for future you.',
+  'wrongPin': 'Wrong PIN, try again',
+  'fingerprintNotEnrolled':
+      'No fingerprint is enrolled on this device. Unlock with your PIN.',
+  'fingerprintUnsupported':
+      'Fingerprint unlock is not supported on this device. Unlock with your PIN.',
+  'fingerprintUnavailable':
+      'Fingerprint unlock is unavailable right now. Unlock with your PIN.',
+  'lockedTitle': 'Todays is locked',
+  'unlockSubtitleFingerprint': 'Enter your PIN, or use your fingerprint',
+  'unlockSubtitlePin': 'Enter your app PIN',
+  'useFingerprint': 'Use fingerprint',
+  'deleteDigit': 'Delete',
+  'fpReason': 'Use your fingerprint to unlock Todays',
+  'fpTitle': 'Fingerprint unlock',
+  'fpHint': 'Verify your fingerprint',
+  'fpNotRecognized': 'Fingerprint not recognized, try again',
+  'fpSuccess': 'Verified',
+  'fpRequiredTitle': 'Enroll a fingerprint first',
+  'fpDeviceCredTitle': 'Set a screen lock first',
+  'fpDeviceCredDesc': 'Set a screen lock PIN in system settings first',
+  'fpGoSettingsDesc':
+      'No fingerprint is enrolled on this device. Add one in system settings.',
+  'usePassword': 'Use PIN',
+  'biometricSetupDesc':
+      'Biometrics are not set up on this device. Turn them on in system settings.',
+  'biometricLockedOut':
+      'Biometrics are locked. Lock and unlock your screen, then try again.',
+  'fingerprintLockedOut':
+      'Too many attempts. Fingerprint is temporarily locked — unlock with your PIN.',
+  'fingerprintFailed': 'Fingerprint unlock failed. Unlock with your PIN.',
+  'appearance': 'Appearance',
+  'theme': 'Theme',
+  'language': 'Language',
+  'followSystem': 'Follow system',
+  'light': 'Light',
+  'dark': 'Dark',
+  'weekStartDay': 'Week starts on',
+  'monday': 'Monday',
+  'sunday': 'Sunday',
+  'records': 'Your records',
+  'searchDiary': 'Search entries',
+  'moodStatsEntry': 'Mood stats & year in moods',
+  'capsuleSubtitle': 'Write a letter to your future self',
+  'reminderAndPrivacy': 'Reminders & privacy',
+  'data': 'Data',
+  'exportBackup': 'Export backup (JSON)',
+  'exportBackupSubtitle': 'Entries, moods and tags — share or save it',
+  'restoreBackup': 'Restore from backup',
+  'restoreBackupSubtitle': 'Pick a Todays JSON backup; duplicates are skipped',
+  'restoredCount': 'Restored {n} entries',
+  'restoreFailed': 'Restore failed: {e}',
+  'extensions': 'Extensions',
+  'pluginManager': 'Plugins',
+  'pluginManagerSubtitle': 'Import, enable and remove JavaScript plugins',
+  'about': 'About',
+  'aboutVersion': 'Version {v} · Data stays on this device',
+  'viewOnboarding': 'View intro',
+  'viewOnboardingSubtitle': 'Replay the first-launch introduction',
+  'viewMore': 'Learn more',
+  'openLinkFailed': 'Could not open the link. Check your connection.',
+  'reminderTime': 'Reminder time',
+  'dailyReminder': 'Daily reminder',
+  'dailyReminderSubtitle': 'Remind me to write at {time} every day',
+  'turnedOff': 'Off',
+  'exactAlarm': 'Exact alarms',
+  'exactAlarmOn': 'On — reminders arrive on time',
+  'exactAlarmOff': 'Off — standard mode, may be delayed',
+  'exactAlarmOpenFailed':
+      'Could not open exact alarm settings. Turn it on in system settings.',
+  'batteryOptimization': 'Battery optimization',
+  'batteryExempt': 'Exempt — background reminders are more reliable',
+  'batteryNotExempt': 'Not exempt — power saving may delay reminders',
+  'batteryOpenFailed':
+      'Could not open battery settings. Turn it on in system settings.',
+  'exactAlarmRescheduled':
+      'Exact alarms are on. Your daily reminder is set to arrive on time.',
+  'notificationPermissionOff':
+      'Notifications are off, so reminders cannot appear. Turn them on in Settings.',
+  'reminderScheduleFailed':
+      'Could not schedule the reminder. Try again (restart the app if it keeps failing).',
+  'customNotification': 'Custom notification',
+  'customNotificationSubtitle': 'Write something and send it now or later',
+  'customNotificationSheetSubtitle': 'Turn your words into a notification',
+  'notifTitleOptional': 'Title (optional)',
+  'notifTitleHint': 'Defaults to Todays',
+  'notifBody': 'Message',
+  'notifBodyHint': 'What do you want to remind yourself?',
+  'sendNow': 'Send now',
+  'sendScheduled': 'Schedule',
+  'notificationTime': 'Notification time',
+  'sending': 'Sending…',
+  'sendNotification': 'Send notification',
+  'writeNotifContentFirst': 'Write a message first',
+  'customNotifScheduledNow':
+      'Custom notification set — watch for it in 3 seconds',
+  'customNotifScheduledAt': 'Custom notification set for {when}',
+  'today': 'today',
+  'tomorrow': 'tomorrow',
+  'notifPermissionOffShort':
+      'Notifications are off. Turn them on in system settings.',
+  'notifSendFailed': 'Could not send the notification. Try again.',
+  'setAppPin': 'Set app PIN',
+  'pinLengthHint': '4–6 digits',
+  'appLockSetupFailed': 'Could not set up the app lock. Try again.',
+  'appLockEnabled': 'App lock is on',
+  'disableAppLockTitle': 'Turn off app lock?',
+  'disableAppLockBody':
+      'Opening the app will no longer require a PIN or fingerprint.',
+  'disable': 'Turn off',
+  'disableFailed': 'Could not turn it off. Try again.',
+  'appLock': 'App lock',
+  'appLockSubtitle': 'Require a PIN or fingerprint to open the app',
+  'logExportTapMore': 'Tap {n} more times to export logs',
+  'openingLogExport': 'Opening log export…',
+  'logSaved': 'Logs saved',
+  'logExportCancelled': 'Log export cancelled',
+  'logExportFailed': 'Could not save logs. Try again.',
+  'reminderChannelName': 'Daily writing reminder',
+  'reminderChannelDesc': 'A daily nudge to write in your diary',
+  'reminderDefaultBody': 'How was today? Write down what is on your mind.',
+  'pluginInstalled': 'Installed plugin: {name}',
+  'importFailed': 'Import failed: {e}',
+  'installPlugin': 'Install plugin: {name}',
+  'pluginVersion': 'Version {v}',
+  'pluginPermissionsIntro':
+      'This plugin asks for these permissions (uncheck any you like):',
+  'pluginNoPermissions': 'This plugin asks for no permissions.',
+  'install': 'Install',
+  'pluginRunFailed': 'Plugin failed — see the run log',
+  'pluginRunDone': 'Plugin finished',
+  'pluginVersionLine': 'Version: {v}',
+  'pluginAuthorLine': 'Author: {a}',
+  'pluginPermissionsRevoke': 'Permissions (revoke anytime):',
+  'pluginRunLog': 'Run log:',
+  'pluginNotRunYet': 'Not run yet',
+  'pluginLastResult': 'Last result:',
+  'pluginEmpty':
+      'No plugins installed yet.\nTap + to import a .js plugin file.\n\nThe sample MoodStatistics.js is in assets/plugins/.',
+  'uninstallPlugin': 'Uninstall {name}?',
+  'uninstallPluginBody':
+      'The plugin code, its permissions and its own stored data will be deleted. Your diary and moods are not affected.',
+  'uninstall': 'Uninstall',
+  'runEnabledPlugins': 'Run enabled plugins',
+  'importPlugin': 'Import plugin',
+  'perm_diaryRead_name': 'Read entries',
+  'perm_diaryRead_desc': 'Let the plugin read your diary entries',
+  'perm_diaryCreate_name': 'Create entries',
+  'perm_diaryCreate_desc': 'Let the plugin create entries for you',
+  'perm_diaryUpdate_name': 'Edit entries',
+  'perm_diaryUpdate_desc': 'Let the plugin edit your entries',
+  'perm_diaryDelete_name': 'Delete entries',
+  'perm_diaryDelete_desc':
+      'Let the plugin ask to delete entries — you confirm every time',
+  'perm_moodRead_name': 'Read moods',
+  'perm_moodRead_desc': 'Let the plugin read your mood records',
+  'perm_moodWrite_name': 'Change moods',
+  'perm_moodWrite_desc': 'Let the plugin change your daily mood',
+  'perm_uiWidgets_name': 'Interface extensions',
+  'perm_uiWidgets_desc':
+      'Let the plugin add widgets and tools to the home screen',
+  'perm_notifications_name': 'Local reminders',
+  'perm_notifications_desc': 'Let the plugin create local reminders',
+  'perm_storage_name': 'Plugin storage',
+  'perm_storage_desc':
+      'Let the plugin save its own data, isolated from other plugins',
+  'backupShareText': 'Todays backup',
+  'markdownExportTitle': '# Todays diary export\n\n',
+  'markdownTags': '\nTags: {tags}',
+  'notBackupFile': 'Not a Todays backup file',
+  'moodInUseCannotDelete': 'This mood is in use and cannot be deleted',
+  'pluginRunLogDone': 'Finished',
+  'pluginRunLogError': 'Run error: {e}',
+  'pluginApiFailed': 'API call failed: {e}',
+};
