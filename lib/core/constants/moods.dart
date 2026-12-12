@@ -91,4 +91,12 @@ class SettingKeys {
   static const String appLockPinLength = 'app_lock_pin_length'; // PIN 位数
   static const String biometricEnabled = 'biometric_enabled';
   static const String language = 'language'; // system | zh | en
+  // 订阅付费框架（见 infrastructure/subscription/entitlement.dart）
+  static const String subTrialStartMs = 'sub_trial_start_ms'; // 试用开始时间
+  static const String subLastSeenMs = 'sub_last_seen_ms'; // 见过的最大时间（防改表）
+  static const String subPlan = 'sub_plan'; // monthly | yearly
+  static const String subExpiryMs = 'sub_expiry_ms'; // 订阅到期（估算）
+  static const String subPurchaseId = 'sub_purchase_id';
+  static const String subDeveloperMode = 'sub_developer_mode'; // 开发者模式
+  static const String subPaywallIntroSeen = 'sub_paywall_intro_seen';
 }
