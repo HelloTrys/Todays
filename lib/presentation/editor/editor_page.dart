@@ -288,8 +288,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                       DateUtils2.weekdayZh(_entryDate),
                       style: TextStyle(
                         fontSize: 14,
-                        color:
-                            Theme.of(context).textTheme.bodySmall?.color,
+                        color: Theme.of(context).textTheme.bodySmall?.color,
                       ),
                     ),
                     const Spacer(),
@@ -414,7 +413,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                     padding: const EdgeInsets.only(left: 8, right: 0),
                   ),
                   onPressed: _pickImages,
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  icon: const Icon(Icons.add_photo_alternate_outlined,
+                      size: AppTheme.iconGlyphSize),
                   label: const Text('从相册选择'),
                 ),
               ],
