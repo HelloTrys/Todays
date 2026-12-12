@@ -6,6 +6,7 @@ import 'package:todays/data/database/app_database.dart' as db;
 import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/domain/repositories/repositories.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 把 Drift 行对象展开为领域实体（含标签名与图片路径）。
 Future<DiaryEntry> _expand(db.AppDatabase database, db.DiaryEntry row) async {
@@ -265,7 +266,7 @@ class DriftMoodRepository implements MoodRepository {
           ..where((t) => t.moodTypeId.equals(id)))
         .get();
     if (inUse.isNotEmpty) {
-      throw StateError('该心情已被使用，无法删除');
+      throw StateError(AppStrings.current.moodInUseCannotDelete);
     }
     await _database.moodDao.deleteMoodType(id);
   }
