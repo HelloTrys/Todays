@@ -90,4 +90,5 @@ class SettingKeys {
   static const String appLockPinHash = 'app_lock_pin_hash';
   static const String appLockPinLength = 'app_lock_pin_length'; // PIN 位数
   static const String biometricEnabled = 'biometric_enabled';
+  static const String language = 'language'; // system | zh | en
 }
