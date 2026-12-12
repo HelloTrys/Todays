@@ -332,7 +332,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: s.aboutVersion('0.1.13'),
+                subtitle: s.aboutVersion('0.1.14'),
                 onTap: _onAboutAppNameTap,
                 // 长按切换开发者模式（隐藏开关，见 _toggleDeveloperMode）。
                 onLongPress: _toggleDeveloperMode,
@@ -1505,7 +1505,7 @@ class _SubscriptionTile extends ConsumerWidget {
           entitlement.subscriptionExpiresAt == null
               ? s.subscribedSubtitle
               : s.subscriptionExpiresOn(
-                  s.formatFull(entitlement.subscriptionExpiresAt!)),
+                  s.formatFull(entitlement.subscriptionExpiresAt!.toLocal())),
         EntitlementStatus.expiredReadOnly => s.readOnlyBanner,
         EntitlementStatus.notStarted => s.trialNotActivatedSubtitle,
       };
