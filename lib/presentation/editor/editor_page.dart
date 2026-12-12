@@ -11,8 +11,10 @@ import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
+import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/l10n/app_strings.dart';
+import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 新增 / 编辑日记页。
 ///
@@ -140,6 +142,12 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   Future<void> _save() async {
     if (_saving) return;
+    // 只读模式兜底：入口已守卫，但试用恰好在编辑中过期时
+    // 保存也要拦（心情记录同走这里）。草稿保留，订阅后可继续。
+    if (!ref.read(entitlementProvider).canWrite) {
+      await guardWrite(context);
+      return;
+    }
     final s = AppStrings.of(context);
     // 先停掉草稿定时器：否则它可能在保存过程中再次把刚清掉的草稿写回来，
     // 下次新建日记时会把上一篇的内容恢复出来。
