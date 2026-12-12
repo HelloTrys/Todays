@@ -1,7 +1,7 @@
 name: todays
 description: "Todays — 个人日记与心情日历 App：用日历记录时间，用颜色记录心情，用文字记录生活。"
 publish_to: "none"
-version: 0.1.11+17
+version: 0.1.12+18
 
 environment:
   sdk: ^3.5.0
@@ -44,6 +44,8 @@ dependencies:
   url_launcher: ^6.3.0
   # 首次启动引导完成标记
   shared_preferences: ^2.3.0
+  # 订阅付费：官方包接 Google Play Billing（月付/年付 + 7 天试用优惠）
+  in_app_purchase: ^3.2.3
 
 dev_dependencies:
   flutter_test:
