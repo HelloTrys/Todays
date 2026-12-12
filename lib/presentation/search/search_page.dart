@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
-import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
 
 /// 日记搜索：标题/正文关键词 + 标签 + 心情 + 日期范围。
@@ -55,13 +56,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final tagsAsync = ref.watch(allTagsProvider);
     final moodTypesAsync = ref.watch(moodTypesProvider);
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('搜索'),
+        title: Text(s.search),
         flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: Column(
@@ -71,9 +73,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 AppTheme.topInsetWithAppBar(context), AppTheme.paddingPage, 0),
             child: TextField(
               controller: _keywordController,
-              decoration: const InputDecoration(
-                hintText: '搜标题或正文…',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: s.searchHint,
+                prefixIcon: const Icon(Icons.search),
               ),
               onSubmitted: (_) => _search(),
             ),
@@ -95,9 +97,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         setState(() => _start = picked);
                       }
                     },
-                    child: Text(_start == null
-                        ? '开始日期'
-                        : DateUtils2.formatShort(_start!)),
+                    child: Text(
+                        _start == null ? s.startDate : s.formatShort(_start!)),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -114,8 +115,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         setState(() => _end = picked);
                       }
                     },
-                    child: Text(
-                        _end == null ? '结束日期' : DateUtils2.formatShort(_end!)),
+                    child:
+                        Text(_end == null ? s.endDate : s.formatShort(_end!)),
                   ),
                 ),
               ],
@@ -157,9 +158,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: types.map((type) {
+                  final def = Moods.byId(type.id);
                   final selected = _selectedMoodId == type.id;
                   return ChoiceChip(
-                    label: Text(type.name),
+                    label: Text(def != null ? s.moodName(def.id) : type.name),
                     selected: selected,
                     onSelected: (_) {
                       setState(
@@ -176,7 +178,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               width: double.infinity,
               child: FilledButton(
                 onPressed: _searching ? null : _search,
-                child: const Text('搜索'),
+                child: Text(s.search),
               ),
             ),
           ),
@@ -184,9 +186,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             child: _searching
                 ? const Center(child: CircularProgressIndicator())
                 : _results == null
-                    ? const Center(child: Text('输入关键词或选好条件后点搜索'))
+                    ? Center(child: Text(s.searchPrompt))
                     : _results!.isEmpty
-                        ? const Center(child: Text('没有找到相关日记'))
+                        ? Center(child: Text(s.searchNoResult))
                         : ListView.builder(
                             controller: _glass.controller,
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
