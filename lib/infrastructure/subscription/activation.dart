@@ -28,12 +28,15 @@ class SubscriptionChannelConfig {
   /// Google Play 构建时改为 false（政策原因见上）。
   static const bool afdianEnabled = true;
 
-  /// 激活码后台地址（可配置常量）。
-  static const String apiBaseUrl = 'https://api.kusteo.com';
+  /// 激活码后台地址（可配置常量）。后台已部署上线
+  /// （Cloudflare Worker + D1，管理后台
+  /// https://afdian.kusteo.com/admin），API 走正式域名；
+  /// 备用地址 https://api.afdian.471223.xyz 同一 Worker。
+  static const String apiBaseUrl = 'https://api.afdian.kusteo.com';
 
   /// 当前 App 版本（与 pubspec version、关于页写死版本同步），
   /// 用于远程配置 min_version 的最低版本提示判断。
-  static const String currentVersion = '0.1.14';
+  static const String currentVersion = '0.1.15';
 
   /// 爱发电渠道价格（2026-12-12 用户确认：月付 ¥6/31 天、
   /// 年付一次付 ¥60/365 天，折合每月 ¥5）。
