@@ -1617,66 +1617,102 @@ async function handleAdminAudit(request, env) {
 // ---------- 管理员网页（/admin，自包含 HTML/CSS/JS，无外部 CDN） ----------
 
 const ADMIN_CSS = `
-:root{color-scheme:light dark;--bg:#F2F2F7;--surface:#FFFFFF;--text:#1C1C1E;--muted:#8E8E93;--primary:#007AFF;--border:rgba(0,0,0,.06);--input-bg:#F2F2F7;--input-border:rgba(0,0,0,.08);--outline-border:rgba(0,0,0,.12);--glass:rgba(255,255,255,.72);--glass-border:rgba(0,0,0,.06);--shadow:0 4px 12px rgba(0,0,0,.05);--green:#34C759;--orange:#FF9500;--red:#FF3B30;--seg-bg:rgba(120,120,128,.12)}
-@media (prefers-color-scheme:dark){:root{--bg:#000000;--surface:#1C1C1E;--text:#F2F2F7;--border:rgba(255,255,255,.10);--input-bg:#2C2C2E;--input-border:rgba(255,255,255,.12);--outline-border:rgba(255,255,255,.16);--glass:rgba(28,28,30,.72);--glass-border:rgba(255,255,255,.10);--shadow:0 4px 12px rgba(0,0,0,.30);--seg-bg:rgba(120,120,128,.24)}}
+:root{color-scheme:light dark;--bg:#F2F2F7;--surface:#FFFFFF;--text:#1C1C1E;--muted:#8E8E93;--primary:#007AFF;--border:rgba(0,0,0,.06);--divider:rgba(0,0,0,.08);--input-bg:#F2F2F7;--input-border:rgba(0,0,0,.08);--outline-border:rgba(0,0,0,.12);--glass:rgba(255,255,255,.92);--glass-border:rgba(0,0,0,.06);--shadow:0 4px 12px rgba(0,0,0,.05);--green:#34C759;--orange:#FF9500;--red:#FF3B30;--seg-bg:rgba(120,120,128,.12);--chip:#EFEFF4}
+@media (prefers-color-scheme:dark){:root{--bg:#000000;--surface:#1C1C1E;--text:#F2F2F7;--border:rgba(255,255,255,.10);--divider:rgba(255,255,255,.12);--input-bg:#2C2C2E;--input-border:rgba(255,255,255,.12);--outline-border:rgba(255,255,255,.16);--glass:rgba(36,36,38,.92);--glass-border:rgba(255,255,255,.10);--shadow:0 4px 12px rgba(0,0,0,.30);--seg-bg:rgba(120,120,128,.24);--chip:#2C2C2E}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:16px;line-height:1.6}
-header{position:sticky;top:0;z-index:10;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border-bottom:1px solid var(--glass-border)}
-.header-inner{max-width:960px;margin:0 auto;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
-header h1{font-size:17px;font-weight:600;margin:0;letter-spacing:0}
-main{max-width:960px;margin:0 auto;padding:20px 20px 40px}
-.page-title{font-size:28px;font-weight:700;line-height:1.25;margin:4px 0 16px}
+header{position:sticky;top:0;z-index:20;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border-bottom:1px solid var(--glass-border)}
+.header-inner{max-width:880px;margin:0 auto;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:600}
+.brand-mark{width:36px;height:36px;border-radius:11px;background:rgba(0,122,255,.12);color:var(--primary);display:flex;align-items:center;justify-content:center;flex:none}
+.brand-mark svg{width:20px;height:20px}
+main{max-width:880px;margin:0 auto;padding:24px 20px 48px}
+.page-head{margin:4px 0 18px}
+.page-title{font-size:28px;font-weight:700;line-height:1.25;margin:0}
+.page-sub{color:var(--muted);font-size:13px;line-height:1.55;margin:4px 0 0}
+.group-title{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.02em;margin:26px 4px 8px}
+.group-title:first-child{margin-top:0}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px;margin-bottom:16px;box-shadow:var(--shadow)}
-.card h2{font-size:20px;font-weight:600;line-height:1.35;margin:0 0 12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-@media (min-width:760px){.grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
-.stat{background:var(--input-bg);border-radius:14px;padding:14px 16px;min-width:0}
+.card.flush{padding:6px 16px}
+.card h2{font-size:20px;font-weight:600;line-height:1.35;margin:0 0 4px}
+.card .card-sub{color:var(--muted);font-size:13px;line-height:1.55;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media (min-width:760px){.grid{grid-template-columns:repeat(4,1fr)}}
+.stat{border-radius:18px;padding:16px;min-width:0;background:var(--input-bg)}
+.stat .dot{width:10px;height:10px;border-radius:50%;margin-bottom:10px}
 .stat .n{font-size:24px;font-weight:700;line-height:1.3;word-break:break-all}
 .stat .t{color:var(--muted);font-size:13px;margin-top:2px;line-height:1.45}
-.warn,.bad,.okbox{border-radius:14px;padding:12px 16px;margin-bottom:16px;font-size:15px;border:1px solid}
-.warn{background:rgba(255,149,0,.12);border-color:rgba(255,149,0,.35)}
-.bad{background:rgba(255,59,48,.10);border-color:rgba(255,59,48,.35)}
-.okbox{background:rgba(52,199,89,.12);border-color:rgba(52,199,89,.35)}
-button{appearance:none;background:var(--primary);color:#fff;border:1px solid transparent;border-radius:16px;min-height:48px;padding:0 20px;font-size:16px;font-weight:600;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:opacity .15s,transform .1s}
+.stat.hero{grid-column:span 2;background:rgba(0,122,255,.10)}
+.stat.hero .n{font-size:34px}
+@media (prefers-color-scheme:dark){.stat.hero{background:rgba(0,122,255,.18)}}
+.warn,.bad,.okbox{border-radius:18px;padding:14px 16px;margin-bottom:12px;font-size:15px;line-height:1.6;border:1px solid}
+.warn{background:rgba(255,149,0,.12);border-color:rgba(255,149,0,.30)}
+.bad{background:rgba(255,59,48,.10);border-color:rgba(255,59,48,.30)}
+.okbox{background:rgba(52,199,89,.12);border-color:rgba(52,199,89,.30)}
+button{appearance:none;background:var(--primary);color:#fff;border:1px solid transparent;border-radius:16px;min-height:48px;padding:0 20px;font-size:15px;font-weight:600;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:opacity .15s,transform .1s}
 button:active{opacity:.75;transform:scale(.98)}
 button:disabled{opacity:.45;cursor:default;transform:none}
 button.ghost{background:var(--surface);color:var(--primary);border-color:var(--outline-border)}
 button.danger{background:var(--surface);color:var(--red);border-color:var(--outline-border)}
 button.small{min-height:36px;border-radius:12px;padding:0 14px;font-size:14px;min-width:64px}
-input,select,textarea{width:100%;min-height:48px;padding:12px 16px;border:1px solid var(--input-border);border-radius:14px;font-size:16px;font-family:inherit;margin:4px 0 12px;background:var(--input-bg);color:var(--text);outline:none;transition:border-color .15s}
-input:focus,select:focus,textarea:focus{border-color:var(--primary);border-width:1.5px;padding:11.5px 15.5px}
+input,select,textarea{width:100%;min-height:52px;padding:14px 16px;border:1px solid var(--input-border);border-radius:16px;font-size:16px;font-family:inherit;background:var(--input-bg);color:var(--text);outline:none;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);border-width:1.5px;padding:13.5px 15.5px}
 input::placeholder,textarea::placeholder{color:var(--muted)}
-input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--primary);vertical-align:-5px;margin:0 6px 0 0;padding:0}
-label{display:block;font-size:13px;color:var(--muted);line-height:1.5}
-nav.tabs{max-width:960px;margin:16px auto 0;padding:0 20px;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--primary);flex:none;margin:0;padding:0}
+label{display:block;font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 6px 2px}
+.field{margin-bottom:14px}
+.fields{display:grid;grid-template-columns:1fr;gap:0 14px}
+@media (min-width:640px){.fields{grid-template-columns:1fr 1fr}}
+.check-row{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 0;cursor:pointer}
+.check-row .cr-text{flex:1;min-width:0}
+.check-row .cr-title{font-size:16px;font-weight:500;line-height:1.4}
+.check-row .cr-sub{font-size:13px;color:var(--muted);line-height:1.5}
+nav.tabs{display:flex;gap:2px;background:var(--seg-bg);border-radius:14px;padding:3px;margin:0 0 20px;overflow-x:auto;scrollbar-width:none}
 nav.tabs::-webkit-scrollbar{display:none}
-nav.tabs button{flex:1 0 auto;min-height:44px;border-radius:12px;background:var(--seg-bg);color:var(--text);font-size:15px;padding:0 16px}
-nav.tabs button.on{background:var(--surface);color:var(--primary);border-color:var(--border);box-shadow:var(--shadow)}
-.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px}
-table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.5;min-width:560px}
-td,th{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;word-break:break-all}
-th{color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
-tr:last-child td{border-bottom:0}
-.tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;font-weight:600;line-height:1.5;background:rgba(0,122,255,.14);color:var(--primary);white-space:nowrap}
+nav.tabs button{flex:1 0 auto;min-height:40px;border-radius:11px;background:transparent;color:var(--text);font-size:15px;font-weight:500;padding:0 14px;border:0}
+nav.tabs button.on{background:var(--surface);color:var(--primary);font-weight:600;box-shadow:var(--shadow)}
+.srow{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 0;border-bottom:1px solid var(--divider)}
+.srow:last-child{border-bottom:0}
+.icon-box{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600;flex:none}
+.srow .sr-main{flex:1;min-width:0}
+.srow .sr-title{font-size:16px;font-weight:500;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .sr-sub{font-size:13px;color:var(--muted);line-height:1.5;word-break:break-all}
+.srow .sr-value{font-size:15px;color:var(--muted);text-align:right;flex:none}
+.srow .sr-value b{color:var(--text);font-size:17px;font-weight:600}
+.item{padding:14px 0;border-bottom:1px solid var(--divider)}
+.item:last-child{border-bottom:0}
+.item-top{display:flex;align-items:center;gap:10px}
+.item-title{flex:1;min-width:0;font-size:16px;font-weight:500;line-height:1.45;word-break:break-all}
+.item-sub{font-size:13px;color:var(--muted);line-height:1.6;margin-top:3px;word-break:break-all}
+.item-actions{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+.tag{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600;line-height:1.5;background:rgba(0,122,255,.14);color:var(--primary);white-space:nowrap;flex:none}
 .tag.green{background:rgba(52,199,89,.16);color:#248A3D}
 .tag.red{background:rgba(255,59,48,.14);color:#D70015}
 .tag.orange{background:rgba(255,149,0,.16);color:#C93400}
 .tag.gray{background:rgba(142,142,147,.16);color:var(--muted)}
 @media (prefers-color-scheme:dark){.tag.green{color:#30D158}.tag.red{color:#FF453A}.tag.orange{color:#FF9F0A}}
-.bars{display:flex;align-items:flex-end;gap:2px;height:90px;margin-top:8px}
-.bars .bar{flex:1;background:var(--primary);border-radius:3px 3px 0 0;min-height:2px}
+.empty{text-align:center;padding:28px 16px;color:var(--muted)}
+.empty .empty-icon{width:56px;height:56px;border-radius:18px;background:var(--input-bg);margin:0 auto 12px;display:flex;align-items:center;justify-content:center;font-size:24px}
+.empty p{margin:0;font-size:14px;line-height:1.6}
+.legend{display:flex;gap:18px;font-size:13px;color:var(--muted);margin:2px 0 6px}
+.legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:84px;margin-top:10px}
+.bars .bar{flex:1;background:var(--primary);border-radius:4px 4px 2px 2px;min-height:3px;opacity:.85}
 .bars .bar.rev{background:var(--green)}
-.muted{color:var(--muted);font-size:13px;line-height:1.55}
+.muted{color:var(--muted);font-size:13px;line-height:1.6}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-.row>*{flex:1;min-width:120px}
-.row button{flex:0 0 auto}
-textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;height:180px;line-height:1.6}
-.login-wrap{max-width:400px;margin:0 auto;padding:48px 20px 40px}
-.login-icon{width:72px;height:72px;border-radius:20px;background:rgba(0,122,255,.14);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;margin:0 auto 16px}
-.login-wrap h2{text-align:center;font-size:28px;margin-bottom:8px}
-.login-wrap .muted{text-align:center;margin:0 0 20px}
-@media (max-width:560px){main{padding:16px 16px 32px}.header-inner{padding:12px 16px}nav.tabs{padding:0 16px}.page-title{font-size:26px}.grid{grid-template-columns:repeat(2,1fr)}.stat .n{font-size:20px}.row>*{flex:1 1 100%}.row button{flex:1 1 auto}}
+.row>*{flex:1;min-width:140px}
+.row button{flex:1 1 auto}
+textarea.codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;height:180px;line-height:1.7}
+.count-line{font-size:13px;color:var(--muted);margin:0 0 4px}
+.login-wrap{max-width:400px;margin:0 auto;padding:64px 20px 40px}
+.login-icon{width:72px;height:72px;border-radius:20px;background:rgba(0,122,255,.12);color:var(--primary);display:flex;align-items:center;justify-content:center;margin:0 auto 18px}
+.login-icon svg{width:36px;height:36px}
+.login-wrap h2{text-align:center;font-size:28px;font-weight:700;line-height:1.25;margin:0 0 6px}
+.login-wrap .login-sub{text-align:center;color:var(--muted);font-size:14px;margin:0 0 24px}
+.login-note{text-align:center;color:var(--muted);font-size:12px;line-height:1.6;margin:16px 0 0}
+@media (max-width:560px){main{padding:20px 20px 40px}.stat .n{font-size:21px}.stat.hero .n{font-size:30px}.row>*{flex:1 1 100%}}
 `;
 
 function adminLoginPage() {
@@ -1684,14 +1720,13 @@ function adminLoginPage() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Todays 后台登录</title><style>${ADMIN_CSS}</style></head><body>
-<header><div class="header-inner"><h1>Todays 激活码后台</h1></div></header>
-<main class="login-wrap"><div class="card"><div class="login-icon">T</div><h2>管理员登录</h2>
-<p class="muted">输入 ADMIN_SECRET 登录。登录后下发 12 小时签名会话 Cookie
-（HttpOnly），secret 本身不保存在浏览器里。</p>
-<label>ADMIN_SECRET</label>
+<main class="login-wrap"><div class="card"><div class="login-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div><h2>Todays 后台</h2>
+<p class="login-sub">管理员登录 · 输入口令继续</p>
+<label>管理员口令</label>
 <input id="secret" type="password" autocomplete="current-password" placeholder="粘贴管理员口令">
 <div id="err" class="bad" style="display:none"></div>
 <button id="loginBtn" style="width:100%">登录</button>
+<p class="login-note">登录状态保持 12 小时，口令本身不会保存在浏览器里。</p>
 </div></main>
 <script>
 document.getElementById('loginBtn').addEventListener('click', async function () {
@@ -1725,89 +1760,106 @@ function adminAppPage() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Todays 后台</title><style>${ADMIN_CSS}</style></head><body>
-<header><div class="header-inner"><h1>Todays 激活码后台</h1>
+<header><div class="header-inner"><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Todays 后台</div>
 <button class="ghost small" id="logoutBtn">退出</button></div></header>
+<main>
+<div class="page-head"><h1 class="page-title" id="pageTitle">仪表盘</h1>
+<p class="page-sub" id="pageSub">收入、库存与激活情况</p></div>
 <nav class="tabs">
 <button data-tab="dash" class="on">仪表盘</button>
 <button data-tab="codes">激活码</button>
 <button data-tab="orders">订单</button>
-<button data-tab="ent">权益查询</button>
-<button data-tab="audit">审计日志</button>
+<button data-tab="ent">权益</button>
+<button data-tab="audit">审计</button>
 </nav>
-<main>
-<div class="page-title">激活码后台</div>
 <section id="tab-dash">
 <div id="dashAlerts"></div>
-<div class="card"><h2>收入（爱发电订单）</h2><div id="revenue" class="grid"></div>
-<p class="muted" id="revenueNote"></p>
-<div class="row"><button id="syncBtn">立即同步爱发电</button>
-<span class="muted" id="syncInfo"></span></div></div>
-<div class="card"><h2>激活总览</h2><div id="overview" class="grid"></div>
-<p class="muted" id="rateNote"></p></div>
-<div class="card"><h2>库存</h2><div id="inventory"></div></div>
-<div class="card"><h2>近 30 天趋势</h2>
-<p class="muted">蓝色：每日激活数；绿色：每日收入（元）</p>
+<div class="group-title">收入</div>
+<div class="card"><div id="revenue" class="grid"></div>
+<p class="muted" id="revenueNote" style="margin:12px 2px 0"></p></div>
+<div class="card flush"><div class="srow"><div class="icon-box" style="background:rgba(0,122,255,.12);color:var(--primary)">↻</div>
+<div class="sr-main"><div class="sr-title">立即同步爱发电</div>
+<div class="sr-sub" id="syncInfo"></div></div>
+<button class="ghost small" id="syncBtn">立即同步</button></div></div>
+<div class="group-title">激活</div>
+<div class="card"><div id="overview" class="grid"></div>
+<p class="muted" id="rateNote" style="margin:12px 2px 0"></p></div>
+<div class="group-title">库存</div>
+<div class="card flush"><div id="inventory"></div></div>
+<div class="group-title">近 30 天趋势</div>
+<div class="card"><div class="legend"><span><span class="dot" style="background:var(--primary)"></span>每日激活</span>
+<span><span class="dot" style="background:var(--green)"></span>每日收入</span></div>
 <div class="bars" id="trendAct"></div><div class="bars" id="trendRev"></div>
-<p class="muted" id="trendSummary"></p></div>
-<div class="card"><h2>最近订单</h2><div id="recentOrders"></div></div>
+<p class="muted" id="trendSummary" style="margin:12px 2px 0"></p></div>
+<div class="group-title">最近订单</div>
+<div class="card flush"><div id="recentOrders"></div></div>
 </section>
 
 <section id="tab-codes" style="display:none">
-<div class="card"><h2>批量生成激活码</h2>
-<label>套餐</label><select id="genPlan">
+<div class="group-title">批量生成</div>
+<div class="card"><div class="fields">
+<div class="field"><label>套餐</label><select id="genPlan">
 <option value="monthly">月付 31 天（¥6）</option>
 <option value="yearly">年付 365 天（¥60）</option>
 <option value="quarterly">季付 93 天</option>
 <option value="lifetime">终身</option>
 <option value="gift">赠送 31 天</option>
 <option value="promo">活动 7 天</option>
-<option value="trial">试用 7 天</option></select>
-<label>数量（1-500）</label><input id="genCount" type="number" value="50" min="1" max="500">
-<label>批次（可空，自动生成）</label><input id="genBatch" placeholder="如 afdian-202612">
-<label>渠道标记</label><input id="genChannel" value="afdian">
-<label>未用码过期天数（可空=不过期）</label><input id="genExpireDays" type="number" min="1">
-<label><input type="checkbox" id="genRestock" style="width:auto">
-生成后一键补货到爱发电自动随机回复（append 追加）</label>
-<button id="genBtn" style="width:100%">生成</button>
-<div id="genResult"></div></div>
-<div class="card"><h2>激活码列表</h2>
-<div class="row"><select id="fPlan"><option value="">全部套餐</option>
+<option value="trial">试用 7 天</option></select></div>
+<div class="field"><label>数量（1–500）</label><input id="genCount" type="number" value="50" min="1" max="500"></div>
+<div class="field"><label>批次（可空，自动生成）</label><input id="genBatch" placeholder="如 afdian-202612"></div>
+<div class="field"><label>渠道标记</label><input id="genChannel" value="afdian"></div>
+<div class="field"><label>未用码过期天数（可空 = 不过期）</label><input id="genExpireDays" type="number" min="1"></div>
+</div>
+<label class="check-row"><span class="cr-text"><span class="cr-title">生成后补货到爱发电</span>
+<span class="cr-sub" style="display:block">追加到对应方案的自动随机回复</span></span>
+<input type="checkbox" id="genRestock"></label>
+<button id="genBtn" style="width:100%">生成激活码</button>
+<div id="genResult" style="margin-top:14px"></div></div>
+<div class="group-title">激活码列表</div>
+<div class="card"><div class="fields">
+<div class="field"><label>套餐</label><select id="fPlan"><option value="">全部套餐</option>
 <option value="monthly">月付</option><option value="yearly">年付</option>
 <option value="quarterly">季付</option><option value="lifetime">终身</option>
 <option value="gift">赠送</option><option value="promo">活动</option>
-<option value="trial">试用</option></select>
-<select id="fStatus"><option value="">全部状态</option>
+<option value="trial">试用</option></select></div>
+<div class="field"><label>状态</label><select id="fStatus"><option value="">全部状态</option>
 <option value="unused">未激活</option><option value="used">已激活</option>
-<option value="expired">已过期</option><option value="revoked">已作废</option></select></div>
-<input id="fQ" placeholder="搜索：后四位 / 设备 / 订单号 / 批次">
+<option value="expired">已过期</option><option value="revoked">已作废</option></select></div></div>
+<div class="field"><label>搜索</label><input id="fQ" placeholder="后四位 / 设备 / 订单号 / 批次"></div>
 <div class="row"><button id="searchCodesBtn">查询</button>
-<button class="ghost" id="exportBtn">导出 CSV 对账</button>
-<button class="danger" id="revokeBatchBtn">整批作废</button></div>
-<div id="codesList"></div></div>
+<button class="ghost" id="exportBtn">导出 CSV</button>
+<button class="danger" id="revokeBatchBtn">整批作废</button></div></div>
+<div class="card flush"><div id="codesList"></div></div>
 </section>
 
 <section id="tab-orders" style="display:none">
-<div class="card"><h2>爱发电订单</h2>
-<input id="orderQ" placeholder="按订单号 / 买家昵称搜索">
-<div class="row"><select id="orderFilter">
+<div class="group-title">筛选</div>
+<div class="card"><div class="field"><label>搜索</label>
+<input id="orderQ" placeholder="订单号 / 买家昵称"></div>
+<div class="field"><label>状态</label><select id="orderFilter">
 <option value="all">全部</option><option value="unmatched">未关联码</option>
 <option value="unactivated">已发码未激活</option>
-<option value="activated">已激活</option></select>
-<button id="searchOrdersBtn">查询</button></div>
-<div id="ordersList"></div></div>
+<option value="activated">已激活</option></select></div>
+<button id="searchOrdersBtn" style="width:100%">查询订单</button></div>
+<div class="group-title">订单列表</div>
+<div class="card flush"><div id="ordersList"></div></div>
 </section>
 
 <section id="tab-ent" style="display:none">
-<div class="card"><h2>权益 / 设备查询</h2>
+<div class="group-title">查询</div>
+<div class="card"><div class="field"><label>查询方式</label>
 <select id="entType"><option value="device">按 device_id</option>
-<option value="last4">按激活码后四位</option></select>
-<input id="entQ" placeholder="输入 device_id 或后四位">
-<button id="entBtn" style="width:100%">查询</button>
-<div id="entResult"></div></div>
+<option value="last4">按激活码后四位</option></select></div>
+<div class="field"><label>查询内容</label>
+<input id="entQ" placeholder="输入 device_id 或后四位"></div>
+<button id="entBtn" style="width:100%">查询权益</button></div>
+<div id="entResult"></div>
 </section>
 
 <section id="tab-audit" style="display:none">
-<div class="card"><h2>审计日志</h2><div id="auditList"></div></div>
+<div class="group-title">最近操作</div>
+<div class="card flush"><div id="auditList"></div></div>
 </section>
 </main>
 <script>
@@ -1838,9 +1890,17 @@ function planName(p) {
   return { monthly: '月付', yearly: '年付', quarterly: '季付', lifetime: '终身',
     gift: '赠送', promo: '活动', trial: '试用', unknown: '未知方案' }[p] || p || '-';
 }
-function statCard(n, t) {
-  return '<div class="stat"><div class="n">' + esc(n) + '</div><div class="t">' +
-    esc(t) + '</div></div>';
+var MOOD_COLORS = ['#F2C94C', '#7FB685', '#7AA5D2', '#A78BDB',
+  '#E07856', '#F2994A', '#9AA0A6', '#6B7280'];
+function statCard(n, t, i, hero) {
+  var c = MOOD_COLORS[(i || 0) % MOOD_COLORS.length];
+  return '<div class="stat' + (hero ? ' hero' : '') + '">' +
+    '<div class="dot" style="background:' + c + '"></div>' +
+    '<div class="n">' + esc(n) + '</div><div class="t">' + esc(t) + '</div></div>';
+}
+function emptyBox(text) {
+  return '<div class="empty"><div class="empty-icon">○</div><p>' + esc(text) +
+    '</p></div>';
 }
 function barsHtml(days, key) {
   var max = 1;
@@ -1859,19 +1919,18 @@ function orderRow(o) {
       : o.code_status === 'revoked'
         ? '<span class="tag red">已作废</span>'
         : '<span class="tag orange">已发码未激活</span>';
-  return '<tr><td>' + fmtTime(o.order_time) + '<br><span class="muted">' +
-    esc(o.out_trade_no) + '</span></td><td>' + esc(o.buyer_name || '-') +
-    '</td><td>' + planName(o.internal_plan || o.code_plan) + '<br>' +
-    money(o.total_amount) + '</td><td>' +
-    (o.code_last4 ? '****' + esc(o.code_last4) : '-') + '<br>' + state +
-    '</td><td>' + esc(o.device_id || '-') + '<br><span class="muted">到期 ' +
-    fmtTime(o.expires_at) + '</span></td></tr>';
+  return '<div class="item"><div class="item-top"><div class="item-title">' +
+    esc(o.buyer_name || '未知买家') + ' · ' +
+    planName(o.internal_plan || o.code_plan) + ' ' + money(o.total_amount) +
+    '</div>' + state + '</div><div class="item-sub">' + fmtTime(o.order_time) +
+    ' · 订单 ' + esc(o.out_trade_no) + '<br>发出码 ' +
+    (o.code_last4 ? '****' + esc(o.code_last4) : '未关联') +
+    ' · 设备 ' + esc(o.device_id || '-') + ' · 到期 ' +
+    fmtTime(o.expires_at) + '</div></div>';
 }
 function ordersTable(orders) {
-  if (!orders.length) return '<p class="muted">暂无订单。配置爱发电凭据后点“立即同步”。</p>';
-  return '<div class="table-wrap"><table><tr><th>时间/订单号</th><th>买家</th><th>方案/金额</th>' +
-    '<th>发出码/状态</th><th>设备/到期</th></tr>' +
-    orders.map(orderRow).join('') + '</table></div>';
+  if (!orders.length) return emptyBox('暂无订单，配置爱发电凭据后点“立即同步”。');
+  return orders.map(orderRow).join('');
 }
 async function loadDash() {
   var r = await api('/admin/codes/stats');
@@ -1899,17 +1958,16 @@ async function loadDash() {
     return planName(p) + ' ' + money(rev.by_plan[p]);
   }).join(' / ') || '-';
   document.getElementById('revenue').innerHTML =
-    statCard(money(rev.gross_total_cny), '累计已收款（毛额）') +
-    statCard(money(rev.gross_today_cny), '今日收入（' + rev.orders_today + ' 单）') +
-    statCard(money(rev.gross_month_cny), '本月收入（' + rev.orders_month + ' 单）') +
-    statCard(rev.order_count, '累计订单数') +
-    statCard(money(rev.avg_order_cny), '客单价') +
+    statCard(money(rev.gross_total_cny), '累计已收款（毛额）', 2, true) +
+    statCard(money(rev.gross_today_cny), '今日收入 · ' + rev.orders_today + ' 单', 0) +
+    statCard(money(rev.gross_month_cny), '本月收入 · ' + rev.orders_month + ' 单', 1) +
+    statCard(rev.order_count, '累计订单数', 3) +
+    statCard(money(rev.avg_order_cny), '客单价', 4) +
     statCard(money(rev.net_estimate_total_cny), '估算到手（扣 ' +
-      Math.round(rev.fee_rate * 100) + '% 手续费）') +
-    statCard(money(rev.withdrawable_estimate_cny), '估算可提现（本月之前）') +
-    statCard(money(rev.pending_current_month_estimate_cny), '本月待结算估算') +
-    '<div class="stat"><div class="n" style="font-size:16px">' + esc(byPlanText) +
-    '</div><div class="t">按套餐拆分（内部 plan 映射）</div></div>';
+      Math.round(rev.fee_rate * 100) + '% 手续费）', 5) +
+    statCard(money(rev.withdrawable_estimate_cny), '估算可提现（本月之前）', 6) +
+    statCard(money(rev.pending_current_month_estimate_cny), '本月待结算估算', 7) +
+    statCard(byPlanText, '按套餐拆分', 1);
   document.getElementById('revenueNote').textContent = rev.note;
   var sync = s.afdian.sync;
   document.getElementById('syncInfo').textContent = sync
@@ -1920,29 +1978,31 @@ async function loadDash() {
     : '尚未同步过';
   var ov = s.overview;
   document.getElementById('overview').innerHTML =
-    statCard(s.total, '激活码总数') +
-    statCard(ov.activated, '已激活') +
-    statCard(ov.unactivated, '未激活') +
-    statCard(ov.expired, '已过期') +
-    statCard(ov.revoked, '已作废') +
-    statCard(ov.active_entitlements, '当前有效权益') +
+    statCard(ov.active_entitlements, '当前有效权益', 1, true) +
+    statCard(s.total, '激活码总数', 2) +
+    statCard(ov.activated, '已激活', 1) +
+    statCard(ov.unactivated, '未激活', 5) +
+    statCard(ov.expired, '已过期', 6) +
+    statCard(ov.revoked, '已作废', 4) +
     statCard(ov.activation_rate == null ? '-'
-      : Math.round(ov.activation_rate * 100) + '%', '激活率');
+      : Math.round(ov.activation_rate * 100) + '%', '激活率', 0);
   document.getElementById('rateNote').textContent =
     '激活率口径：' + ov.activation_rate_note + '（已发 ' + ov.issued + ' 个）。';
   document.getElementById('inventory').innerHTML =
-    '<div class="table-wrap"><table><tr><th>套餐</th><th>未用库存</th><th>爱发电待发估算</th><th>本地未上架</th></tr>' +
     ['monthly', 'yearly', 'quarterly', 'lifetime', 'gift', 'promo', 'trial']
-      .map(function (p) {
+      .map(function (p, i) {
         var inv = s.inventory[p];
         var low = s.low_stock.indexOf(p) >= 0;
-        return '<tr><td>' + planName(p) + '</td><td>' +
-          (low ? '<span class="tag red">' + inv.unused + ' 低库存</span>' : inv.unused) +
-          '</td><td>' + inv.afdian_pending + '</td><td>' + inv.local_unlisted +
-          '</td></tr>';
-      }).join('') + '</table></div>' +
-    '<p class="muted">爱发电待发估算 = 已补货 append 但未关联订单的未用码；' +
-    '同步滞后时可能偏高。</p>';
+        var c = MOOD_COLORS[i % MOOD_COLORS.length];
+        return '<div class="srow"><div class="icon-box" style="background:' +
+          c + '26;color:' + c + '">' + planName(p).slice(0, 1) + '</div>' +
+          '<div class="sr-main"><div class="sr-title">' + planName(p) + '</div>' +
+          '<div class="sr-sub">爱发电待发 ' + inv.afdian_pending +
+          ' · 本地未上架 ' + inv.local_unlisted + '</div></div>' +
+          (low ? '<span class="tag red">低库存</span>' : '') +
+          '<div class="sr-value"><b>' + inv.unused + '</b> 个未用</div></div>';
+      }).join('') +
+    '<p class="muted" style="padding:10px 0 6px">爱发电待发为估算：已补货但未关联订单的未用码，同步滞后时可能偏高。</p>';
   document.getElementById('trendAct').innerHTML = barsHtml(s.trends.days, 'activations');
   document.getElementById('trendRev').innerHTML = barsHtml(s.trends.days, 'revenue_cny');
   document.getElementById('trendSummary').textContent =
@@ -1961,20 +2021,21 @@ async function loadCodes() {
   params.set('limit', '100');
   var r = await api('/admin/codes?' + params.toString());
   var rows = r.data.codes.map(function (c) {
-    return '<tr><td>' + planName(c.plan) + ' ****' + esc(c.code_last4 || '????') +
-      '<br>' + statusTag(c) + '</td><td>批次 ' + esc(c.batch_id || '-') +
-      '<br>渠道 ' + esc(c.channel || '-') +
-      (c.restocked_at ? '<br>已补货' : '') + '</td><td>设备 ' +
-      esc(c.device_id || '-') + '<br>到期 ' + fmtTime(c.expires_at) +
-      '<br>转移 ' + c.transfer_count + ' 次</td><td>' +
-      '<button class="danger small" data-revoke="' + c.id + '">作废</button> ' +
+    return '<div class="item"><div class="item-top"><div class="item-title">' +
+      planName(c.plan) + ' ****' + esc(c.code_last4 || '????') + '</div>' +
+      statusTag(c) + '</div><div class="item-sub">批次 ' +
+      esc(c.batch_id || '-') + ' · 渠道 ' + esc(c.channel || '-') +
+      (c.restocked_at ? ' · 已补货' : '') + '<br>设备 ' +
+      esc(c.device_id || '-') + ' · 到期 ' + fmtTime(c.expires_at) +
+      ' · 转移 ' + c.transfer_count + ' 次</div>' +
+      '<div class="item-actions">' +
+      '<button class="danger small" data-revoke="' + c.id + '">作废</button>' +
       (c.device_id ? '<button class="ghost small" data-unbind="' + c.id +
-        '">解绑</button>' : '') + '</td></tr>';
+        '">解绑</button>' : '') + '</div></div>';
   }).join('');
   document.getElementById('codesList').innerHTML =
-    '<p class="muted">共 ' + r.data.total + ' 个（显示前 100）</p>' +
-    '<div class="table-wrap"><table><tr><th>套餐/后四位</th><th>批次/渠道</th><th>设备/到期</th><th>操作</th></tr>' +
-    rows + '</table></div>';
+    '<p class="count-line" style="padding-top:10px">共 ' + r.data.total +
+    ' 个，显示前 100</p>' + (rows || emptyBox('没有符合条件的激活码。'));
   bindCodeActions(document.getElementById('codesList'));
 }
 function bindCodeActions(root) {
@@ -2006,13 +2067,15 @@ async function loadOrders() {
 }
 async function loadAudit() {
   var r = await api('/admin/audit?limit=100');
-  document.getElementById('auditList').innerHTML =
-    '<div class="table-wrap"><table><tr><th>时间</th><th>动作</th><th>目标</th><th>详情</th></tr>' +
-    r.data.audit.map(function (a) {
-      return '<tr><td>' + fmtTime(a.created_at) + '</td><td>' + esc(a.action) +
-        '</td><td>' + esc(a.target || '-') + '</td><td>' + esc(a.detail || '-') +
-        '</td></tr>';
-    }).join('') + '</table></div>';
+  document.getElementById('auditList').innerHTML = r.data.audit.length
+    ? r.data.audit.map(function (a) {
+        return '<div class="item"><div class="item-top">' +
+          '<div class="item-title">' + esc(a.action) + '</div>' +
+          '<span class="tag gray">' + fmtTime(a.created_at) + '</span></div>' +
+          '<div class="item-sub">目标 ' + esc(a.target || '-') +
+          (a.detail ? '<br>' + esc(a.detail) : '') + '</div></div>';
+      }).join('')
+    : emptyBox('暂无审计记录。');
 }
 document.querySelectorAll('nav.tabs button').forEach(function (btn) {
   btn.addEventListener('click', function () {
@@ -2025,6 +2088,13 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
         t === btn.getAttribute('data-tab') ? '' : 'none';
     });
     var tab = btn.getAttribute('data-tab');
+    var heads = { dash: ['仪表盘', '收入、库存与激活情况'],
+      codes: ['激活码', '生成、查询与作废兑换码'],
+      orders: ['订单', '爱发电订单与发码状态'],
+      ent: ['权益', '按设备或后四位查询开通状态'],
+      audit: ['审计', '后台关键操作记录'] };
+    document.getElementById('pageTitle').textContent = heads[tab][0];
+    document.getElementById('pageSub').textContent = heads[tab][1];
     if (tab === 'dash') loadDash();
     if (tab === 'codes') loadCodes();
     if (tab === 'orders') loadOrders();
@@ -2048,7 +2118,7 @@ document.getElementById('syncBtn').addEventListener('click', async function () {
         ? '未配置爱发电凭据。' : (r.data.detail || r.data.error)));
     }
   } catch (e) { alert('同步请求失败，请重试。'); }
-  btn.disabled = false; btn.textContent = '立即同步爱发电';
+  btn.disabled = false; btn.textContent = '立即同步';
   loadDash();
 });
 document.getElementById('genBtn').addEventListener('click', async function () {
@@ -2145,27 +2215,31 @@ document.getElementById('entBtn').addEventListener('click', async function () {
   var type = document.getElementById('entType').value;
   var q = document.getElementById('entQ').value.trim();
   var box = document.getElementById('entResult');
-  if (!q) { box.innerHTML = '<p class="muted">请输入查询内容。</p>'; return; }
+  if (!q) { box.innerHTML = '<div class="bad">请输入查询内容。</div>'; return; }
   var r = await api('/admin/entitlements?type=' + type + '&q=' + encodeURIComponent(q));
   var htmlOut = '';
   if (!r.data.results.length) {
-    htmlOut += '<p class="muted">没有查到。' +
+    htmlOut += '<div class="card flush">' + emptyBox('没有查到相关权益。') +
+      '</div><p class="muted">' +
       (type === 'last4' && r.data.legacy_without_last4 > 0
         ? '注意：有 ' + r.data.legacy_without_last4 +
           ' 个旧码没有后四位记录（升级前生成），后四位查询不到它们，请用 device_id 查。'
         : '') + '</p>';
   } else {
-    htmlOut += '<div class="table-wrap"><table><tr><th>套餐/后四位</th><th>状态</th><th>设备</th>' +
-      '<th>到期/转移</th><th>操作</th></tr>' + r.data.results.map(function (c) {
-        return '<tr><td>' + planName(c.plan) + ' ****' + esc(c.code_last4 || '????') +
-          '</td><td>' + statusTag(c) + '</td><td>' + esc(c.device_id || '-') +
-          '</td><td>' + fmtTime(c.expires_at) + '<br>转移 ' + c.transfer_count +
+    htmlOut += '<div class="group-title">查询结果</div><div class="card flush">' +
+      r.data.results.map(function (c) {
+        return '<div class="item"><div class="item-top">' +
+          '<div class="item-title">' + planName(c.plan) + ' ****' +
+          esc(c.code_last4 || '????') + '</div>' + statusTag(c) + '</div>' +
+          '<div class="item-sub">设备 ' + esc(c.device_id || '-') +
+          '<br>到期 ' + fmtTime(c.expires_at) + ' · 转移 ' + c.transfer_count +
           ' 次' + (c.last_transfer_at ? '，最近 ' + fmtTime(c.last_transfer_at) : '') +
-          '</td><td><button class="danger small" data-revoke="' + c.id +
-          '">作废</button> ' + (c.device_id
+          '</div><div class="item-actions">' +
+          '<button class="danger small" data-revoke="' + c.id + '">作废</button>' +
+          (c.device_id
             ? '<button class="ghost small" data-unbind="' + c.id + '">解绑</button>'
-            : '') + '</td></tr>';
-      }).join('') + '</table></div>';
+            : '') + '</div></div>';
+      }).join('') + '</div>';
   }
   box.innerHTML = htmlOut;
   bindCodeActions(box);
