@@ -20,7 +20,8 @@ final entitlementProvider =
         (ref) => EntitlementNotifier(ref));
 
 class EntitlementNotifier extends StateNotifier<EntitlementState> {
-  EntitlementNotifier(this._ref) : super(const EntitlementState()) {
+  EntitlementNotifier(this._ref)
+      : super(_ref.read(entitlementServiceProvider).state) {
     final service = _ref.read(entitlementServiceProvider);
     _sub = service.stateStream.listen((s) {
       if (mounted) state = s;
@@ -43,9 +44,14 @@ class EntitlementNotifier extends StateNotifier<EntitlementState> {
     state = await _service.initialize();
   }
 
-  /// 引导完成后开始 7 天试用（已开始过只刷新状态）。
-  Future<void> ensureTrialStarted() async {
-    state = await _service.ensureTrialStarted();
+  /// 用户手动确认后激活 7 天试用（确认当天起算）。
+  Future<void> activateTrial() async {
+    state = await _service.activateTrial();
+  }
+
+  /// 重新计算权益状态（不激活试用）。
+  Future<void> refresh() async {
+    state = await _service.refresh();
   }
 
   Future<bool> buy(SubscriptionPlan plan) => _service.buy(plan);
