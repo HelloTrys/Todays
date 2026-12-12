@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/l10n/app_strings.dart';
 
 /// 年月快速选择器：点日历上方的年月标题弹出，**单独一个弹窗**，纵向布局：
 ///
@@ -12,8 +13,7 @@ import 'package:todays/core/theme/glass.dart';
 ///
 /// 手动输入校验：年份 1900~2100、月份 1~12；只填了一项时，另一项
 /// 用滚轮/点选的当前值补齐；填错了在框下红字提示、不关闭、不崩溃。
-Future<DateTime?> showYearMonthPicker(
-    BuildContext context, DateTime initial) {
+Future<DateTime?> showYearMonthPicker(BuildContext context, DateTime initial) {
   return showDialog<DateTime>(
     context: context,
     barrierDismissible: true,
@@ -82,9 +82,13 @@ class _YearMonthPickerDialogState extends State<_YearMonthPickerDialog> {
     }
     final year = typedYear.isEmpty ? _year : int.tryParse(typedYear);
     final month = typedMonth.isEmpty ? _month : int.tryParse(typedMonth);
-    if (year == null || month == null || year < 1900 || year > 2100 ||
-        month < 1 || month > 12) {
-      setState(() => _error = '年份填 1900~2100，月份填 1~12');
+    if (year == null ||
+        month == null ||
+        year < 1900 ||
+        year > 2100 ||
+        month < 1 ||
+        month > 12) {
+      setState(() => _error = AppStrings.of(context).yearMonthRangeError);
       return;
     }
     Navigator.of(context).pop(DateTime(year, month, 1));
@@ -92,6 +96,7 @@ class _YearMonthPickerDialogState extends State<_YearMonthPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
     final secondary = theme.textTheme.bodySmall?.color;
@@ -106,190 +111,187 @@ class _YearMonthPickerDialogState extends State<_YearMonthPickerDialog> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusDialog),
         ),
-      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('选择年月', style: TextStyle(fontSize: 18)),
-          const SizedBox(height: 8),
-          // 当前选中：大字标题。
-          Text(
-            '$_year年$_month月',
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              color: primary,
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(s.pickYearMonth, style: const TextStyle(fontSize: 18)),
+            const SizedBox(height: 8),
+            // 当前选中：大字标题。
+            Text(
+              s.formatYearMonthLong(_year, _month),
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                color: primary,
+              ),
             ),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 16),
-              _sectionLabel(context, '年份'),
-              const SizedBox(height: 8),
-              // 年份滚轮：前后各 10 年。
-              SizedBox(
-                height: 150,
-                child: ListWheelScrollView.useDelegate(
-                  controller: _yearController,
-                  itemExtent: 50,
-                  diameterRatio: 1.4,
-                  perspective: 0.003,
-                  physics: const FixedExtentScrollPhysics(),
-                  onSelectedItemChanged: (index) {
-                    setState(() {
-                      _year = _years[index];
-                      _yearInput.text = '$_year';
-                      _error = null;
-                    });
-                  },
-                  childDelegate: ListWheelChildBuilderDelegate(
-                    builder: (context, index) {
-                      if (index < 0 || index >= _years.length) return null;
-                      final year = _years[index];
-                      final selected = year == _year;
-                      return Center(
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 16),
+                _sectionLabel(context, s.year),
+                const SizedBox(height: 8),
+                // 年份滚轮：前后各 10 年。
+                SizedBox(
+                  height: 150,
+                  child: ListWheelScrollView.useDelegate(
+                    controller: _yearController,
+                    itemExtent: 50,
+                    diameterRatio: 1.4,
+                    perspective: 0.003,
+                    physics: const FixedExtentScrollPhysics(),
+                    onSelectedItemChanged: (index) {
+                      setState(() {
+                        _year = _years[index];
+                        _yearInput.text = '$_year';
+                        _error = null;
+                      });
+                    },
+                    childDelegate: ListWheelChildBuilderDelegate(
+                      builder: (context, index) {
+                        if (index < 0 || index >= _years.length) return null;
+                        final year = _years[index];
+                        final selected = year == _year;
+                        return Center(
+                          child: Text(
+                            '$year',
+                            style: TextStyle(
+                              fontSize: selected ? 22 : 16,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w400,
+                              color: selected
+                                  ? primary
+                                  : theme.textTheme.bodyLarge?.color,
+                            ),
+                          ),
+                        );
+                      },
+                      childCount: _years.length,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                _sectionLabel(context, s.month),
+                const SizedBox(height: 8),
+                // 月份点选：3×4 网格。
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1.9,
+                  ),
+                  itemCount: 12,
+                  itemBuilder: (context, index) {
+                    final m = index + 1;
+                    final selected = m == _month;
+                    return InkWell(
+                      onTap: () {
+                        setState(() {
+                          _month = m;
+                          _monthInput.text = '$m';
+                          _error = null;
+                        });
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? primary.withOpacity(0.14)
+                              : theme.colorScheme.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: selected ? primary : theme.dividerColor,
+                          ),
+                        ),
+                        alignment: Alignment.center,
                         child: Text(
-                          '$year',
+                          s.monthLabel(m),
                           style: TextStyle(
-                            fontSize: selected ? 22 : 16,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w400,
+                            fontSize: 15,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w400,
                             color: selected
                                 ? primary
                                 : theme.textTheme.bodyLarge?.color,
                           ),
                         ),
-                      );
-                    },
-                    childCount: _years.length,
-                  ),
+                      ),
+                    );
+                  },
                 ),
-              ),
-              const SizedBox(height: 20),
-              _sectionLabel(context, '月份'),
-              const SizedBox(height: 8),
-              // 月份点选：3×4 网格。
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 1.9,
-                ),
-                itemCount: 12,
-                itemBuilder: (context, index) {
-                  final m = index + 1;
-                  final selected = m == _month;
-                  return InkWell(
-                    onTap: () {
-                      setState(() {
-                        _month = m;
-                        _monthInput.text = '$m';
-                        _error = null;
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? primary.withOpacity(0.14)
-                            : theme.colorScheme.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: selected ? primary : theme.dividerColor,
+                const SizedBox(height: 20),
+                _sectionLabel(context, s.manualInput),
+                const SizedBox(height: 8),
+                // 手动输入：年份 + 月份并排、对齐。
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _yearInput,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: s.year,
+                          hintText: s.yearHint,
                         ),
+                        onChanged: (_) => setState(() => _error = null),
                       ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$m月',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                          color: selected
-                              ? primary
-                              : theme.textTheme.bodyLarge?.color,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _monthInput,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: s.month,
+                          hintText: '1~12',
                         ),
+                        onChanged: (_) => setState(() => _error = null),
                       ),
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 20),
-              _sectionLabel(context, '手动输入'),
-              const SizedBox(height: 8),
-              // 手动输入：年份 + 月份并排、对齐。
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _yearInput,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: '年份',
-                        hintText: '如 2026',
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 18,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _error ?? s.manualInputHint,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _error == null
+                            ? secondary
+                            : theme.colorScheme.error,
                       ),
-                      onChanged: (_) => setState(() => _error = null),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _monthInput,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: '月份',
-                        hintText: '1~12',
-                      ),
-                      onChanged: (_) => setState(() => _error = null),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 18,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _error ?? '也可直接输入年份和月份，点确定跳转',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: _error == null
-                          ? secondary
-                          : theme.colorScheme.error,
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _confirm,
-          child: const Text('确定'),
-        ),
-      ],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: _confirm,
+            child: Text(s.confirm),
+          ),
+        ],
       ),
     );
   }
