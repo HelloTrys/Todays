@@ -14,6 +14,7 @@ import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
 import 'package:todays/infrastructure/system/app_settings_opener.dart';
 import 'package:todays/infrastructure/security/app_lock.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/capsule/capsule_page.dart';
 import 'package:todays/presentation/onboarding/onboarding_page.dart';
 import 'package:todays/presentation/search/search_page.dart';
@@ -50,6 +51,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final _logExportTaps = LogExportTapCounter();
 
   Future<void> _onAboutAppNameTap() async {
+    final s = AppStrings.of(context);
     final messenger = ScaffoldMessenger.of(context);
     if (!_logExportTaps.registerTap()) {
       final remaining = _logExportTaps.requiredTaps - _logExportTaps.count;
@@ -58,7 +60,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
-              content: Text('再点 $remaining 次导出日志'),
+              content: Text(s.logExportTapMore(remaining)),
               duration: const Duration(milliseconds: 900),
             ),
           );
@@ -68,17 +70,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(
-          content: Text('正在打开日志导出…'),
-          duration: Duration(seconds: 2),
+        SnackBar(
+          content: Text(s.openingLogExport),
+          duration: const Duration(seconds: 2),
         ),
       );
     final result = await exportLogsToUserChosenFile();
     if (!mounted) return;
     final message = switch (result) {
-      LogExportResult.saved => '日志已保存',
-      LogExportResult.cancelled => '已取消保存日志',
-      LogExportResult.failed => '日志保存失败，请重试',
+      LogExportResult.saved => s.logSaved,
+      LogExportResult.cancelled => s.logExportCancelled,
+      LogExportResult.failed => s.logExportFailed,
     };
     messenger
       ..hideCurrentSnackBar()
@@ -95,13 +97,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final themeMode = ref.watch(themeModeProvider);
     final weekStart = ref.watch(weekStartDayProvider);
+    final locale = ref.watch(localeProvider);
+    final language = locale?.languageCode ?? 'system';
     return Scaffold(
       // 透明 AppBar：内容延伸到状态栏区域，工具栏下方才开始排布。
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('设置'),
+        title: Text(s.settings),
         // flexibleSpace 的容器会挡住滚到导航栏下方的列表行点击，
         // 包一层 IgnorePointer：导航栏本身的按钮不受影响，
         // 滚到栏下的内容仍可点。
@@ -112,25 +117,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         controller: _glass.controller,
         padding: AppTheme.pagePadding(context),
         children: [
-          _section(context, '外观'),
+          _section(context, s.appearance),
           _SettingsCard(
             children: [
               _SettingsRow(
                 icon: Icons.palette_outlined,
-                title: '主题',
+                title: s.theme,
                 trailing:
-                    _SettingsValueChevron(value: _themeModeLabel(themeMode)),
+                    _SettingsValueChevron(value: _themeModeLabel(s, themeMode)),
                 onTap: () async {
                   final picked = await _showOptionSheet<ThemeMode>(
                     context: context,
-                    title: '主题',
+                    title: s.theme,
                     options: const [
                       ThemeMode.system,
                       ThemeMode.light,
                       ThemeMode.dark
                     ],
                     selected: themeMode,
-                    label: _themeModeLabel,
+                    label: (mode) => _themeModeLabel(s, mode),
                   );
                   if (picked != null) {
                     ref.read(themeModeProvider.notifier).setMode(picked);
@@ -138,17 +143,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 },
               ),
               _SettingsRow(
+                icon: Icons.language_outlined,
+                title: s.language,
+                trailing: _SettingsValueChevron(
+                  value: switch (language) {
+                    'zh' => '简体中文',
+                    'en' => 'English',
+                    _ => s.followSystem,
+                  },
+                ),
+                onTap: () async {
+                  final picked = await _showOptionSheet<String>(
+                    context: context,
+                    title: s.language,
+                    options: const ['system', 'zh', 'en'],
+                    selected: language,
+                    label: (v) => switch (v) {
+                      'zh' => '简体中文',
+                      'en' => 'English',
+                      _ => s.followSystem,
+                    },
+                  );
+                  if (picked != null) {
+                    ref.read(localeProvider.notifier).setLanguage(picked);
+                  }
+                },
+              ),
+              _SettingsRow(
                 icon: Icons.calendar_view_week_outlined,
-                title: '每周起始日',
-                trailing:
-                    _SettingsValueChevron(value: weekStart == 1 ? '周一' : '周日'),
+                title: s.weekStartDay,
+                trailing: _SettingsValueChevron(
+                    value: weekStart == 1 ? s.monday : s.sunday),
                 onTap: () async {
                   final picked = await _showOptionSheet<int>(
                     context: context,
-                    title: '每周起始日',
+                    title: s.weekStartDay,
                     options: const [0, 1],
                     selected: weekStart,
-                    label: (v) => v == 1 ? '周一' : '周日',
+                    label: (v) => v == 1 ? s.monday : s.sunday,
                   );
                   if (picked != null) {
                     ref.read(weekStartDayProvider.notifier).setDay(picked);
@@ -157,44 +189,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
             ],
           ),
-          _section(context, '记录'),
+          _section(context, s.records),
           _SettingsCard(
             children: [
               _SettingsRow(
                 icon: Icons.search,
-                title: '搜索日记',
+                title: s.searchDiary,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(context, const SearchPage()),
               ),
               _SettingsRow(
                 icon: Icons.bar_chart_outlined,
-                title: '心情统计与年度心情图',
+                title: s.moodStatsEntry,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(context, const StatsPage()),
               ),
               _SettingsRow(
                 icon: Icons.mail_outline,
-                title: '时光胶囊',
-                subtitle: '写一封给未来自己的信',
+                title: s.capsule,
+                subtitle: s.capsuleSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(context, const CapsulePage()),
               ),
             ],
           ),
-          _section(context, '提醒与隐私'),
+          _section(context, s.reminderAndPrivacy),
           _SettingsCard(
             children: [
               _ReminderTile(),
               _AppLockTile(),
             ],
           ),
-          _section(context, '数据'),
+          _section(context, s.data),
           _SettingsCard(
             children: [
               _SettingsRow(
                 icon: Icons.backup_outlined,
-                title: '导出备份（JSON）',
-                subtitle: '含日记、心情与标签，可分享保存',
+                title: s.exportBackup,
+                subtitle: s.exportBackupSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () async {
                   final service = BackupService(
@@ -206,8 +238,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               _SettingsRow(
                 icon: Icons.restore,
-                title: '从备份恢复',
-                subtitle: '选择 Todays 的 JSON 备份文件，重复数据自动跳过',
+                title: s.restoreBackup,
+                subtitle: s.restoreBackupSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () async {
                   final result = await FilePicker.platform.pickFiles(
@@ -224,14 +256,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     final count = await service.restoreJson(File(path));
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('已恢复 $count 篇日记')),
+                        SnackBar(content: Text(s.restoredCount(count))),
                       );
                     }
                     refreshHome(ref);
                   } catch (e) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('恢复失败：$e')),
+                        SnackBar(content: Text(s.restoreFailed(e))),
                       );
                     }
                   }
@@ -239,19 +271,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
             ],
           ),
-          _section(context, '扩展'),
+          _section(context, s.extensions),
           _SettingsCard(
             children: [
               _SettingsRow(
                 icon: Icons.extension_outlined,
-                title: '插件管理',
-                subtitle: '导入、启用、卸载 JavaScript 插件',
+                title: s.pluginManager,
+                subtitle: s.pluginManagerSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(context, const PluginManagerPage()),
               ),
             ],
           ),
-          _section(context, '关于'),
+          _section(context, s.about),
           // 关于：一张卡片里三行——版本信息 + 查看新手引导 + 查看更多，
           // 图标盒子、字号、间距完全一致。
           _SettingsCard(
@@ -261,13 +293,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: '版本 0.1.10 · 数据只保存在本地',
+                subtitle: s.aboutVersion('0.1.11'),
                 onTap: _onAboutAppNameTap,
               ),
               _SettingsRow(
                 icon: Icons.auto_stories_outlined,
-                title: '查看新手引导',
-                subtitle: '重新看一遍首次打开时的介绍',
+                title: s.viewOnboarding,
+                subtitle: s.viewOnboardingSubtitle,
                 trailing: const _SettingsValueChevron(),
                 onTap: () => pushPage(
                   context,
@@ -282,7 +314,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               _SettingsRow(
                 icon: Icons.open_in_browser_outlined,
-                title: '查看更多',
+                title: s.viewMore,
                 subtitle: 'projects.kusteo.com/todays',
                 trailing: const _SettingsValueChevron(),
                 onTap: () async {
@@ -291,7 +323,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       mode: LaunchMode.externalApplication);
                   if (!ok && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('无法打开链接，请检查网络后重试')),
+                      SnackBar(content: Text(s.openLinkFailed)),
                     );
                   }
                 },
@@ -316,14 +348,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 }
 
-String _themeModeLabel(ThemeMode mode) {
+String _themeModeLabel(AppStrings s, ThemeMode mode) {
   switch (mode) {
     case ThemeMode.system:
-      return '跟随系统';
+      return s.followSystem;
     case ThemeMode.light:
-      return '浅色';
+      return s.light;
     case ThemeMode.dark:
-      return '深色';
+      return s.dark;
   }
 }
 
@@ -380,6 +412,7 @@ Future<T?> _showOptionSheet<T>({
 /// 曾出现纯白底、点不了的情况；这里全部用 App 主题色，不透明。
 Future<TimeOfDay?> _showTimePickerSheet(
     BuildContext context, TimeOfDay initial) async {
+  final s = AppStrings.of(context);
   final theme = Theme.of(context);
   final hourController = FixedExtentScrollController(initialItem: initial.hour);
   final minuteController =
@@ -395,13 +428,13 @@ Future<TimeOfDay?> _showTimePickerSheet(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('提醒时间',
-                      style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                  child: Text(s.reminderTime,
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w600)),
                 ),
               ),
               SizedBox(
@@ -421,7 +454,7 @@ Future<TimeOfDay?> _showTimePickerSheet(
                           builder: (context, index) {
                             if (index < 0 || index > 23) return null;
                             return Center(
-                              child: Text('$index 时',
+                              child: Text(s.hourLabel(index),
                                   style: TextStyle(
                                     fontSize: index == hour ? 20 : 16,
                                     fontWeight: index == hour
@@ -450,17 +483,16 @@ Future<TimeOfDay?> _showTimePickerSheet(
                           builder: (context, index) {
                             if (index < 0 || index > 59) return null;
                             return Center(
-                              child:
-                                  Text('${index.toString().padLeft(2, '0')} 分',
-                                      style: TextStyle(
-                                        fontSize: index == minute ? 20 : 16,
-                                        fontWeight: index == minute
-                                            ? FontWeight.w700
-                                            : FontWeight.w400,
-                                        color: index == minute
-                                            ? theme.colorScheme.primary
-                                            : theme.textTheme.bodyLarge?.color,
-                                      )),
+                              child: Text(s.minuteLabel(index),
+                                  style: TextStyle(
+                                    fontSize: index == minute ? 20 : 16,
+                                    fontWeight: index == minute
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                    color: index == minute
+                                        ? theme.colorScheme.primary
+                                        : theme.textTheme.bodyLarge?.color,
+                                  )),
                             );
                           },
                           childCount: 60,
@@ -477,7 +509,7 @@ Future<TimeOfDay?> _showTimePickerSheet(
                     Expanded(
                       child: OutlinedButton(
                         onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('取消'),
+                        child: Text(s.cancel),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -485,7 +517,7 @@ Future<TimeOfDay?> _showTimePickerSheet(
                       child: FilledButton(
                         onPressed: () => Navigator.of(context)
                             .pop(TimeOfDay(hour: hour, minute: minute)),
-                        child: const Text('确定'),
+                        child: Text(s.confirm),
                       ),
                     ),
                   ],
@@ -688,6 +720,7 @@ class _SettingsEnabledBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final primary = Theme.of(context).colorScheme.primary;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -695,7 +728,7 @@ class _SettingsEnabledBadge extends StatelessWidget {
         Icon(Icons.check_circle_outline, size: 18, color: primary),
         const SizedBox(width: 4),
         Text(
-          '已开启',
+          s.enabled,
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -760,7 +793,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
       await _fail(failure);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('精确闹钟已开启，每日提醒已准时安排')),
+        SnackBar(content: Text(AppStrings.of(context).exactAlarmRescheduled)),
       );
     }
   }
@@ -829,21 +862,22 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
   /// 应用详情页）；排程本身异常 → 明确说是排程失败、与权限无关。
   Future<void> _fail(ReminderScheduleResult result) async {
     if (!mounted) return;
+    final s = AppStrings.of(context);
     setState(() => _enabled = false);
     if (result.failure ==
         ReminderScheduleFailure.notificationPermissionDenied) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('通知权限未开启，提醒弹不出来，请去设置里打开'),
+          content: Text(s.notificationPermissionOff),
           action: SnackBarAction(
-            label: '去设置',
+            label: s.goSettings,
             onPressed: () => openAppSettings(),
           ),
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('提醒排程失败，请重试（若反复失败请重启 App）')),
+        SnackBar(content: Text(s.reminderScheduleFailed)),
       );
     }
   }
@@ -858,13 +892,15 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
       builder: (_) => const _CustomNotificationSheet(),
     );
     if (!mounted || sent == null) return;
+    final s = AppStrings.of(context);
     String formatTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:'
         '${at.minute.toString().padLeft(2, '0')}';
     final message = sent.immediate
-        ? '自定义通知已安排，3 秒后留意通知'
-        : '自定义通知已安排，将于 '
-            '${sent.at!.day == DateTime.now().day ? '今天' : '明天'} '
-            '${formatTime(sent.at!)} 发送';
+        ? s.customNotifScheduledNow
+        : s.customNotifScheduledAt(
+            '${sent.at!.day == DateTime.now().day ? s.today : s.tomorrow} '
+            '${formatTime(sent.at!)}',
+          );
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
@@ -872,18 +908,19 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     if (!_loaded) {
-      return const _SettingsRow(
+      return _SettingsRow(
         icon: Icons.notifications_outlined,
-        title: '每日提醒',
+        title: s.dailyReminder,
       );
     }
     return Column(
       children: [
         _SettingsRow(
           icon: Icons.notifications_outlined,
-          title: '每日提醒',
-          subtitle: _enabled ? '每天 $_time 提醒你写日记' : '已关闭',
+          title: s.dailyReminder,
+          subtitle: _enabled ? s.dailyReminderSubtitle(_time) : s.turnedOff,
           trailing: _SettingsSwitch(
             value: _enabled,
             onChanged: (v) async {
@@ -898,7 +935,7 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
           const Divider(indent: 56, height: 1),
           _SettingsRow(
             icon: Icons.access_time,
-            title: '提醒时间',
+            title: s.reminderTime,
             trailing: _SettingsValueChevron(value: _time),
             onTap: () async {
               final parts = _time.split(':');
@@ -923,47 +960,47 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
           const Divider(indent: 56, height: 1),
           _SettingsRow(
             icon: Icons.alarm_on_outlined,
-            title: '精确闹钟',
+            title: s.exactAlarm,
             subtitle: _permissionStatus!.exactAlarmsGranted
-                ? '已开启，提醒会准时到达'
-                : '未开启，当前为普通模式，可能延迟',
+                ? s.exactAlarmOn
+                : s.exactAlarmOff,
             trailing: _permissionStatus!.exactAlarmsGranted
                 ? const _SettingsEnabledBadge()
                 : _SettingsActionButton(
-                    label: '去开启',
+                    label: s.goEnable,
                     onPressed: () => _openPermissionSettings(
                       openExactAlarmSettings,
-                      '无法打开精确闹钟设置，请到系统设置里手动开启',
+                      s.exactAlarmOpenFailed,
                     ),
                   ),
             onTap: _permissionStatus!.exactAlarmsGranted
                 ? null
                 : () => _openPermissionSettings(
                       openExactAlarmSettings,
-                      '无法打开精确闹钟设置，请到系统设置里手动开启',
+                      s.exactAlarmOpenFailed,
                     ),
           ),
           const Divider(indent: 56, height: 1),
           _SettingsRow(
             icon: Icons.battery_saver_outlined,
-            title: '电池优化',
+            title: s.batteryOptimization,
             subtitle: _permissionStatus!.batteryOptimizationIgnored
-                ? '已豁免，后台提醒更可靠'
-                : '未豁免，系统省电可能延迟提醒',
+                ? s.batteryExempt
+                : s.batteryNotExempt,
             trailing: _permissionStatus!.batteryOptimizationIgnored
                 ? const _SettingsEnabledBadge()
                 : _SettingsActionButton(
-                    label: '去开启',
+                    label: s.goEnable,
                     onPressed: () => _openPermissionSettings(
                       openBatteryOptimizationSettings,
-                      '无法打开电池优化设置，请到系统设置里手动开启',
+                      s.batteryOpenFailed,
                     ),
                   ),
             onTap: _permissionStatus!.batteryOptimizationIgnored
                 ? null
                 : () => _openPermissionSettings(
                       openBatteryOptimizationSettings,
-                      '无法打开电池优化设置，请到系统设置里手动开启',
+                      s.batteryOpenFailed,
                     ),
           ),
         ],
@@ -972,8 +1009,8 @@ class _ReminderTileState extends ConsumerState<_ReminderTile>
         const Divider(indent: 56, height: 1),
         _SettingsRow(
           icon: Icons.notifications_active_outlined,
-          title: '自定义通知',
-          subtitle: '写一段文字，立即或定时发通知',
+          title: s.customNotification,
+          subtitle: s.customNotificationSubtitle,
           trailing: const _SettingsValueChevron(),
           onTap: _showCustomNotificationSheet,
         ),
@@ -1020,9 +1057,10 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
       '${time.minute.toString().padLeft(2, '0')}';
 
   Future<void> _send() async {
+    final s = AppStrings.of(context);
     final body = _bodyController.text.trim();
     if (body.isEmpty) {
-      setState(() => _errorText = '请先写通知内容');
+      setState(() => _errorText = s.writeNotifContentFirst);
       return;
     }
     setState(() {
@@ -1055,20 +1093,22 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
       _sending = false;
       _errorText =
           result.failure == ReminderScheduleFailure.notificationPermissionDenied
-              ? '通知权限未开启，请去系统设置里打开'
-              : '通知发送失败，请重试';
+              ? s.notifPermissionOffShort
+              : s.notifSendFailed;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final target = ReminderService.nextOneOffTime(
       hour: _selectedTime.hour,
       minute: _selectedTime.minute,
       now: DateTime.now(),
     );
-    final targetLabel = '${target.day == DateTime.now().day ? '今天' : '明天'} '
+    final targetLabel =
+        '${target.day == DateTime.now().day ? s.today : s.tomorrow} '
         '${_formatTime(_selectedTime)}';
     return SafeArea(
       child: SingleChildScrollView(
@@ -1082,13 +1122,13 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              '自定义通知',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            Text(
+              s.customNotification,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             Text(
-              '把你写的内容做成通知发出来',
+              s.customNotificationSheetSubtitle,
               style: TextStyle(
                 fontSize: 13,
                 color: theme.textTheme.bodySmall?.color,
@@ -1099,9 +1139,9 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
               controller: _titleController,
               maxLength: 40,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: '标题（可选）',
-                hintText: '不填则显示 Todays',
+              decoration: InputDecoration(
+                labelText: s.notifTitleOptional,
+                hintText: s.notifTitleHint,
               ),
             ),
             const SizedBox(height: 12),
@@ -1111,9 +1151,9 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
               minLines: 3,
               maxLines: 5,
               textInputAction: TextInputAction.newline,
-              decoration: const InputDecoration(
-                labelText: '通知内容',
-                hintText: '写下想提醒自己的话',
+              decoration: InputDecoration(
+                labelText: s.notifBody,
+                hintText: s.notifBodyHint,
                 alignLabelWithHint: true,
               ),
             ),
@@ -1121,16 +1161,16 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
             SizedBox(
               height: AppTheme.settingsTrailingHeight,
               child: SegmentedButton<bool>(
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: true,
-                    icon: Icon(Icons.bolt_outlined, size: 18),
-                    label: Text('立即发送'),
+                    icon: const Icon(Icons.bolt_outlined, size: 18),
+                    label: Text(s.sendNow),
                   ),
                   ButtonSegment(
                     value: false,
-                    icon: Icon(Icons.schedule_outlined, size: 18),
-                    label: Text('定时发送'),
+                    icon: const Icon(Icons.schedule_outlined, size: 18),
+                    label: Text(s.sendScheduled),
                   ),
                 ],
                 selected: {_immediate},
@@ -1160,7 +1200,7 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
               const SizedBox(height: 4),
               _SettingsRow(
                 icon: Icons.access_time,
-                title: '通知时间',
+                title: s.notificationTime,
                 subtitle: targetLabel,
                 trailing:
                     _SettingsValueChevron(value: _formatTime(_selectedTime)),
@@ -1193,14 +1233,14 @@ class _CustomNotificationSheetState extends State<_CustomNotificationSheet> {
                   child: OutlinedButton(
                     onPressed:
                         _sending ? null : () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
+                    child: Text(s.cancel),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: FilledButton(
                     onPressed: _sending ? null : _send,
-                    child: Text(_sending ? '发送中…' : '发送通知'),
+                    child: Text(_sending ? s.sending : s.sendNotification),
                   ),
                 ),
               ],
@@ -1242,26 +1282,27 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
   }
 
   Future<void> _setPin() async {
+    final s = AppStrings.of(context);
     final controller = TextEditingController();
     final pin = await showAppDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('设置应用密码'),
+        title: Text(s.setAppPin),
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.number,
           obscureText: true,
           maxLength: 6,
-          decoration: const InputDecoration(hintText: '4-6 位数字'),
+          decoration: InputDecoration(hintText: s.pinLengthHint),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('确定'),
+            child: Text(s.confirm),
           ),
         ],
       ),
@@ -1273,31 +1314,32 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('应用锁设置失败，请重试')),
+        SnackBar(content: Text(s.appLockSetupFailed)),
       );
       return;
     }
     if (!mounted) return;
     setState(() => _enabled = true);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('应用锁已开启')),
+      SnackBar(content: Text(s.appLockEnabled)),
     );
   }
 
   Future<void> _disable() async {
+    final s = AppStrings.of(context);
     final confirm = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('关闭应用锁？'),
-        content: const Text('关闭后打开 App 不再需要密码或生物识别。'),
+        title: Text(s.disableAppLockTitle),
+        content: Text(s.disableAppLockBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(s.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('关闭'),
+            child: Text(s.disable),
           ),
         ],
       ),
@@ -1309,7 +1351,7 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('关闭失败，请重试')),
+        SnackBar(content: Text(s.disableFailed)),
       );
       return;
     }
@@ -1329,16 +1371,17 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     if (!_loaded) {
-      return const _SettingsRow(
+      return _SettingsRow(
         icon: Icons.lock_outline,
-        title: '应用锁',
+        title: s.appLock,
       );
     }
     return _SettingsRow(
       icon: Icons.lock_outline,
-      title: '应用锁',
-      subtitle: '打开 App 时需要密码或生物识别',
+      title: s.appLock,
+      subtitle: s.appLockSubtitle,
       trailing: _SettingsSwitch(
         value: _enabled,
         onChanged: (_) => _toggle(),
