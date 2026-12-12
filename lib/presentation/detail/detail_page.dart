@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
-import 'package:todays/core/utils/date_utils.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 
 /// 日记详情页：完整内容、图片大图查看、编辑、删除（二次确认）。
@@ -23,8 +23,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   final _glass = ScrollGlass();
 
   /// 「2026年12月8日 20:30」格式：之前直接 toString 会露出微秒。
-  static String _formatDateTime(DateTime dt) =>
-      '${dt.year}年${dt.month}月${dt.day}日 '
+  static String _formatDateTime(AppStrings s, DateTime dt) =>
+      '${s.formatFull(dt)} '
       '${dt.hour.toString().padLeft(2, '0')}:'
       '${dt.minute.toString().padLeft(2, '0')}';
 
@@ -36,6 +36,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     // 按 id 直查，不依赖首页当前选中日期（从搜索页进入也能找到）。
     final entryAsync = ref.watch(entryByIdProvider(widget.entryId));
     return Scaffold(
@@ -46,14 +47,13 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),
-            tooltip: '编辑',
+            tooltip: s.edit,
             onPressed: () async {
               final entry = entryAsync.valueOrNull;
               if (entry == null) return;
               await pushPage(
                 context,
-                EditorPage(
-                    initialDate: entry.entryDate, editingEntry: entry),
+                EditorPage(initialDate: entry.entryDate, editingEntry: entry),
               );
               ref.invalidate(entryByIdProvider(widget.entryId));
               refreshHome(ref);
@@ -64,27 +64,29 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             padding: const EdgeInsets.only(right: 8),
             child: IconButton(
               icon: const Icon(Icons.delete_outline),
-              tooltip: '删除',
+              tooltip: s.delete,
               onPressed: () async {
                 final confirmed = await showAppDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
-                    title: const Text('删除这篇日记？'),
-                    content: const Text('只删除这一篇，当天其他日记和心情不受影响。'),
+                    title: Text(s.deleteDiaryTitle),
+                    content: Text(s.deleteDiaryBody),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.of(context).pop(false),
-                        child: const Text('取消'),
+                        child: Text(s.cancel),
                       ),
                       TextButton(
                         onPressed: () => Navigator.of(context).pop(true),
-                        child: const Text('删除'),
+                        child: Text(s.delete),
                       ),
                     ],
                   ),
                 );
                 if (confirmed == true) {
-                  await ref.read(diaryRepositoryProvider).deleteEntry(widget.entryId);
+                  await ref
+                      .read(diaryRepositoryProvider)
+                      .deleteEntry(widget.entryId);
                   refreshHome(ref);
                   if (context.mounted) Navigator.of(context).pop();
                 }
@@ -95,10 +97,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       ),
       body: entryAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('读取失败：$e')),
+        error: (e, _) => Center(child: Text(s.loadFailed(e))),
         data: (entry) {
           if (entry == null) {
-            return const Center(child: Text('这篇日记不存在或已被删除'));
+            return Center(child: Text(s.diaryNotFound));
           }
           return ListView(
             controller: _glass.controller,
@@ -111,12 +113,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      DateUtils2.formatFull(entry.entryDate),
+                      s.formatFull(entry.entryDate),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      entry.title.isEmpty ? '（无标题）' : entry.title,
+                      entry.title.isEmpty ? s.untitled : entry.title,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 12),
@@ -139,8 +141,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                                     borderRadius: BorderRadius.circular(20),
                                     child: Image.file(
                                       File(path),
-                                      errorBuilder: (_, __, ___) =>
-                                          Container(
+                                      errorBuilder: (_, __, ___) => Container(
                                         height: 200,
                                         color: Theme.of(context)
                                             .colorScheme
@@ -180,8 +181,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                         children: entry.tags
                             .map((t) => Chip(
                                   label: Text(t,
-                                      style:
-                                          const TextStyle(fontSize: 12)),
+                                      style: const TextStyle(fontSize: 12)),
                                   padding: EdgeInsets.zero,
                                   materialTapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
@@ -191,7 +191,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     ],
                     const SizedBox(height: 16),
                     Text(
-                      '创建于 ${_formatDateTime(entry.createdAt)}　更新于 ${_formatDateTime(entry.updatedAt)}',
+                      s.createdUpdated(_formatDateTime(s, entry.createdAt),
+                          _formatDateTime(s, entry.updatedAt)),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
