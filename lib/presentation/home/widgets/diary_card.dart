@@ -6,6 +6,7 @@ import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/detail/detail_page.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
+import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 日记卡片：标题、正文摘要、创建时间、心情标签、自定义标签、图片缩略图。
 class DiaryCard extends StatelessWidget {
@@ -47,6 +48,9 @@ class DiaryCard extends StatelessWidget {
                   icon: const Icon(Icons.more_horiz, size: 20),
                   onSelected: (value) async {
                     if (value == 'edit') {
+                      // 只读模式：编辑锁定，弹付费墙。
+                      if (!await guardWrite(context)) return;
+                      if (!context.mounted) return;
                       await pushPage(
                         context,
                         EditorPage(
