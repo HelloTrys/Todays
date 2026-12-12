@@ -4,11 +4,13 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todays/application/providers/diary_providers.dart';
+import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/domain/repositories/repositories.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
+import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/settings/settings_page.dart';
 
 /// 内存版设置仓储：复现设置页交互用。
@@ -25,6 +27,22 @@ class FakeSettingsRepository implements SettingsRepository {
   Future<void> delete(String key) async {
     store.remove(key);
   }
+}
+
+class _UnavailableStore implements SubscriptionStore {
+  @override
+  Future<bool> isAvailable() async => false;
+  @override
+  Future<List<StoreProduct>> queryProducts() async => const [];
+  @override
+  Stream<List<StorePurchase>> get purchaseStream =>
+      const Stream<List<StorePurchase>>.empty();
+  @override
+  Future<bool> buy(StoreProduct product) async => false;
+  @override
+  Future<void> restore() async {}
+  @override
+  Future<void> complete(StorePurchase purchase) async {}
 }
 
 Future<void> pumpSettings(
@@ -72,6 +90,14 @@ Future<void> pumpSettings(
   );
   // 加高测试视口，让整个设置页一次可见，避免 ListView 懒加载
   // 与透明 AppBar 遮挡点击的测试干扰。
+  // 设置页写入入口受权益守卫：测试里手动激活试用，
+  // 与真实用户确认激活后的状态一致。
+  final entitlementService = EntitlementService(
+    settings: repo,
+    store: _UnavailableStore(),
+  );
+  await entitlementService.initialize();
+  await entitlementService.activateTrial();
   tester.view.physicalSize = const Size(800, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -79,6 +105,7 @@ Future<void> pumpSettings(
     ProviderScope(
       overrides: [
         settingsRepositoryProvider.overrideWithValue(repo),
+        entitlementServiceProvider.overrideWithValue(entitlementService),
       ],
       child: MaterialApp(
         theme: AppTheme.light,
@@ -99,6 +126,60 @@ Finder switchInRow(String title) {
 }
 
 void main() {
+  testWidgets('分组标题与统一副标题：订阅/隐私，自定义通知紧跟提醒时间', (tester) async {
+    final repo = FakeSettingsRepository();
+    repo.store['reminder_enabled'] = 'true';
+    repo.store['reminder_time'] = '20:00';
+    await pumpSettings(tester, repo);
+
+    // 分组小标题只改上面：订阅（行内仍是 Todays 订阅）、隐私；
+    // 外观 / 记录不动。
+    expect(find.text('订阅'), findsOneWidget);
+    expect(find.text('Todays 订阅'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('记录'), findsOneWidget);
+    expect(find.text('隐私'), findsOneWidget);
+    expect(find.text('提醒与隐私'), findsNothing);
+
+    // 每行都有简短介绍。
+    for (final subtitle in [
+      '选择浅色、深色或跟随系统',
+      '选择界面显示语言',
+      '设置日历每周的开始日',
+      '按关键词和日期查找日记',
+      '查看心情分布和年度变化',
+      '写一封给未来自己的信',
+      '选择每天收到提醒的时间',
+      '写一段文字，立即或定时发通知',
+      '打开 App 时需要密码或生物识别',
+      '含日记、心情与标签，可分享保存',
+      '选择 JSON 备份，重复内容自动跳过',
+      '导入、启用、卸载 JavaScript 插件',
+      '重新看一遍首次打开时的介绍',
+      '通过邮件向我们反馈问题',
+      '打开官网了解更多',
+    ]) {
+      expect(find.text(subtitle), findsOneWidget, reason: subtitle);
+    }
+
+    final timeY = tester.getTopLeft(find.text('提醒时间')).dy;
+    final customY = tester.getTopLeft(find.text('自定义通知')).dy;
+    final exactY = tester.getTopLeft(find.text('精确闹钟')).dy;
+    expect(customY, greaterThan(timeY));
+    expect(customY, lessThan(exactY));
+
+    // 关于顺序：版本 → 联系我们 → 查看更多 → 新手引导；
+    // 查看更多副标题不显示网址原文。
+    final versionY = tester.getTopLeft(find.text('Todays')).dy;
+    final contactY = tester.getTopLeft(find.text('联系我们')).dy;
+    final moreY = tester.getTopLeft(find.text('查看更多')).dy;
+    final guideY = tester.getTopLeft(find.text('查看新手引导')).dy;
+    expect(contactY, greaterThan(versionY));
+    expect(moreY, greaterThan(contactY));
+    expect(guideY, greaterThan(moreY));
+    expect(find.textContaining('projects.kusteo.com'), findsNothing);
+  });
+
   testWidgets('主题：点整行弹出底部选项单，选深色立即生效', (tester) async {
     final repo = FakeSettingsRepository();
     await pumpSettings(tester, repo);
@@ -183,9 +264,9 @@ void main() {
     );
 
     expect(find.text('精确闹钟'), findsOneWidget);
-    expect(find.text('未开启，当前为普通模式，可能延迟'), findsOneWidget);
+    expect(find.text('未开启，提醒可能延迟'), findsOneWidget);
     expect(find.text('电池优化'), findsOneWidget);
-    expect(find.text('未豁免，系统省电可能延迟提醒'), findsOneWidget);
+    expect(find.text('未豁免，提醒可能延迟'), findsOneWidget);
     expect(find.text('去开启'), findsNWidgets(2));
 
     // 视觉规格：图标盒 44×44、行内按钮高 36、箭头 20、开关宽 52。
@@ -213,7 +294,7 @@ void main() {
         i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.text('已开启，提醒会准时到达'), findsOneWidget);
+    expect(find.text('已开启，提醒准时到达'), findsOneWidget);
     expect(find.text('去开启'), findsOneWidget);
     expect(
       notificationCalls.where((call) => call.method == 'zonedSchedule'),
