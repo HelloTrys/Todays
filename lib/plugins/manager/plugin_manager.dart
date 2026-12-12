@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:todays/data/database/app_database.dart'
-    hide PluginPermission;
+import 'package:todays/data/database/app_database.dart' hide PluginPermission;
 import 'package:todays/domain/entities/mood_and_more.dart';
+import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/plugins/api/permissions.dart';
 
 /// 插件元信息（从 .js 文件头注释解析）。
@@ -45,15 +45,13 @@ class PluginManifest {
       final body = trimmed.substring(4).trim();
       final eq = body.indexOf(' ');
       if (eq <= 0) continue;
-      fields[body.substring(0, eq).trim()] =
-          body.substring(eq + 1).trim();
+      fields[body.substring(0, eq).trim()] = body.substring(eq + 1).trim();
     }
     final id = fields['id'] ?? '';
     final name = fields['name'] ?? '';
     final version = fields['version'] ?? '';
     if (id.isEmpty || name.isEmpty || version.isEmpty) {
-      throw const FormatException(
-          '插件缺少元信息：文件头须包含 // @id、// @name、// @version');
+      throw const FormatException('插件缺少元信息：文件头须包含 // @id、// @name、// @version');
     }
     if (!RegExp(r'^[a-z0-9][a-z0-9\-_]*$').hasMatch(id)) {
       throw const FormatException('插件 id 只能包含小写字母、数字、- 或 _');
@@ -181,11 +179,10 @@ class PluginManager {
       final file = File(plugin.entryPath);
       if (await file.exists()) await file.delete();
     }
-    return '已删除插件源码、权限记录与插件专属存储数据；你的日记与心情数据不受影响。';
+    return AppStrings.current.pluginUninstalledMsg;
   }
 
-  Future<Set<PluginPermission>> grantedPermissions(
-      String pluginId) async {
+  Future<Set<PluginPermission>> grantedPermissions(String pluginId) async {
     final rows = await _database.pluginDao.permissionsOf(pluginId);
     return {
       for (final r in rows)
@@ -195,10 +192,8 @@ class PluginManager {
 
   Future<void> setPermission(
           String pluginId, PluginPermission permission, bool granted) =>
-      _database.pluginDao
-          .setPermission(pluginId, permission.id, granted);
+      _database.pluginDao.setPermission(pluginId, permission.id, granted);
 
   /// 读取插件源码（运行前由 PluginHost 使用）。
-  Future<String> readSource(String entryPath) =>
-      File(entryPath).readAsString();
+  Future<String> readSource(String entryPath) => File(entryPath).readAsString();
 }
