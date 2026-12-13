@@ -57,6 +57,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   final Map<String, List<String>> _runLogs = {};
   final Map<String, dynamic> _runResults = {};
   final Set<String> _running = {};
+  final Map<String, PluginHost> _runningHosts = {};
 
   @override
   void initState() {
@@ -186,6 +187,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
         moodRepository: DriftMoodRepository(db),
         settingsRepository: DriftSettingsRepository(db),
         manager: manager,
+        onProgress: (m) => AppLogger.info('plugin', '${plugin.id}：$m'),
         confirmNetworkHost: (host) async {
           if (!mounted) return false;
           final s = AppStrings.of(context);
@@ -209,10 +211,9 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
           return allowed ?? false;
         },
       );
+      _runningHosts[plugin.id] = host;
       final result = await host.run();
-      for (final line in host.log) {
-        AppLogger.info('plugin', '${plugin.id}：$line');
-      }
+      _runningHosts.remove(plugin.id);
       if (!mounted) return;
       setState(() {
         _runLogs[plugin.id] = host.log;
@@ -494,15 +495,10 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                                 IconButton(
                                   tooltip: s.pluginRun,
                                   icon: _running.contains(plugin.id)
-                                      ? const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                              strokeWidth: 2),
-                                        )
+                                      ? const Icon(Icons.stop_circle_outlined)
                                       : const Icon(Icons.play_arrow),
                                   onPressed: _running.contains(plugin.id)
-                                      ? null
+                                      ? () => _runningHosts[plugin.id]?.cancel()
                                       : () => _run(plugin),
                                 ),
                                 SizedBox(
