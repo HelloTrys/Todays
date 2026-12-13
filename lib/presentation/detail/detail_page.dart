@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/core/theme/motion.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/subscription/paywall_page.dart';
@@ -103,7 +104,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         ],
       ),
       body: entryAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const DetailSkeleton(),
         error: (e, _) => Center(child: Text(s.loadFailed(e))),
         data: (entry) {
           if (entry == null) {
