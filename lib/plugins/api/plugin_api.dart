@@ -1,5 +1,7 @@
 import 'package:todays/domain/repositories/repositories.dart';
+import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/plugins/api/permissions.dart';
+import 'package:todays/plugins/api/plugin_network.dart';
 
 /// Todays Plugin API（Host API）：插件唯一能调用的能力集合。
 ///
@@ -21,6 +23,7 @@ class TodaysPluginApi {
     required this.diaryRepository,
     required this.moodRepository,
     required this.settingsRepository,
+    this.networkService,
   });
 
   final String pluginId;
@@ -28,6 +31,9 @@ class TodaysPluginApi {
   final DiaryRepository diaryRepository;
   final MoodRepository moodRepository;
   final SettingsRepository settingsRepository;
+
+  /// 受控联网服务（宿主注入；为空时网络调用一律拒绝）。
+  final PluginNetworkService? networkService;
 
   void _require(PluginPermission permission) {
     if (!grantedPermissions.contains(permission)) {
@@ -59,8 +65,7 @@ class TodaysPluginApi {
 
   Future<List<Map<String, dynamic>>> searchDiaries(String keyword) async {
     _require(PluginPermission.diaryRead);
-    final entries =
-        await diaryRepository.searchEntries(keyword: keyword);
+    final entries = await diaryRepository.searchEntries(keyword: keyword);
     return [
       for (final e in entries)
         {
@@ -144,6 +149,19 @@ class TodaysPluginApi {
     await settingsRepository.set('plugin:$pluginId:$key', value);
   }
 
+  // ---- 受控联网 API（network 权限，默认关） ----
+  Future<Map<String, dynamic>> httpRequest(Map<String, dynamic> args) async {
+    if (!grantedPermissions.contains(PluginPermission.network)) {
+      AppLogger.warn('plugin_network', '插件 $pluginId 未授权联网，调用被拒绝');
+      throw PluginPermissionDenied(PluginPermission.network);
+    }
+    final service = networkService;
+    if (service == null) {
+      throw PluginNetworkException('unavailable', '插件联网不可用');
+    }
+    return service.request(args);
+  }
+
   /// 供宿主按方法名分发 JS 调用。返回 JSON 可序列化结果。
   Future<dynamic> dispatch(String method, Map<String, dynamic> args) {
     switch (method) {
@@ -165,6 +183,8 @@ class TodaysPluginApi {
         return setMood(args);
       case 'storage.get':
         return storageGet(args['key'] as String? ?? '');
+      case 'network.request':
+        return httpRequest(args);
       case 'storage.set':
         return storageSet(
             args['key'] as String? ?? '', args['value'] as String? ?? '');
