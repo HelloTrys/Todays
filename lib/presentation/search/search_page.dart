@@ -4,6 +4,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/core/theme/motion.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
@@ -184,7 +185,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
           Expanded(
             child: _searching
-                ? const Center(child: CircularProgressIndicator())
+                ? const DiaryListSkeleton(topPadding: 0)
                 : _results == null
                     ? Center(child: Text(s.searchPrompt))
                     : _results!.isEmpty
@@ -195,7 +196,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             itemCount: _results!.length,
                             itemBuilder: (context, index) => Padding(
                               padding: const EdgeInsets.only(bottom: 12),
-                              child: DiaryCard(entry: _results![index]),
+                              child: EntranceItem(
+                                itemKey: 'search-${_results![index].id}',
+                                index: index,
+                                child: DiaryCard(entry: _results![index]),
+                              ),
                             ),
                           ),
           ),
