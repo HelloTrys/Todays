@@ -4151,7 +4151,7 @@ input[type=checkbox]{width:20px;height:20px}
 }
 /* 桌面：内容限宽舒适，KPI 四列，表单三列 */
 @media (min-width:900px){
-  main{max-width:1200px}
+  main{max-width:1120px}
   .grid{grid-template-columns:repeat(4,1fr)}
   .fields-3{grid-template-columns:repeat(3,1fr)}
   .global-search{flex:0 1 300px;min-width:180px}
@@ -4160,7 +4160,7 @@ input[type=checkbox]{width:20px;height:20px}
 }
 /* 宽屏：放宽内容区，概览双栏真正展开，KPI 五列减少孤行 */
 @media (min-width:1280px){
-  main{max-width:1360px;padding-left:36px;padding-right:36px}
+  main{max-width:1240px;padding-left:36px;padding-right:36px}
   .topbar-inner{padding-left:36px;padding-right:36px}
   .grid{grid-template-columns:repeat(5,1fr);gap:20px 28px}
   #revenueDetail{grid-template-columns:repeat(4,1fr)}
@@ -4263,6 +4263,57 @@ input[type=checkbox]{width:20px;height:20px}
   .topbar-inner select{display:none}
   .row>*{flex-basis:100%}
   .bulk-bar button,.item-actions button{flex-basis:calc(50% - 4px)}
+}
+
+/* ===== 布局舒适度层（参考 Stripe/Linear/Vercel/Cloudflare/Apple 设置） =====
+   桌面按钮内容宽度不拉长；表单操作区与内容分离右对齐；工具栏筛选左操作右；
+   弹窗独立 overlay 层、固定最大宽、内部滚动、背景锁滚动不被挤压。 */
+button{flex:none;width:auto;max-width:100%}
+.row>*{flex:none;min-width:0}
+.row>button{flex:0 1 auto;min-width:112px;max-width:280px}
+.row.toolbar{justify-content:flex-start;row-gap:10px}
+.toolbar-spacer{flex:1 1 auto;min-width:0}
+.toolbar-divider{width:1px;align-self:stretch;background:var(--divider);margin:4px 2px;flex:none}
+.form-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;
+  margin-top:18px;padding-top:16px;border-top:1px solid var(--divider)}
+.form-actions .btn-main{min-width:176px;max-width:320px}
+.card .field{max-width:560px}
+.fields .field,.modal-box .field{max-width:none}
+.card .field:has(textarea){max-width:none}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.page-head-main{min-width:0}
+.card{margin-bottom:20px}
+.group-title{margin-top:32px}
+section>.group-title:first-child{margin-top:0}
+.empty{max-width:440px;margin:0 auto}
+.bulk-bar button,.item-actions button{flex:none}
+table.tbl .acts button.danger{margin-left:14px}
+.srow>button{flex:none}
+.seg{width:fit-content;max-width:100%}
+body.modal-open{overflow:hidden}
+.modal-scrim{padding:24px;overscroll-behavior:contain}
+.modal-box{width:min(560px,100%);max-width:560px;max-height:min(86dvh,760px);
+  overscroll-behavior:contain;scrollbar-gutter:stable}
+.modal-actions{position:sticky;bottom:-24px;margin:20px -24px -24px;
+  padding:16px 24px;background:var(--surface);border-top:1px solid var(--divider);
+  justify-content:flex-end;flex-wrap:nowrap}
+.modal-actions button{flex:none;min-width:104px;max-width:220px}
+.modal-box .row>button{min-width:104px}
+@media (max-width:639px){
+  .form-actions{justify-content:stretch}
+  .form-actions .btn-main{flex:1;min-width:0;max-width:none}
+  .row>button{flex:1 1 calc(50% - 5px);min-width:0;max-width:none}
+  .row>button:only-child{flex-basis:100%}
+  .toolbar-spacer{display:none}
+  .toolbar-divider{display:none}
+  .bulk-bar button,.item-actions button{flex:1 1 calc(50% - 4px)}
+  .modal-scrim{padding:12px}
+  .modal-box{width:100%;max-width:100%}
+  .modal-actions{bottom:calc(-20px - env(safe-area-inset-bottom));
+    margin:20px -20px calc(-20px - env(safe-area-inset-bottom));
+    padding:14px 20px calc(14px + env(safe-area-inset-bottom))}
+  .modal-actions button{min-width:0;max-width:none}
+  .card .field{max-width:none}
 }
 
 `;
@@ -4437,8 +4488,8 @@ ${ADMIN_THEME_HEAD}
 <button class="ghost small" id="logoutBtnTop">退出登录</button>
 </div></header>
 <main>
-<div class="page-head"><h1 class="page-title" id="pageTitle">仪表盘</h1>
-<p class="page-sub" id="pageSub">收入、库存与激活情况</p></div>
+<div class="page-head"><div class="page-head-main"><h1 class="page-title" id="pageTitle">仪表盘</h1>
+<p class="page-sub" id="pageSub">收入、库存与激活情况</p></div></div>
 <section id="tab-dash">
 <div id="dashAlerts" class="dash-alerts"></div>
 <div class="group-title dash-g-rev">收入</div>
@@ -4497,7 +4548,7 @@ ${ADMIN_THEME_HEAD}
 <label class="check-row"><span class="cr-text"><span class="cr-title">生成后补货到爱发电</span>
 <span class="cr-sub" style="display:block">追加到对应方案的自动随机回复</span></span>
 <input type="checkbox" id="genRestock"></label>
-<button id="genBtn" style="width:100%">生成激活码</button>
+<div class="form-actions"><button id="genBtn" class="btn-main">生成激活码</button></div>
 <div id="genResult" style="margin-top:14px"></div></div>
 <div class="group-title">导入已有激活码</div>
 <div class="card"><div class="field"><label>粘贴激活码（一行一个，可带说明文字）</label>
@@ -4509,7 +4560,7 @@ ${ADMIN_THEME_HEAD}
 <option value="gift">赠送</option><option value="promo">活动</option>
 <option value="trial">试用</option></select></div>
 <div class="field"><label>备注（可空）</label><input id="importNote" placeholder="如 旧系统迁移"></div></div>
-<button id="importBtn" style="width:100%">导入并查重</button>
+<div class="form-actions"><button id="importBtn" class="btn-main">导入并查重</button></div>
 <div id="importResult" style="margin-top:12px"></div></div>
 <div class="group-title">激活码列表</div>
 <div class="card"><div class="fields">
@@ -4523,11 +4574,13 @@ ${ADMIN_THEME_HEAD}
 <option value="expired">已过期</option><option value="revoked">已作废</option></select></div></div>
 <div class="fields"><div class="field"><label>搜索</label><input id="fQ" placeholder="后四位 / 设备 / 订单号 / 批次 / 备注"></div>
 <div class="field"><label>批次</label><input id="fBatch" placeholder="输入批次号精确筛选"></div></div>
-<div class="row"><button id="searchCodesBtn">查询</button>
+<div class="row toolbar"><button id="searchCodesBtn">查询</button>
+<span class="toolbar-spacer"></span>
 <button class="ghost" id="exportBtn">导出 CSV</button>
-<button class="danger" id="revokeBatchBtn">整批作废</button>
 <button class="ghost" id="cleanupCodesBtn">一键清理已作废</button>
-<button class="ghost" id="saveCodesFilterBtn">保存常用筛选</button></div>
+<button class="ghost" id="saveCodesFilterBtn">保存常用筛选</button>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<button class="danger" id="revokeBatchBtn">整批作废</button></div>
 <p class="muted" style="margin:10px 0 0">已作废、已过期的记录可以删除；未使用和有效权益不能直接删，先作废再删。</p></div>
 <div class="card flush"><div class="bulk-bar" id="bulkBar">
 <span class="bulk-n" id="bulkN"></span>
@@ -4552,7 +4605,8 @@ ${ADMIN_THEME_HEAD}
 <option value="yearly">年付</option><option value="quarterly">季付</option>
 <option value="lifetime">终身</option><option value="gift">赠送</option>
 <option value="promo">活动</option><option value="trial">试用</option></select></div></div>
-<div class="row"><button id="searchOrdersBtn">查询订单</button>
+<div class="row toolbar"><button id="searchOrdersBtn">查询订单</button>
+<span class="toolbar-spacer"></span>
 <button class="ghost" id="saveOrdersFilterBtn">保存常用筛选</button></div></div>
 <div class="group-title">对账汇总（当前筛选）</div>
 <div class="card"><div class="grid" id="orderSummary"></div>
@@ -4568,7 +4622,7 @@ ${ADMIN_THEME_HEAD}
 <option value="last4">按激活码后四位</option></select></div>
 <div class="field"><label>查询内容</label>
 <input id="entQ" placeholder="输入 device_id 或后四位"></div>
-<button id="entBtn" style="width:100%">查询权益</button>
+<div class="form-actions"><button id="entBtn" class="btn-main">查询权益</button></div>
 <div style="height:14px"></div>
 <div class="seg" id="entSeg"><button data-filter="expiring">7 天内到期</button><button data-filter="expiring30">30 天内到期</button><button data-filter="active">当前有效</button><button data-filter="expired">已过期</button><button data-filter="unrenewed">过期未续费</button></div>
 </div>
@@ -4583,7 +4637,7 @@ ${ADMIN_THEME_HEAD}
 <div class="field"><label>只看异常</label><select id="deviceFlagged">
 <option value="">全部设备</option><option value="1">转移频繁 / 多码 / 多应用</option>
 </select></div></div>
-<button id="deviceSearchBtn" style="width:100%">查询设备</button></div>
+<div class="form-actions"><button id="deviceSearchBtn" class="btn-main">查询设备</button></div></div>
 <div class="group-title">设备列表</div>
 <div class="card flush"><div id="devicesList"></div><div class="pager" id="devicesPager"></div></div>
 <div id="deviceDetail"></div>
@@ -4618,7 +4672,7 @@ ${ADMIN_THEME_HEAD}
 <div class="field"><label>最新版本（可空）</label><input id="appLatestVersion"></div>
 <div class="field"><label>强制更新提示文案（可空）</label><input id="appForceMsg" placeholder="如 请更新到最新版后继续使用"></div>
 </div>
-<button id="appSaveBtn" style="width:100%">保存应用</button>
+<div class="form-actions"><button id="appSaveBtn" class="btn-main">保存应用</button></div>
 <div id="appSaveResult" style="margin-top:12px"></div>
 <p class="muted" style="margin:12px 0 0">新软件接入：这里建应用 → 激活码页选该应用生成码 →
 App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></div>
@@ -4629,7 +4683,7 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <div class="card"><div class="fields">
 <div class="field"><label>操作类型</label><select id="auditAction"><option value="">全部类型</option><option value="delete_codes">删除激活码记录</option></select></div>
 <div class="field"><label>搜索</label><input id="auditQ" placeholder="目标 / 详情关键词"></div></div>
-<button id="auditSearchBtn" style="width:100%">查询</button></div>
+<div class="form-actions"><button id="auditSearchBtn" class="btn-main">查询</button></div></div>
 <div class="group-title">最近操作</div>
 <div class="card flush"><div id="auditList"></div><div class="pager" id="auditPager"></div></div>
 </section>
@@ -4638,7 +4692,7 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <div class="group-title">月度报表</div>
 <div class="card"><div class="fields">
 <div class="field"><label>月份</label><input id="reportMonth" type="month"></div></div>
-<button id="reportBtn" style="width:100%">下载月报 CSV</button>
+<div class="form-actions"><button id="reportBtn" class="btn-main">下载月报 CSV</button></div>
 <p class="muted" style="margin:12px 0 0">按应用汇总订单、收入、手续费估算、退款、激活与生成数。</p></div>
 </section>
 <section id="tab-sync" style="display:none">
@@ -4653,7 +4707,7 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <section id="tab-selftest" style="display:none">
 <div class="group-title">接口自测</div>
 <div class="card"><p class="muted" style="margin:0 0 12px">检查数据库、套餐配置、激活校验路径、密钥与同步状态。测试码只做格式与哈希校验，不消耗真实码。</p>
-<button id="selftestBtn" style="width:100%">开始自测</button>
+<div class="form-actions"><button id="selftestBtn" class="btn-main">开始自测</button></div>
 <div id="selftestResult" style="margin-top:12px"></div></div>
 </section>
 <section id="tab-maintenance" style="display:none">
@@ -4664,12 +4718,12 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <label class="check-row"><span class="cr-text"><span class="cr-title">过期码自动归档</span>
 <span class="cr-sub" style="display:block">默认关。开启后定时任务清理过期/作废超过 90 天的记录，审计里留痕。</span></span>
 <input type="checkbox" id="autoArchive"></label>
-<div class="row"><button id="cleanupBtn">按保留天数清理</button>
+<div class="row toolbar"><button class="danger" id="cleanupBtn">按保留天数清理</button>
 <button class="ghost" id="archiveNowBtn">立即归档过期码</button></div>
 <div id="cleanupResult" style="margin-top:12px"></div></div>
 <div class="group-title">数据导出</div>
 <div class="card">
-<div class="row"><button id="backupBtn">下载全量备份 JSON</button>
+<div class="row toolbar"><button id="backupBtn">下载全量备份 JSON</button>
 <button class="ghost" id="sysExportBtn">导出激活码 CSV</button></div>
 <p class="muted" style="margin:12px 0 0">备份含应用、套餐、激活码（只有哈希，还原不出原文）、订单与审计记录，不含任何密钥。建议定期下载一份存好。</p></div>
 </section>
@@ -4697,7 +4751,7 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <option value="admin">admin 日常运营</option>
 <option value="owner">owner 全权</option></select></div>
 </div>
-<button id="createUserBtn" style="width:100%">创建用户</button>
+<div class="form-actions"><button id="createUserBtn" class="btn-main">创建用户</button></div>
 <p class="muted" style="margin:12px 0 0">owner 全权（含用户管理）；admin 可运营激活码、订单、权益与应用；viewer 只读。初始密码请通过安全渠道告知本人，登录后在「我的账号」修改并开启两步验证。</p></div>
 <div class="group-title">全部用户</div>
 <div class="card flush"><div id="usersList"></div></div>
@@ -5173,11 +5227,14 @@ function barsHtml(days, key) {
 var modalResolve = null;
 function closeModal() {
   document.getElementById('modalScrim').classList.remove('open');
+  document.body.classList.remove('modal-open');
   if (modalResolve) { var r = modalResolve; modalResolve = null; r(false); }
 }
 function openModal(html) {
   document.getElementById('modalBox').innerHTML = html;
   document.getElementById('modalScrim').classList.add('open');
+  document.body.classList.add('modal-open');
+  document.getElementById('modalBox').scrollTop = 0;
 }
 function confirmBox(title, sub, okText) {
   return new Promise(function (resolve) {
@@ -5188,6 +5245,7 @@ function confirmBox(title, sub, okText) {
     document.getElementById('mCancel').addEventListener('click', closeModal);
     document.getElementById('mOk').addEventListener('click', function () {
       document.getElementById('modalScrim').classList.remove('open');
+      document.body.classList.remove('modal-open');
       var r = modalResolve; modalResolve = null; if (r) r(true);
     });
   });
@@ -5204,11 +5262,13 @@ function promptBox(title, label, initial, type) {
     input.focus(); input.select();
     document.getElementById('mCancel').addEventListener('click', function () {
       document.getElementById('modalScrim').classList.remove('open');
+      document.body.classList.remove('modal-open');
       resolve(null);
     });
     document.getElementById('mOk').addEventListener('click', function () {
       var v = input.value;
       document.getElementById('modalScrim').classList.remove('open');
+      document.body.classList.remove('modal-open');
       resolve(v);
     });
     input.addEventListener('keydown', function (e) {
@@ -6160,7 +6220,7 @@ function bindAccountActions(u) {
       '<div class="field"><label>验证器 6 位码</label>' +
       '<input id="totpEnableCode" inputmode="numeric" ' +
       'autocomplete="one-time-code" placeholder="输入 6 位码"></div>' +
-      '<button id="totpEnableBtn" style="width:100%">确认开启两步验证</button>';
+      '<div class="form-actions"><button id="totpEnableBtn" class="btn-main">确认开启两步验证</button></div>';
     document.getElementById('totpEnableBtn')
       .addEventListener('click', async function () {
         var btn = this;
