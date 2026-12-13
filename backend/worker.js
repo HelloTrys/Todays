@@ -112,6 +112,14 @@ function planDurationDays(env, plan) {
 const DEFAULT_APP_ID = 'todays';
 const APP_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
+// 存量码 app_id 容错：空值/大小写不一致（如迁移前生成、手工导入）
+// 一律归一到小写 slug，空值归默认应用，避免已激活码转移时
+// 被误判 code_wrong_app（App 端只显示笼统失败）。
+function rowAppId(row) {
+  const raw = typeof row?.app_id === 'string' ? row.app_id.trim().toLowerCase() : '';
+  return raw || DEFAULT_APP_ID;
+}
+
 function virtualTodaysApp(env) {
   return {
     id: DEFAULT_APP_ID, name: 'Todays', package_name: 'com.todays.app',
@@ -382,7 +390,7 @@ async function verifyToken(secret, token, env = {}) {
 function issueEntitlementToken(env, row, deviceId, plan, expiresAt, nowMs) {
   return signToken(env.TOKEN_SECRET, {
     device_id: deviceId, plan, expires_at: expiresAt, code_id: row.id,
-    app: row.app_id ?? DEFAULT_APP_ID,
+    app: rowAppId(row),
     iat: iso(nowMs), kid: env.TOKEN_KID || 'v1',
   });
 }
@@ -632,9 +640,18 @@ async function recordFailure(db, deviceId, ip, nowMs) {
   await dbRun(db, 'DELETE FROM attempts WHERE created_at <= ?', nowMs - RATE_LIMIT_WINDOW_MS);
 }
 
-async function clearDeviceFailures(db, deviceId) {
-  await dbRun(db, 'DELETE FROM attempts WHERE key = ?', `dev:${deviceId}`);
+async function clearDeviceFailures(db, deviceId, ip) {
+  // 成功后清设备与 IP 两把钥匙：同 WiFi 多台手机共用出口 IP，
+  // 只清设备会让 IP 计数残留，误锁另一台手机的正常转移。
+  await dbRun(db, 'DELETE FROM attempts WHERE key IN (?, ?)',
+    `dev:${deviceId}`, `ip:${ip}`);
 }
+
+// 只有“猜码”类失败计入限流（码不存在/订单不存在）。
+// 已激活码的转移限制、冷却、作废、过期、跨应用等是确定性
+// 业务结果，反复点也不会猜出新码，计入限流只会把正常用户
+// 锁成 rate_limited，掩盖真实原因。
+const RATE_COUNTED_ERRORS = new Set(['code_not_found', 'order_not_found']);
 
 // ---------- HTTP 辅助 ----------
 
@@ -703,7 +720,7 @@ function parseOffset(url) {
 
 async function activateCodeRow(db, env, row, deviceId, nowMs, allowTransfer, appId = DEFAULT_APP_ID) {
   if (!row) return { status: 404, body: { ok: false, error: 'code_not_found' } };
-  if ((row.app_id ?? DEFAULT_APP_ID) !== appId) {
+  if (rowAppId(row) !== appId) {
     return { status: 403, body: { ok: false, error: 'code_wrong_app', app: appId } };
   }
   if (row.status === 'revoked') {
@@ -799,12 +816,16 @@ async function handleActivateLike(request, env, nowMs, resolveRow, deviceId, all
   }
   const resolved = await resolveRow();
   if (resolved.errorResult) {
-    await recordFailure(env.DB, deviceId, ip, nowMs);
+    if (RATE_COUNTED_ERRORS.has(resolved.errorResult.body?.error)) {
+      await recordFailure(env.DB, deviceId, ip, nowMs);
+    }
     return json(resolved.errorResult.body, resolved.errorResult.status);
   }
   const result = await activateCodeRow(env.DB, env, resolved.row, deviceId, nowMs, allowTransfer, appId);
-  if (result.body.ok) await clearDeviceFailures(env.DB, deviceId);
-  else await recordFailure(env.DB, deviceId, ip, nowMs);
+  if (result.body.ok) await clearDeviceFailures(env.DB, deviceId, ip);
+  else if (RATE_COUNTED_ERRORS.has(result.body?.error)) {
+    await recordFailure(env.DB, deviceId, ip, nowMs);
+  }
   return json(result.body, result.status);
 }
 
@@ -867,7 +888,7 @@ async function handleStatus(request, env, nowMs) {
   if (errorResult) return json(errorResult.body, errorResult.status);
   const row = await getCodeById(env.DB, payload.code_id);
   if (!row) return json({ ok: false, error: 'invalid_token' }, 401);
-  if ((row.app_id ?? DEFAULT_APP_ID) !== app.id ||
+  if (rowAppId(row) !== app.id ||
       (payload.app ?? DEFAULT_APP_ID) !== app.id) {
     return json({ ok: false, error: 'code_wrong_app', app: app.id }, 403);
   }
@@ -1139,7 +1160,7 @@ async function restockCodes(env, fetchFn, nowMs, plan, codes, mode, deps, appId 
     }
     const row = await findCodeByPlaintext(env, normalized);
     if (!row) return { ok: false, error: 'code_not_found' };
-    if ((row.app_id ?? DEFAULT_APP_ID) !== appId) {
+    if (rowAppId(row) !== appId) {
       return { ok: false, error: 'code_wrong_app', app: appId };
     }
     if (row.status === 'revoked') return { ok: false, error: 'code_revoked' };
@@ -1278,7 +1299,7 @@ async function handleAdminLogin(request, env, nowMs) {
     await audit(env, 'login_failed', null, null, ip, nowMs);
     return json({ ok: false, error: 'unauthorized' }, 401);
   }
-  await clearDeviceFailures(env.DB, 'admin-login');
+  await clearDeviceFailures(env.DB, 'admin-login', ip);
   await audit(env, 'login_success', null, null, ip, nowMs);
   const token = await makeAdminSession(env, nowMs);
   const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
