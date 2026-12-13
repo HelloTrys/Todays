@@ -607,7 +607,12 @@ async function deviceLatestEntitlement(env, deviceId, appId = DEFAULT_APP_ID) {
 // 审计失败不阻断主流程（但打日志）。
 async function audit(env, action, target, detail, ip, nowMs, appId = null) {
   try {
-    if (await hasAppsTable(env)) {
+    const actor = env.__actor ?? null; // routeAdmin 按登录用户注入，见 0005
+    if (await hasTable(env, 'admin_users')) {
+      await dbRun(env.DB,
+        'INSERT INTO audit_log (action, target, detail, ip, created_at, app_id, actor) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        action, target ?? null, detail ?? null, ip ?? null, iso(nowMs), appId, actor);
+    } else if (await hasAppsTable(env)) {
       await dbRun(env.DB,
         'INSERT INTO audit_log (action, target, detail, ip, created_at, app_id) VALUES (?, ?, ?, ?, ?, ?)',
         action, target ?? null, detail ?? null, ip ?? null, iso(nowMs), appId);
@@ -1243,26 +1248,42 @@ async function handleAfdianWebhook(request, env, nowMs, fetchFn, deps) {
   return json({ ec: 200, em: '' });
 }
 
-// ---------- 管理员鉴权（Bearer ADMIN_SECRET 或签名会话 Cookie） ----------
+// ---------- 管理员鉴权（多用户 + 2FA，单口令 owner 兜底） ----------
+// 角色：owner 全权（含用户管理）；admin 日常运营；viewer 只读
+// （本人账号安全自助除外）。ADMIN_SECRET 口令/Bearer 永远是 owner，
+// 迁移 0005 前后都不锁死。会话为签名 Cookie，带 uid/role/session_version，
+// 每次请求回查用户状态与角色，停用/改密后旧会话立即失效。
+
+const ADMIN_ROLES = ['owner', 'admin', 'viewer'];
+const USERNAME_RE = /^[a-z0-9_.-]{3,32}$/;
+const PBKDF2_ITERATIONS = 100000;
 
 function adminSessionSecret(env) {
   return env.ADMIN_SESSION_SECRET || env.TOKEN_SECRET;
 }
 
-async function makeAdminSession(env, nowMs) {
+async function makeAdminSession(env, nowMs, user = null) {
   return signToken(adminSessionSecret(env), {
     typ: 'admin_session', iat: iso(nowMs), exp: nowMs + ADMIN_SESSION_MS,
+    uid: user?.id ?? null, username: user?.username ?? 'owner',
+    role: user?.role ?? 'owner', sv: user?.session_version ?? 1,
   });
+}
+
+function adminCookieHeader(request, token) {
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return `${ADMIN_COOKIE}=${token}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${ADMIN_SESSION_MS / 1000}${secure}`;
 }
 
 async function verifyAdminSession(env, token, nowMs) {
   const decoded = decodeTokenPayload(token);
-  if (!decoded) return false;
+  if (!decoded) return null;
   const { payload, body, sig } = decoded;
   if (payload.typ !== 'admin_session' || typeof payload.exp !== 'number' ||
-      payload.exp <= nowMs) return false;
+      payload.exp <= nowMs) return null;
   const expected = await hmacSign(adminSessionSecret(env), body);
-  return timingSafeEqual(expected, sig);
+  if (!timingSafeEqual(expected, sig)) return null;
+  return payload;
 }
 
 function cookieValue(request, name) {
@@ -1274,38 +1295,271 @@ function cookieValue(request, name) {
   return null;
 }
 
-// 返回 'bearer' | 'cookie' | null
-async function adminAuthKind(request, env, nowMs) {
+async function hasAdminUsersTable(env) { return hasTable(env, 'admin_users'); }
+
+// 返回 { kind, username, role, userId } 或 null
+async function adminAuth(request, env, nowMs) {
   const auth = request.headers.get('authorization') ?? '';
   const m = auth.match(/^Bearer\s+(.+)$/);
-  if (m && env.ADMIN_SECRET && timingSafeEqual(m[1], env.ADMIN_SECRET)) return 'bearer';
+  if (m && env.ADMIN_SECRET && timingSafeEqual(m[1], env.ADMIN_SECRET)) {
+    return { kind: 'bearer', username: 'owner', role: 'owner', userId: null };
+  }
   const cookie = cookieValue(request, ADMIN_COOKIE);
-  if (cookie && (await verifyAdminSession(env, cookie, nowMs))) return 'cookie';
-  return null;
+  if (!cookie) return null;
+  const payload = await verifyAdminSession(env, cookie, nowMs);
+  if (!payload) return null;
+  if (!payload.uid) {
+    // 旧版单口令会话 / 口令登录：owner 兜底
+    return { kind: 'cookie', username: 'owner', role: 'owner', userId: null };
+  }
+  if (!(await hasAdminUsersTable(env))) return null;
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', payload.uid);
+  if (!user || user.status !== 'active') return null;
+  if ((payload.sv ?? 1) !== (user.session_version ?? 1)) return null;
+  return { kind: 'cookie', username: user.username, role: user.role,
+    userId: user.id, totpEnabled: !!user.totp_enabled };
+}
+
+// 兼容旧调用：返回 'bearer' | 'cookie' | null
+async function adminAuthKind(request, env, nowMs) {
+  return (await adminAuth(request, env, nowMs))?.kind ?? null;
+}
+
+// ---------- 密码哈希（PBKDF2-SHA256 加盐） ----------
+
+async function pbkdf2(password, saltBytes, iterations) {
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations },
+    key, 256);
+  return base64UrlEncode(new Uint8Array(bits));
+}
+
+async function hashAdminPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return {
+    hash: await pbkdf2(password, salt, PBKDF2_ITERATIONS),
+    salt: base64UrlEncode(salt), iterations: PBKDF2_ITERATIONS,
+  };
+}
+
+async function verifyAdminPassword(password, user) {
+  if (typeof password !== 'string' || !user?.password_hash) return false;
+  const got = await pbkdf2(password, base64UrlDecode(user.password_salt),
+    user.password_iterations || PBKDF2_ITERATIONS);
+  return timingSafeEqual(got, user.password_hash);
+}
+
+function validAdminPassword(v) {
+  return typeof v === 'string' && v.length >= 8 && v.length <= 128;
+}
+function normalizeUsername(v) {
+  return typeof v === 'string' ? v.trim().toLowerCase() : '';
+}
+
+// ---------- TOTP（RFC 6238，SHA1/30 秒/6 位）+ 恢复码 ----------
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32Encode(bytes) {
+  let bits = 0, value = 0, out = '';
+  for (const b of bytes) {
+    value = (value << 8) | b; bits += 8;
+    while (bits >= 5) { out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(str) {
+  const clean = String(str).toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0, value = 0; const out = [];
+  for (const c of clean) {
+    value = (value << 5) | BASE32_ALPHABET.indexOf(c); bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return new Uint8Array(out);
+}
+
+async function totpCode(secretBytes, nowMs) {
+  const counter = Math.floor(nowMs / 30000);
+  const buf = new ArrayBuffer(8);
+  const view = new DataView(buf);
+  view.setUint32(0, Math.floor(counter / 4294967296));
+  view.setUint32(4, counter >>> 0);
+  const key = await crypto.subtle.importKey(
+    'raw', secretBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf));
+  const offset = sig[sig.length - 1] & 0x0f;
+  const binary = ((sig[offset] & 0x7f) << 24) | (sig[offset + 1] << 16) |
+    (sig[offset + 2] << 8) | sig[offset + 3];
+  return String(binary % 1000000).padStart(6, '0');
+}
+
+async function verifyTotp(secretBytes, code, nowMs) {
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) return false;
+  for (const drift of [-30000, 0, 30000]) {
+    if (timingSafeEqual(await totpCode(secretBytes, nowMs + drift), code.trim())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// TOTP 密钥加密：AES-GCM，密钥由现有 secret 派生，值不入日志/接口
+async function totpEncKey(env) {
+  const digest = await crypto.subtle.digest('SHA-256',
+    encoder.encode(`${adminSessionSecret(env)}:admin-totp-v1`));
+  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false,
+    ['encrypt', 'decrypt']);
+}
+async function encryptTotpSecret(env, secretBytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv }, await totpEncKey(env), secretBytes);
+  return `${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(cipher))}`;
+}
+async function decryptTotpSecret(env, stored) {
+  try {
+    const [ivPart, cipherPart] = String(stored).split('.');
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64UrlDecode(ivPart) },
+      await totpEncKey(env), base64UrlDecode(cipherPart));
+    return new Uint8Array(plain);
+  } catch { return null; }
+}
+
+function generateRecoveryCodes() {
+  const codes = [];
+  for (let i = 0; i < 8; i++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    const raw = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`);
+  }
+  return codes;
+}
+async function recoveryCodeHash(userId, code) {
+  return sha256Hex(`admin-recovery:${userId}:` +
+    String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''));
+}
+async function hashRecoveryCodes(userId, codes) {
+  const hashes = [];
+  for (const c of codes) hashes.push(await recoveryCodeHash(userId, c));
+  return JSON.stringify(hashes);
+}
+// 校验并消费恢复码（用后失效）；成功返回 true
+async function consumeRecoveryCode(env, user, code) {
+  if (typeof code !== 'string' || !user.recovery_codes_hash) return false;
+  let hashes;
+  try { hashes = JSON.parse(user.recovery_codes_hash); } catch { return false; }
+  if (!Array.isArray(hashes)) return false;
+  const got = await recoveryCodeHash(user.id, code);
+  const idx = hashes.findIndex((h) => timingSafeEqual(h, got));
+  if (idx < 0) return false;
+  hashes.splice(idx, 1);
+  await dbRun(env.DB,
+    'UPDATE admin_users SET recovery_codes_hash = ? WHERE id = ?',
+    JSON.stringify(hashes), user.id);
+  return true;
+}
+
+function publicAdminUser(u) {
+  return {
+    id: u.id, username: u.username, role: u.role, status: u.status,
+    totp_enabled: !!u.totp_enabled,
+    recovery_codes_left: (() => {
+      try { return JSON.parse(u.recovery_codes_hash || '[]').length; }
+      catch { return 0; }
+    })(),
+    created_at: u.created_at, last_login_at: u.last_login_at ?? null,
+  };
 }
 
 async function handleAdminLogin(request, env, nowMs) {
   const body = await readJsonBody(request);
-  if (!body || typeof body.secret !== 'string' || body.secret.length > 512) {
+  if (!body) return invalidRequest();
+  const ip = clientIp(request);
+
+  // 账号登录（多用户）
+  if (body.username != null || body.password != null) {
+    const username = normalizeUsername(body.username);
+    if (!USERNAME_RE.test(username) || typeof body.password !== 'string' ||
+        body.password.length > 128) return invalidRequest();
+    if (!(await hasAdminUsersTable(env))) {
+      return json({ ok: false, error: 'migration_required',
+        detail: '多用户表未建，先执行迁移 0005；或用管理员口令登录。' }, 503);
+    }
+    const limitKey = `admin-user:${username}`;
+    if (await isRateLimited(env.DB, limitKey, ip, nowMs)) {
+      await audit({ ...env, __actor: username }, 'login_rate_limited',
+        username, null, ip, nowMs);
+      return json({ ok: false, error: 'rate_limited' }, 429);
+    }
+    const user = await dbFirst(env.DB,
+      'SELECT * FROM admin_users WHERE username = ?', username);
+    const fail = async (error = 'unauthorized', status = 401) => {
+      await recordFailure(env.DB, limitKey, ip, nowMs);
+      await audit({ ...env, __actor: username }, 'login_failed',
+        username, null, ip, nowMs);
+      return json({ ok: false, error }, status);
+    };
+    if (!user || user.status !== 'active' ||
+        !(await verifyAdminPassword(body.password, user))) return fail();
+    if (user.totp_enabled) {
+      const code = typeof body.totp === 'string' ? body.totp.trim() : '';
+      const recovery = typeof body.recovery_code === 'string'
+        ? body.recovery_code.trim() : '';
+      if (!code && !recovery) {
+        return json({ ok: false, error: 'totp_required', need_totp: true }, 401);
+      }
+      let ok2fa = false;
+      if (code) {
+        const secret = await decryptTotpSecret(env, user.totp_secret_enc);
+        ok2fa = !!secret && await verifyTotp(secret, code, nowMs);
+      }
+      if (!ok2fa && recovery) {
+        ok2fa = await consumeRecoveryCode(env, user, recovery);
+        if (ok2fa) {
+          await audit({ ...env, __actor: username }, 'login_recovery_code',
+            username, '使用恢复码登录', ip, nowMs);
+        }
+      }
+      if (!ok2fa) return fail('totp_invalid');
+    }
+    await clearDeviceFailures(env.DB, limitKey, ip);
+    await dbRun(env.DB,
+      'UPDATE admin_users SET last_login_at = ? WHERE id = ?',
+      iso(nowMs), user.id);
+    await audit({ ...env, __actor: username }, 'login_success', username,
+      `role=${user.role}${user.totp_enabled ? ' 2fa=on' : ''}`, ip, nowMs);
+    const token = await makeAdminSession(env, nowMs, user);
+    return json({ ok: true, expires_at: iso(nowMs + ADMIN_SESSION_MS),
+      user: publicAdminUser(user) }, 200,
+      { 'set-cookie': adminCookieHeader(request, token) });
+  }
+
+  // 单口令登录（owner 兜底，迁移前后都可用）
+  if (typeof body.secret !== 'string' || body.secret.length > 512) {
     return invalidRequest();
   }
-  const ip = clientIp(request);
   if (await isRateLimited(env.DB, 'admin-login', ip, nowMs)) {
-    await audit(env, 'login_rate_limited', null, null, ip, nowMs);
+    await audit({ ...env, __actor: 'owner' }, 'login_rate_limited',
+      null, null, ip, nowMs);
     return json({ ok: false, error: 'rate_limited' }, 429);
   }
   if (!env.ADMIN_SECRET || !timingSafeEqual(body.secret, env.ADMIN_SECRET)) {
     await recordFailure(env.DB, 'admin-login', ip, nowMs);
-    await audit(env, 'login_failed', null, null, ip, nowMs);
+    await audit({ ...env, __actor: 'owner' }, 'login_failed',
+      null, null, ip, nowMs);
     return json({ ok: false, error: 'unauthorized' }, 401);
   }
   await clearDeviceFailures(env.DB, 'admin-login', ip);
-  await audit(env, 'login_success', null, null, ip, nowMs);
+  await audit({ ...env, __actor: 'owner' }, 'login_success',
+    null, '口令登录（owner）', ip, nowMs);
   const token = await makeAdminSession(env, nowMs);
-  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
-  return json({ ok: true, expires_at: iso(nowMs + ADMIN_SESSION_MS) }, 200, {
-    'set-cookie': `${ADMIN_COOKIE}=${token}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${ADMIN_SESSION_MS / 1000}${secure}`,
-  });
+  return json({ ok: true, expires_at: iso(nowMs + ADMIN_SESSION_MS),
+    user: { username: 'owner', role: 'owner' } }, 200,
+    { 'set-cookie': adminCookieHeader(request, token) });
 }
 
 async function handleAdminLogout(request, env, nowMs) {
@@ -1314,6 +1568,314 @@ async function handleAdminLogout(request, env, nowMs) {
   return json({ ok: true }, 200, {
     'set-cookie': `${ADMIN_COOKIE}=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
   });
+}
+
+// ---------- 用户管理（owner）与本人账号安全 ----------
+
+async function countActiveOwners(env, excludeId = null) {
+  const row = await dbFirst(env.DB,
+    `SELECT COUNT(*) AS n FROM admin_users
+     WHERE role = 'owner' AND status = 'active' AND id != ?`,
+    excludeId ?? '');
+  return row?.n ?? 0;
+}
+
+async function handleAdminUsersList(env) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: true, migrated: false, users: [],
+      detail: '多用户表未建，先执行迁移 0005。' });
+  }
+  const rows = await dbAll(env.DB,
+    'SELECT * FROM admin_users ORDER BY created_at ASC, username ASC');
+  return json({ ok: true, migrated: true, users: rows.map(publicAdminUser) });
+}
+
+async function handleAdminUserCreate(request, env, nowMs) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: false, error: 'migration_required' }, 503);
+  }
+  const body = await readJsonBody(request);
+  const username = normalizeUsername(body?.username);
+  if (!body || !USERNAME_RE.test(username) ||
+      !validAdminPassword(body.password) ||
+      !ADMIN_ROLES.includes(body.role)) return invalidRequest();
+  const existed = await dbFirst(env.DB,
+    'SELECT id FROM admin_users WHERE username = ?', username);
+  if (existed) return json({ ok: false, error: 'username_taken' }, 409);
+  const pw = await hashAdminPassword(body.password);
+  const id = crypto.randomUUID();
+  await dbRun(env.DB,
+    `INSERT INTO admin_users (id, username, password_hash, password_salt,
+       password_iterations, role, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`,
+    id, username, pw.hash, pw.salt, pw.iterations, body.role, iso(nowMs));
+  await audit(env, 'user_create', username, `role=${body.role}`,
+    clientIp(request), nowMs);
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', id);
+  return json({ ok: true, user: publicAdminUser(user) });
+}
+
+async function handleAdminUserUpdate(request, env, nowMs, auth) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: false, error: 'migration_required' }, 503);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body.id !== 'string') return invalidRequest();
+  if (body.role != null && !ADMIN_ROLES.includes(body.role)) return invalidRequest();
+  if (body.status != null && !['active', 'disabled'].includes(body.status)) {
+    return invalidRequest();
+  }
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', body.id);
+  if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
+  const nextRole = body.role ?? user.role;
+  const nextStatus = body.status ?? user.status;
+  const losesOwner = user.role === 'owner' && user.status === 'active' &&
+    (nextRole !== 'owner' || nextStatus !== 'active');
+  if (losesOwner && (await countActiveOwners(env, user.id)) === 0) {
+    return json({ ok: false, error: 'last_owner',
+      detail: '不能降级或停用最后一个 owner。' }, 409);
+  }
+  await dbRun(env.DB,
+    `UPDATE admin_users SET role = ?, status = ?, updated_at = ?,
+       session_version = session_version + 1 WHERE id = ?`,
+    nextRole, nextStatus, iso(nowMs), user.id);
+  await audit(env, 'user_update', user.username,
+    `role=${user.role}->${nextRole} status=${user.status}->${nextStatus}`,
+    clientIp(request), nowMs);
+  const fresh = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', user.id);
+  return json({ ok: true, user: publicAdminUser(fresh) });
+}
+
+async function handleAdminUserResetPassword(request, env, nowMs) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: false, error: 'migration_required' }, 503);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body.id !== 'string' ||
+      !validAdminPassword(body.password)) return invalidRequest();
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', body.id);
+  if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
+  const pw = await hashAdminPassword(body.password);
+  await dbRun(env.DB,
+    `UPDATE admin_users SET password_hash = ?, password_salt = ?,
+       password_iterations = ?, updated_at = ?,
+       session_version = session_version + 1 WHERE id = ?`,
+    pw.hash, pw.salt, pw.iterations, iso(nowMs), user.id);
+  await audit(env, 'user_reset_password', user.username, null,
+    clientIp(request), nowMs);
+  return json({ ok: true });
+}
+
+async function handleAdminUserReset2fa(request, env, nowMs) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: false, error: 'migration_required' }, 503);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body.id !== 'string') return invalidRequest();
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', body.id);
+  if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
+  await dbRun(env.DB,
+    `UPDATE admin_users SET totp_secret_enc = NULL, totp_pending_enc = NULL,
+       totp_enabled = 0, recovery_codes_hash = NULL, updated_at = ?,
+       session_version = session_version + 1 WHERE id = ?`,
+    iso(nowMs), user.id);
+  await audit(env, 'user_reset_2fa', user.username, null,
+    clientIp(request), nowMs);
+  return json({ ok: true });
+}
+
+
+async function handleAdminUserRename(request, env, nowMs) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: false, error: 'migration_required' }, 503);
+  }
+  const body = await readJsonBody(request);
+  const username = normalizeUsername(body?.username);
+  if (!body || typeof body.id !== 'string' ||
+      !USERNAME_RE.test(username)) return invalidRequest();
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', body.id);
+  if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
+  const taken = await dbFirst(env.DB,
+    'SELECT id FROM admin_users WHERE username = ? AND id != ?',
+    username, user.id);
+  if (taken) return json({ ok: false, error: 'username_taken' }, 409);
+  await dbRun(env.DB,
+    `UPDATE admin_users SET username = ?, updated_at = ?,
+       session_version = session_version + 1 WHERE id = ?`,
+    username, iso(nowMs), user.id);
+  await audit(env, 'user_rename', user.username,
+    `username=${user.username}->${username}`, clientIp(request), nowMs);
+  const fresh = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', user.id);
+  return json({ ok: true, user: publicAdminUser(fresh) });
+}
+
+async function handleAdminUserDelete(request, env, nowMs, auth) {
+  if (!(await hasAdminUsersTable(env))) {
+    return json({ ok: false, error: 'migration_required' }, 503);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body.id !== 'string') return invalidRequest();
+  const user = await dbFirst(env.DB,
+    'SELECT * FROM admin_users WHERE id = ?', body.id);
+  if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
+  if (auth.userId && auth.userId === user.id) {
+    return json({ ok: false, error: 'cannot_delete_self' }, 409);
+  }
+  if (user.role === 'owner' && user.status === 'active' &&
+      (await countActiveOwners(env, user.id)) === 0) {
+    return json({ ok: false, error: 'last_owner',
+      detail: '不能删除最后一个 owner。' }, 409);
+  }
+  await dbRun(env.DB, 'DELETE FROM admin_users WHERE id = ?', user.id);
+  await audit(env, 'user_delete', user.username, `role=${user.role}`,
+    clientIp(request), nowMs);
+  return json({ ok: true });
+}
+
+async function currentAdminUser(env, auth) {
+  if (!auth.userId || !(await hasAdminUsersTable(env))) return null;
+  return dbFirst(env.DB, 'SELECT * FROM admin_users WHERE id = ?', auth.userId);
+}
+
+async function handleAdminAccount(request, env, nowMs, auth, action) {
+  const migrated = await hasAdminUsersTable(env);
+  if (action === 'get') {
+    const user = await currentAdminUser(env, auth);
+    return json({ ok: true, migrated,
+      user: user ? publicAdminUser(user)
+        : { username: auth.username, role: auth.role, totp_enabled: false,
+            fallback: true } });
+  }
+  const user = await currentAdminUser(env, auth);
+  if (!user) {
+    return json({ ok: false, error: 'account_required',
+      detail: '口令登录没有账号，先建用户并用账号登录再设置。' }, 409);
+  }
+  const body = await readJsonBody(request);
+  if (!body) return invalidRequest();
+
+  if (action === 'username') {
+    const username = normalizeUsername(body.username);
+    if (!USERNAME_RE.test(username) ||
+        !(await verifyAdminPassword(body.password, user))) {
+      return json({ ok: false, error: 'unauthorized' }, 401);
+    }
+    const taken = await dbFirst(env.DB,
+      'SELECT id FROM admin_users WHERE username = ? AND id != ?',
+      username, user.id);
+    if (taken) return json({ ok: false, error: 'username_taken' }, 409);
+    await dbRun(env.DB,
+      `UPDATE admin_users SET username = ?, updated_at = ?,
+         session_version = session_version + 1 WHERE id = ?`,
+      username, iso(nowMs), user.id);
+    await audit(env, 'account_username_change', user.username,
+      `username=${user.username}->${username}`, clientIp(request), nowMs);
+    const fresh = await dbFirst(env.DB,
+      'SELECT * FROM admin_users WHERE id = ?', user.id);
+    const token = await makeAdminSession(env, nowMs, fresh);
+    return json({ ok: true, user: publicAdminUser(fresh) }, 200,
+      { 'set-cookie': adminCookieHeader(request, token) });
+  }
+
+  if (action === 'password') {
+    if (!validAdminPassword(body.new_password) ||
+        !(await verifyAdminPassword(body.current_password, user))) {
+      return json({ ok: false, error: 'unauthorized' }, 401);
+    }
+    const pw = await hashAdminPassword(body.new_password);
+    await dbRun(env.DB,
+      `UPDATE admin_users SET password_hash = ?, password_salt = ?,
+         password_iterations = ?, updated_at = ?,
+         session_version = session_version + 1 WHERE id = ?`,
+      pw.hash, pw.salt, pw.iterations, iso(nowMs), user.id);
+    await audit(env, 'account_password_change', user.username, null,
+      clientIp(request), nowMs);
+    const fresh = await dbFirst(env.DB,
+      'SELECT * FROM admin_users WHERE id = ?', user.id);
+    const token = await makeAdminSession(env, nowMs, fresh);
+    return json({ ok: true }, 200,
+      { 'set-cookie': adminCookieHeader(request, token) });
+  }
+
+  if (action === 'totp-setup') {
+    if (user.totp_enabled) {
+      return json({ ok: false, error: 'totp_already_enabled' }, 409);
+    }
+    const secretBytes = crypto.getRandomValues(new Uint8Array(20));
+    const secret = base32Encode(secretBytes);
+    await dbRun(env.DB,
+      'UPDATE admin_users SET totp_pending_enc = ?, updated_at = ? WHERE id = ?',
+      await encryptTotpSecret(env, secretBytes), iso(nowMs), user.id);
+    await audit(env, 'account_totp_setup', user.username, null,
+      clientIp(request), nowMs);
+    const label = encodeURIComponent(`授权后台:${user.username}`);
+    return json({ ok: true, secret,
+      otpauth_url: `otpauth://totp/${label}?secret=${secret}` +
+        '&issuer=' + encodeURIComponent('授权后台') +
+        '&algorithm=SHA1&digits=6&period=30' });
+  }
+
+  if (action === 'totp-enable') {
+    if (!user.totp_pending_enc) {
+      return json({ ok: false, error: 'totp_not_pending' }, 409);
+    }
+    const secret = await decryptTotpSecret(env, user.totp_pending_enc);
+    if (!secret || !(await verifyTotp(secret, body.code, nowMs))) {
+      return json({ ok: false, error: 'totp_invalid' }, 401);
+    }
+    const recoveryCodes = generateRecoveryCodes();
+    await dbRun(env.DB,
+      `UPDATE admin_users SET totp_secret_enc = totp_pending_enc,
+         totp_pending_enc = NULL, totp_enabled = 1,
+         recovery_codes_hash = ?, updated_at = ? WHERE id = ?`,
+      await hashRecoveryCodes(user.id, recoveryCodes), iso(nowMs), user.id);
+    await audit(env, 'account_totp_enable', user.username, null,
+      clientIp(request), nowMs);
+    return json({ ok: true, recovery_codes: recoveryCodes });
+  }
+
+  if (action === 'totp-disable' || action === 'recovery-regenerate') {
+    if (!(await verifyAdminPassword(body.password, user))) {
+      return json({ ok: false, error: 'unauthorized' }, 401);
+    }
+    if (user.totp_enabled) {
+      const secret = await decryptTotpSecret(env, user.totp_secret_enc);
+      const codeOk = !!secret && await verifyTotp(secret, body.code, nowMs);
+      const recoveryOk = !codeOk && body.recovery_code
+        ? await consumeRecoveryCode(env, user, body.recovery_code) : false;
+      if (!codeOk && !recoveryOk) {
+        return json({ ok: false, error: 'totp_invalid' }, 401);
+      }
+    }
+    if (action === 'totp-disable') {
+      await dbRun(env.DB,
+        `UPDATE admin_users SET totp_secret_enc = NULL,
+           totp_pending_enc = NULL, totp_enabled = 0,
+           recovery_codes_hash = NULL, updated_at = ? WHERE id = ?`,
+        iso(nowMs), user.id);
+      await audit(env, 'account_totp_disable', user.username, null,
+        clientIp(request), nowMs);
+      return json({ ok: true });
+    }
+    if (!user.totp_enabled) {
+      return json({ ok: false, error: 'totp_not_enabled' }, 409);
+    }
+    const recoveryCodes = generateRecoveryCodes();
+    await dbRun(env.DB,
+      'UPDATE admin_users SET recovery_codes_hash = ?, updated_at = ? WHERE id = ?',
+      await hashRecoveryCodes(user.id, recoveryCodes), iso(nowMs), user.id);
+    await audit(env, 'account_recovery_regenerate', user.username, null,
+      clientIp(request), nowMs);
+    return json({ ok: true, recovery_codes: recoveryCodes });
+  }
+  return json({ ok: false, error: 'not_found' }, 404);
 }
 
 // ---------- 管理员：应用管理（多软件合集） ----------
@@ -2464,6 +3026,7 @@ async function handleAdminAudit(request, env) {
   const appFilter = await adminAppFilter(env, url);
   if (appFilter.errorResult) return json(appFilter.errorResult.body, appFilter.errorResult.status);
   const migrated = await hasAppsTable(env);
+  const usersMigrated = await hasAdminUsersTable(env);
   const where = [];
   const params = [];
   if (appFilter.appId && migrated) { where.push('app_id = ?'); params.push(appFilter.appId); }
@@ -2475,7 +3038,7 @@ async function handleAdminAudit(request, env) {
     params.push(`%${q}%`, `%${q}%`, `%${q}%`);
   }
   const rows = await dbAll(env.DB,
-    `SELECT id, action, target, detail, ip, created_at${migrated ? ', app_id' : ''}
+    `SELECT id, action, target, detail, ip, created_at${migrated ? ', app_id' : ''}${usersMigrated ? ', actor' : ''}
      FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
      ORDER BY id DESC LIMIT ? OFFSET ?`,
     ...params, parseLimit(url), parseOffset(url));
@@ -2803,6 +3366,8 @@ async function handleAdminSelftest(request, env, nowMs) {
     parts.push(await hasAppsTable(env) ? '多应用表已建' : '多应用表未建（执行 0003）');
     parts.push(await hasColumn(env, 'codes', 'note')
       ? '备注/撤销表已建' : '备注/撤销未迁移（执行 0004）');
+    parts.push(await hasAdminUsersTable(env)
+      ? '多用户/2FA 表已建' : '多用户未迁移（执行 0005，口令登录仍可用）');
     return parts.join('；');
   });
   const ok = checks.every((c) => c.ok);
@@ -2872,27 +3437,41 @@ async function handleAdminImportCodes(request, env, nowMs) {
     invalid: invalid.length, invalid_lines: invalid.slice(0, 20) });
 }
 
-async function handleAdminLoginHistory(request, env, nowMs) {
+async function handleAdminLoginHistory(request, env, nowMs, auth) {
   const migrated = await hasAppsTable(env);
+  const usersMigrated = await hasAdminUsersTable(env);
   const rows = await dbAll(env.DB,
-    `SELECT action, ip, created_at${migrated ? ', app_id' : ''} FROM audit_log
-     WHERE action IN ('login_success', 'login_failed', 'login_rate_limited', 'logout')
+    `SELECT action, ip, created_at${migrated ? ', app_id' : ''}${usersMigrated ? ', actor' : ''}
+     FROM audit_log
+     WHERE action IN ('login_success', 'login_failed', 'login_rate_limited',
+       'login_recovery_code', 'logout')
      ORDER BY id DESC LIMIT 50`);
   const failRow = await dbFirst(env.DB,
     `SELECT COUNT(*) AS n FROM attempts
      WHERE key LIKE 'ip:%' AND created_at > ?`,
     nowMs - RATE_LIMIT_WINDOW_MS);
   const recentFails = failRow?.n ?? 0;
-  return json({ ok: true,
+  let users2fa = [];
+  if (usersMigrated) {
+    const all = await dbAll(env.DB,
+      'SELECT * FROM admin_users ORDER BY created_at ASC, username ASC');
+    const visible = auth?.role === 'owner' ? all
+      : all.filter((u) => u.id === auth?.userId);
+    users2fa = visible.map((u) => ({ username: u.username, role: u.role,
+      status: u.status, totp_enabled: !!u.totp_enabled,
+      last_login_at: u.last_login_at ?? null }));
+  }
+  return json({ ok: true, migrated: usersMigrated, users_2fa: users2fa,
     history: rows.map((r) => ({ action: r.action, ip: r.ip,
-      created_at: r.created_at,
+      actor: r.actor ?? null, created_at: r.created_at,
       result: r.action === 'login_success' ? '成功'
+        : r.action === 'login_recovery_code' ? '恢复码登录'
         : r.action === 'logout' ? '退出'
         : r.action === 'login_rate_limited' ? '被锁定拦截' : '失败' })),
     lock: { window_minutes: RATE_LIMIT_WINDOW_MS / 60000,
       max_failures: RATE_LIMIT_MAX_FAILURES,
       recent_ip_failures: recentFails,
-      note: '同一 IP 或设备 10 分钟内失败 10 次后锁定，锁定期内正确口令也会被拒。' } });
+      note: '同一 IP 或账号 10 分钟内失败 10 次后锁定，锁定期内正确凭据也会被拒。' } });
 }
 
 async function handleAdminSyncLog(request, env, nowMs) {
@@ -3572,31 +4151,81 @@ ${ADMIN_THEME_HEAD}
 <title>授权后台 · 登录</title><style>${ADMIN_CSS}</style></head><body>
 <main class="login-wrap"><div class="card"><div class="login-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div><h2>授权后台</h2>
 <p class="login-sub">管理员登录</p>
+<div class="seg" id="loginSeg" style="margin-bottom:16px">
+<button type="button" data-mode="secret" class="on">口令登录</button>
+<button type="button" data-mode="account">账号登录</button></div>
+<div id="secretFields">
 <label>管理员口令</label>
 <input id="secret" type="password" autocomplete="current-password" placeholder="输入管理员口令">
+</div>
+<div id="accountFields" style="display:none">
+<label>用户名</label>
+<input id="username" autocomplete="username" placeholder="输入用户名">
+<label>密码</label>
+<input id="password" type="password" autocomplete="current-password" placeholder="输入密码">
+<div id="totpFields" style="display:none">
+<label>两步验证</label>
+<input id="totp" inputmode="numeric" autocomplete="one-time-code" placeholder="验证器 6 位码，或恢复码">
+</div>
+</div>
 <div id="err" class="bad" style="display:none"></div>
 <button id="loginBtn" style="width:100%">登录</button>
-<p class="login-note">登录状态保持 12 小时。</p>
+<p class="login-note">登录状态保持 12 小时。口令登录为 owner 兜底；账号开启两步验证后需输入验证器动态码。</p>
 </div></main>
 <script>
+var loginMode = 'secret';
+document.querySelectorAll('#loginSeg button').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    loginMode = btn.getAttribute('data-mode');
+    document.querySelectorAll('#loginSeg button').forEach(function (b) {
+      b.classList.toggle('on', b === btn);
+    });
+    document.getElementById('secretFields').style.display =
+      loginMode === 'secret' ? '' : 'none';
+    document.getElementById('accountFields').style.display =
+      loginMode === 'account' ? '' : 'none';
+  });
+});
 document.getElementById('loginBtn').addEventListener('click', async function () {
   var btn = this;
   if (btn.disabled) return;
-  var secret = document.getElementById('secret').value;
   var err = document.getElementById('err');
   err.style.display = 'none';
+  var body;
+  if (loginMode === 'secret') {
+    body = { secret: document.getElementById('secret').value };
+  } else {
+    body = { username: document.getElementById('username').value.trim(),
+      password: document.getElementById('password').value };
+    var code = document.getElementById('totp').value.trim();
+    if (code) {
+      if (/^\\d{6}$/.test(code)) body.totp = code;
+      else body.recovery_code = code;
+    }
+  }
   btn.disabled = true; btn.setAttribute('aria-busy', 'true');
   btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span>登录中…';
   try {
     var resp = await fetch('/admin/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-admin-request': '1' },
-      body: JSON.stringify({ secret: secret })
+      body: JSON.stringify(body)
     });
     var data = await resp.json();
     if (resp.ok && data.ok) { location.reload(); return; }
-    err.textContent = data.error === 'rate_limited'
-      ? '失败次数过多，已锁定，请 10 分钟后再试。' : '口令不正确。';
+    if (data.error === 'totp_required') {
+      document.getElementById('totpFields').style.display = '';
+      err.textContent = '该账号已开启两步验证，请输入验证器 6 位码（或恢复码）后再次登录。';
+      document.getElementById('totp').focus();
+    } else {
+      err.textContent = data.error === 'rate_limited'
+        ? '失败次数过多，已锁定，请 10 分钟后再试。'
+        : data.error === 'totp_invalid' ? '两步验证码不正确。'
+        : data.error === 'migration_required'
+          ? '多用户表未建，先执行迁移 0005；或用口令登录。'
+          : loginMode === 'account' ? '用户名或密码不正确，或账号已停用。'
+          : '口令不正确。';
+    }
     err.style.display = 'block';
   } catch (e) {
     err.textContent = '网络错误，请重试。';
@@ -3605,8 +4234,10 @@ document.getElementById('loginBtn').addEventListener('click', async function () 
   btn.disabled = false; btn.removeAttribute('aria-busy');
   btn.textContent = '登录';
 });
-document.getElementById('secret').addEventListener('keydown', function (e) {
-  if (e.key === 'Enter') document.getElementById('loginBtn').click();
+['secret', 'username', 'password', 'totp'].forEach(function (id) {
+  document.getElementById(id).addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') document.getElementById('loginBtn').click();
+  });
 });
 </script></body></html>`;
 }
@@ -3633,7 +4264,7 @@ ${ADMIN_THEME_HEAD}
 <select id="appSwitch" style="display:none" aria-hidden="true">
 <option value="all">全部应用</option></select>
 </div>
-<nav class="tabs side-nav"><button type="button" class="side-group-toggle" data-group="overview" aria-expanded="true"><span>概览</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="overview"><button data-tab="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>仪表盘</button><button data-tab="dash" data-anchor="dashAlerts" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>待处理</button></div><button type="button" class="side-group-toggle" data-group="license" aria-expanded="true"><span>授权</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="license"><button data-tab="codes" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 4l3 3M14 7l3 3"/></svg>激活码</button><button data-tab="ent" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>权益</button><button data-tab="devices" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>设备</button></div><button type="button" class="side-group-toggle" data-group="trade" aria-expanded="true"><span>交易</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="trade"><button data-tab="orders" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path d="M9 8h6M9 12h6"/></svg>订单</button><button data-tab="reports" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>报表</button><button data-tab="sync" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>爱发电同步</button></div><button type="button" class="side-group-toggle" data-group="apps" aria-expanded="true"><span>应用</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="apps"><button data-tab="apps" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>应用管理</button><button data-tab="apps" data-anchor="appAnnouncement" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l14-6v14L3 13z"/><path d="M7 13v6"/></svg>公告与版本</button></div><button type="button" class="side-group-toggle" data-group="system" aria-expanded="true"><span>系统</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="system"><button data-tab="system" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/></svg>系统状态</button><button data-tab="audit" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>审计日志</button><button data-tab="security" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>登录安全</button><button data-tab="sync" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>同步日志</button><button data-tab="selftest" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>接口自测</button><button data-tab="maintenance" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>备份与清理</button><button data-tab="appearance" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>外观设置</button></div></nav>
+<nav class="tabs side-nav"><button type="button" class="side-group-toggle" data-group="overview" aria-expanded="true"><span>概览</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="overview"><button data-tab="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>仪表盘</button><button data-tab="dash" data-anchor="dashAlerts" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>待处理</button></div><button type="button" class="side-group-toggle" data-group="license" aria-expanded="true"><span>授权</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="license"><button data-tab="codes" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 4l3 3M14 7l3 3"/></svg>激活码</button><button data-tab="ent" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>权益</button><button data-tab="devices" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>设备</button></div><button type="button" class="side-group-toggle" data-group="trade" aria-expanded="true"><span>交易</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="trade"><button data-tab="orders" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path d="M9 8h6M9 12h6"/></svg>订单</button><button data-tab="reports" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>报表</button><button data-tab="sync" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>爱发电同步</button></div><button type="button" class="side-group-toggle" data-group="apps" aria-expanded="true"><span>应用</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="apps"><button data-tab="apps" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>应用管理</button><button data-tab="apps" data-anchor="appAnnouncement" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l14-6v14L3 13z"/><path d="M7 13v6"/></svg>公告与版本</button></div><button type="button" class="side-group-toggle" data-group="system" aria-expanded="true"><span>系统</span><span class="sg-chev">▾</span></button><div class="side-items" data-group-items="system"><button data-tab="system" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/></svg>系统状态</button><button data-tab="audit" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>审计日志</button><button data-tab="security" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>登录安全</button><button data-tab="users" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5.5a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.5 2.2 2.5 4.6"/></svg>用户管理</button><button data-tab="sync" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>同步日志</button><button data-tab="selftest" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>接口自测</button><button data-tab="maintenance" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>备份与清理</button><button data-tab="appearance" class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>外观设置</button></div></nav>
 <div class="sidebar-foot"><button id="logoutBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>退出登录</button></div>
 </aside>
 <div class="scrim" id="sidebarScrim"></div>
@@ -3646,6 +4277,7 @@ ${ADMIN_THEME_HEAD}
 <select id="themeSel" aria-label="外观" style="width:auto">
 <option value="system">跟随系统</option><option value="light">浅色</option>
 <option value="dark">深色</option></select>
+<span class="muted" id="meInfo" style="font-size:13px;white-space:nowrap"></span>
 <button class="ghost small" id="logoutBtnTop">退出登录</button>
 </div></header>
 <main>
@@ -3891,6 +4523,29 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <select id="themeSelPage"><option value="system">跟随系统</option>
 <option value="light">浅色</option><option value="dark">深色</option></select></div>
 <p class="muted" style="margin:12px 0 0">选择会保存在本机浏览器。快捷键：按 / 聚焦搜索，按 g 再按字母切页（d 仪表盘、c 激活码、o 订单、e 权益、v 设备、a 应用、l 审计、s 系统）。</p></div>
+</section>
+<section id="tab-users" style="display:none">
+<div class="group-title">我的账号</div>
+<div class="card"><div id="accountInfo"></div>
+<div id="accountActions"></div>
+<div id="accountResult" style="margin-top:12px"></div></div>
+<div id="usersManage">
+<div class="group-title">新建用户</div>
+<div class="card"><div class="fields fields-3">
+<div class="field"><label>用户名（小写字母/数字/._-，3–32 位）</label>
+<input id="newUsername" placeholder="example" autocomplete="off"></div>
+<div class="field"><label>初始密码（至少 8 位）</label>
+<input id="newUserPassword" type="password" autocomplete="new-password"></div>
+<div class="field"><label>角色</label><select id="newUserRole">
+<option value="viewer">viewer 只读</option>
+<option value="admin">admin 日常运营</option>
+<option value="owner">owner 全权</option></select></div>
+</div>
+<button id="createUserBtn" style="width:100%">创建用户</button>
+<p class="muted" style="margin:12px 0 0">owner 全权（含用户管理）；admin 可运营激活码、订单、权益与应用；viewer 只读。初始密码请通过安全渠道告知本人，登录后在「我的账号」修改并开启两步验证。</p></div>
+<div class="group-title">全部用户</div>
+<div class="card flush"><div id="usersList"></div></div>
+</div>
 </section>
 <section id="tab-system" style="display:none">
 <div class="group-title">运行状态</div>
@@ -4213,7 +4868,7 @@ function appsSkeleton() {
 function auditSkeleton() {
   document.getElementById('auditList').innerHTML =
     '<span class="sr-only" role="status">正在加载审计记录…</span>' +
-    skelTable(['操作', '应用', '详情', '时间'], 8);
+    skelTable(['操作', '操作人', '应用', '详情', '时间'], 8);
 }
 function systemSkeleton() {
   document.getElementById('systemInfo').innerHTML =
@@ -4299,7 +4954,7 @@ document.addEventListener('click', function (e) {
   var name = btn.getAttribute('data-retry');
   var loaders = { loadDash: loadDash, loadCodes: loadCodes,
     loadOrders: loadOrders, loadApps: loadApps, loadAudit: loadAudit,
-    loadSystem: loadSystem,
+    loadSystem: loadSystem, loadUsers: loadUsers,
     loadEnt: function () {
       return window._entFilter ? loadEntList(window._entFilter)
         : document.getElementById('entBtn').click();
@@ -4317,7 +4972,16 @@ var ACT_NAMES = { generate: '生成激活码', revoke: '作废激活码',
   logout: '退出登录', undo: '撤销操作', import_codes: '导入激活码',
   renewal_code: '生成续费码', monthly_report: '导出月报',
   selftest: '接口自测', cleanup_audit: '清理审计日志',
-  archive_expired: '归档过期码', setting_auto_archive: '自动归档设置' };
+  archive_expired: '归档过期码', setting_auto_archive: '自动归档设置',
+  user_create: '新建用户', user_update: '修改用户',
+  user_reset_password: '重置用户密码', user_reset_2fa: '重置用户两步验证',
+  user_delete: '删除用户', user_rename: '修改用户名',
+  account_username_change: '修改本人用户名', login_recovery_code: '恢复码登录',
+  account_password_change: '修改本人密码',
+  account_totp_setup: '开始设置两步验证',
+  account_totp_enable: '开启两步验证',
+  account_totp_disable: '关闭两步验证',
+  account_recovery_regenerate: '重新生成恢复码' };
 function statusTag(c) {
   var map = { unused: ['未激活', 'orange'], used: ['已激活', 'green'],
     expired: ['已过期', 'gray'], expired_unused: ['未用已过期', 'gray'],
@@ -4369,6 +5033,30 @@ function confirmBox(title, sub, okText) {
     document.getElementById('mOk').addEventListener('click', function () {
       document.getElementById('modalScrim').classList.remove('open');
       var r = modalResolve; modalResolve = null; if (r) r(true);
+    });
+  });
+}
+function promptBox(title, label, initial, type) {
+  return new Promise(function (resolve) {
+    openModal('<h3>' + esc(title) + '</h3>' +
+      '<div class="field"><label>' + esc(label) + '</label>' +
+      '<input id="mInput" type="' + (type || 'text') + '" value="' +
+      esc(initial || '') + '" autocomplete="off"></div>' +
+      '<div class="modal-actions"><button class="ghost" id="mCancel">取消</button>' +
+      '<button id="mOk">确认</button></div>');
+    var input = document.getElementById('mInput');
+    input.focus(); input.select();
+    document.getElementById('mCancel').addEventListener('click', function () {
+      document.getElementById('modalScrim').classList.remove('open');
+      resolve(null);
+    });
+    document.getElementById('mOk').addEventListener('click', function () {
+      var v = input.value;
+      document.getElementById('modalScrim').classList.remove('open');
+      resolve(v);
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') document.getElementById('mOk').click();
     });
   });
 }
@@ -4617,14 +5305,22 @@ async function loadDevices() {
 async function loadSystemExtras() {
   try {
     var lh = await api('/admin/login-history');
+    var twoFa = (lh.data.users_2fa || []).map(function (u) {
+      return esc(u.username) + '（' + esc(u.role) + '，两步验证' +
+        (u.totp_enabled ? '已开启' : '未开启') + '）';
+    }).join('、');
     document.getElementById('loginHistory').innerHTML =
       '<p class="count-line">登录安全 · ' + esc(lh.data.lock.note) +
-      ' 近 10 分钟失败尝试 ' + lh.data.lock.recent_ip_failures + ' 次。</p>' +
+      ' 近 10 分钟失败尝试 ' + lh.data.lock.recent_ip_failures + ' 次。' +
+      (lh.data.migrated
+        ? (twoFa ? ' 账号两步验证：' + twoFa + '。' : '')
+        : ' 多用户表未建，先执行迁移 0005。') + '</p>' +
       (lh.data.history.length
         ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>结果</th>' +
-          '<th>IP</th><th>时间</th></tr></thead><tbody>' +
+          '<th>用户</th><th>IP</th><th>时间</th></tr></thead><tbody>' +
           lh.data.history.map(function (h) {
-            return '<tr><td>' + esc(h.result) + '</td><td class="mono">' +
+            return '<tr><td>' + esc(h.result) + '</td><td>' +
+              esc(h.actor || '-') + '</td><td class="mono">' +
               esc(h.ip || '-') + '</td><td>' + fmtTime(h.created_at) +
               '</td></tr>';
           }).join('') + '</tbody></table></div>'
@@ -5126,16 +5822,325 @@ async function loadAuditInner() {
     });
   }
   document.getElementById('auditList').innerHTML = r.data.audit.length
-    ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>操作</th><th>应用</th>' +
+    ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>操作</th><th>操作人</th><th>应用</th>' +
       '<th>详情</th><th>时间</th></tr></thead><tbody>' +
       r.data.audit.map(function (a) {
         return '<tr><td>' + esc(ACT_NAMES[a.action] || a.action) + '</td>' +
+          '<td>' + esc(a.actor || '-') + '</td>' +
           '<td>' + esc(a.app_id || a.target || '-') + '</td>' +
           '<td>' + esc(a.detail || a.target || '-') + '</td>' +
           '<td>' + fmtTime(a.created_at) + '</td></tr>';
       }).join('') + '</tbody></table></div>'
     : emptyBox('暂无审计记录。');
 }
+var meCache = null;
+async function loadMe() {
+  try {
+    var r = await api('/admin/api/me');
+    meCache = r.data;
+    document.getElementById('meInfo').textContent =
+      r.data.username + ' · ' + r.data.role;
+  } catch (e) {}
+  return meCache;
+}
+function roleName(r) {
+  return { owner: 'owner 全权', admin: 'admin 运营',
+    viewer: 'viewer 只读' }[r] || r;
+}
+function usersSkeleton() {
+  document.getElementById('usersList').innerHTML =
+    '<span class="sr-only" role="status">正在加载用户…</span>' +
+    skelTable(['用户名', '角色', '状态', '两步验证', '最近登录', ''], 4, true);
+  document.getElementById('accountInfo').innerHTML = skelSrows(2);
+}
+async function loadUsersInner() {
+  var me = meCache || await loadMe();
+  var acc = await api('/admin/account');
+  var u = acc.data.user || {};
+  var isAccount = !u.fallback;
+  document.getElementById('accountInfo').innerHTML =
+    '<p class="count-line" style="padding-left:0">当前登录：' +
+    esc(u.username || '-') + ' · ' + esc(roleName(u.role)) +
+    (isAccount
+      ? ' · 两步验证' + (u.totp_enabled ? '已开启' : '未开启') +
+        (u.totp_enabled
+          ? ' · 剩余恢复码 ' + (u.recovery_codes_left || 0) + ' 个' : '')
+      : ' · 口令登录（owner 兜底）') + '</p>' +
+    (!acc.data.migrated
+      ? '<div class="warn">多用户表未建，先执行迁移 0005 后才能建账号与开启两步验证；口令登录不受影响。</div>'
+      : !isAccount
+        ? '<p class="muted" style="margin:0">先在下方建一个 owner 账号，退出后用账号登录，再回来改密码、开启两步验证。</p>'
+        : '');
+  document.getElementById('accountActions').innerHTML = isAccount
+    ? '<div class="fields"><div class="field"><label>用户名（ID）</label>' +
+      '<input id="accUsername" value="' + esc(u.username || '') +
+      '" autocomplete="username"></div>' +
+      '<div class="field"><label>修改用户名需验当前密码</label>' +
+      '<input id="accUsernamePw" type="password" ' +
+      'autocomplete="current-password"></div></div>' +
+      '<div class="row" style="margin-bottom:12px">' +
+      '<button class="ghost" id="accUsernameBtn">修改用户名</button></div>' +
+      '<div class="fields"><div class="field"><label>当前密码</label>' +
+      '<input id="accCurPw" type="password" autocomplete="current-password"></div>' +
+      '<div class="field"><label>新密码（至少 8 位）</label>' +
+      '<input id="accNewPw" type="password" autocomplete="new-password"></div></div>' +
+      '<div class="row"><button class="ghost" id="accPwBtn">修改密码</button>' +
+      (u.totp_enabled
+        ? '<button class="ghost" id="accTotpDisableBtn">关闭两步验证</button>' +
+          '<button class="ghost" id="accRecoveryBtn">重新生成恢复码</button>'
+        : '<button id="accTotpSetupBtn">开启两步验证</button>') +
+      '</div><div id="totpSetupBox" style="margin-top:12px"></div>'
+    : '';
+  bindAccountActions(u);
+  var manage = document.getElementById('usersManage');
+  if (!me || me.role !== 'owner') {
+    manage.style.display = 'none';
+    return;
+  }
+  manage.style.display = '';
+  var r = await api('/admin/users');
+  if (!r.data.migrated) {
+    document.getElementById('usersList').innerHTML =
+      '<div class="warn" style="margin:12px var(--card-x)">多用户表未建，先执行迁移 0005。</div>';
+    return;
+  }
+  document.getElementById('usersList').innerHTML = r.data.users.length
+    ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>用户名</th>' +
+      '<th>角色</th><th>状态</th><th>两步验证</th><th>最近登录</th><th></th>' +
+      '</tr></thead><tbody>' +
+      r.data.users.map(function (x) {
+        return '<tr><td>' + esc(x.username) + '</td><td>' +
+          esc(roleName(x.role)) + '</td><td>' +
+          (x.status === 'active'
+            ? '<span class="tag green">启用</span>'
+            : '<span class="tag red">停用</span>') + '</td><td>' +
+          (x.totp_enabled
+            ? '<span class="tag green">已开启</span>'
+            : '<span class="tag gray">未开启</span>') + '</td><td>' +
+          fmtTime(x.last_login_at) + '</td>' +
+          '<td class="acts">' +
+          '<button class="ghost small" data-user-rename="' + esc(x.id) +
+          '" data-name="' + esc(x.username) + '">改用户名</button>' +
+          '<button class="ghost small" data-user-role="' + esc(x.id) +
+          '" data-role="' + esc(x.role) + '">改角色</button>' +
+          '<button class="ghost small" data-user-status="' + esc(x.id) +
+          '" data-status="' + esc(x.status) + '">' +
+          (x.status === 'active' ? '停用' : '启用') + '</button>' +
+          '<button class="ghost small" data-user-resetpw="' + esc(x.id) +
+          '">重置密码</button>' +
+          '<button class="ghost small" data-user-reset2fa="' + esc(x.id) +
+          '">重置两步验证</button>' +
+          '<button class="danger small" data-user-delete="' + esc(x.id) +
+          '" data-name="' + esc(x.username) + '">删除</button>' +
+          '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+    : emptyBox('还没有账号用户。先建一个 owner 账号，再用账号登录开启两步验证。');
+  bindUserActions();
+}
+async function loadUsers() {
+  setBusy('tab-users', true);
+  usersSkeleton();
+  try { await loadUsersInner(); }
+  catch (e) {
+    if (e && e.message === 'unauthorized') throw e;
+    document.getElementById('usersList').innerHTML = loadErrorHtml('loadUsers');
+  } finally { setBusy('tab-users', false); }
+}
+function accountResult(html) {
+  document.getElementById('accountResult').innerHTML = html;
+}
+function showRecoveryCodes(codes) {
+  accountResult('<div class="warn"><b>恢复码只显示这一次。</b>' +
+    '请保存好；验证器丢失时可用恢复码登录，每个只能用一次。</div>' +
+    '<textarea class="codes" readonly>' + esc(codes.join('\\n')) + '</textarea>');
+}
+function bindAccountActions(u) {
+  var nameBtn = document.getElementById('accUsernameBtn');
+  if (nameBtn) nameBtn.addEventListener('click', async function () {
+    var r = await busyBtn(nameBtn, '修改中…', function () {
+      return api('/admin/account/username', { method: 'POST',
+        body: JSON.stringify({
+          username: document.getElementById('accUsername').value.trim(),
+          password: document.getElementById('accUsernamePw').value }) });
+    });
+    if (r.data.ok) {
+      accountResult('<div class="okbox">用户名已修改，下次用新用户名登录。</div>');
+      meCache = null; loadMe(); loadUsers();
+    } else {
+      accountResult('<div class="bad">修改失败：' +
+        (r.data.error === 'username_taken' ? '用户名已存在。'
+          : '当前密码不正确或用户名格式不正确。') + '</div>');
+    }
+  });
+  var pwBtn = document.getElementById('accPwBtn');
+  if (pwBtn) pwBtn.addEventListener('click', async function () {
+    var r = await busyBtn(pwBtn, '修改中…', function () {
+      return api('/admin/account/password', { method: 'POST',
+        body: JSON.stringify({
+          current_password: document.getElementById('accCurPw').value,
+          new_password: document.getElementById('accNewPw').value }) });
+    });
+    accountResult(r.data.ok
+      ? '<div class="okbox">密码已修改，其他设备会话已失效。</div>'
+      : '<div class="bad">修改失败：当前密码不正确或新密码太短。</div>');
+  });
+  var setupBtn = document.getElementById('accTotpSetupBtn');
+  if (setupBtn) setupBtn.addEventListener('click', async function () {
+    var r = await busyBtn(setupBtn, '生成中…', function () {
+      return api('/admin/account/totp/setup', { method: 'POST', body: '{}' });
+    });
+    if (!r.data.ok) {
+      accountResult('<div class="bad">生成失败：' + esc(r.data.error) + '</div>');
+      return;
+    }
+    document.getElementById('totpSetupBox').innerHTML =
+      '<div class="warn">用验证器 App（如 Google Authenticator、' +
+      'Microsoft Authenticator）手动添加密钥，或复制 otpauth 链接导入；' +
+      '添加后输入验证器显示的 6 位码确认开启。</div>' +
+      '<div class="field"><label>密钥（手动添加）</label>' +
+      '<input readonly value="' + esc(r.data.secret) + '"></div>' +
+      '<div class="field"><label>otpauth 链接</label>' +
+      '<input readonly value="' + esc(r.data.otpauth_url) + '"></div>' +
+      '<div class="field"><label>验证器 6 位码</label>' +
+      '<input id="totpEnableCode" inputmode="numeric" ' +
+      'autocomplete="one-time-code" placeholder="输入 6 位码"></div>' +
+      '<button id="totpEnableBtn" style="width:100%">确认开启两步验证</button>';
+    document.getElementById('totpEnableBtn')
+      .addEventListener('click', async function () {
+        var btn = this;
+        var rr = await busyBtn(btn, '验证中…', function () {
+          return api('/admin/account/totp/enable', { method: 'POST',
+            body: JSON.stringify({
+              code: document.getElementById('totpEnableCode').value.trim() }) });
+        });
+        if (rr.data.ok) {
+          showRecoveryCodes(rr.data.recovery_codes || []);
+          loadUsers();
+        } else {
+          accountResult('<div class="bad">验证码不正确，确认手机时间准确后重试。</div>');
+        }
+      });
+  });
+  var disableBtn = document.getElementById('accTotpDisableBtn');
+  if (disableBtn) disableBtn.addEventListener('click', async function () {
+    if (!await confirmBox('关闭两步验证？',
+      '需要当前密码与验证器动态码确认。', '继续')) return;
+    var code = await promptBox('关闭两步验证', '验证器 6 位码（或恢复码）');
+    if (!code) return;
+    var body = { password: document.getElementById('accCurPw').value };
+    if (/^\\d{6}$/.test(code.trim())) body.code = code.trim();
+    else body.recovery_code = code.trim();
+    var r = await api('/admin/account/totp/disable',
+      { method: 'POST', body: JSON.stringify(body) });
+    accountResult(r.data.ok
+      ? '<div class="okbox">两步验证已关闭。</div>'
+      : '<div class="bad">关闭失败：密码或验证码不正确。</div>');
+    if (r.data.ok) loadUsers();
+  });
+  var recoveryBtn = document.getElementById('accRecoveryBtn');
+  if (recoveryBtn) recoveryBtn.addEventListener('click', async function () {
+    var code = await promptBox('重新生成恢复码', '验证器 6 位码（旧恢复码作废）');
+    if (!code) return;
+    var r = await api('/admin/account/recovery/regenerate',
+      { method: 'POST', body: JSON.stringify({
+        password: document.getElementById('accCurPw').value,
+        code: code.trim() }) });
+    if (r.data.ok) showRecoveryCodes(r.data.recovery_codes || []);
+    else accountResult('<div class="bad">生成失败：密码或验证码不正确。</div>');
+  });
+}
+function bindUserActions() {
+  document.querySelectorAll('[data-user-rename]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var next = await promptBox('修改用户名',
+        '新用户名（小写字母/数字/._-，3–32 位）',
+        btn.getAttribute('data-name'));
+      if (!next) return;
+      var r = await api('/admin/users/rename', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-user-rename'),
+          username: next.trim() }) });
+      alert(r.data.ok ? '用户名已修改，该用户需重新登录。'
+        : r.data.error === 'username_taken' ? '用户名已存在。'
+        : '修改失败：' + r.data.error);
+      loadUsers();
+    });
+  });
+  document.querySelectorAll('[data-user-role]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var next = await promptBox('修改角色', '新角色：owner / admin / viewer',
+        btn.getAttribute('data-role'));
+      if (!next) return;
+      var r = await api('/admin/users/update', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-user-role'),
+          role: next.trim() }) });
+      alert(r.data.ok ? '角色已更新。'
+        : '更新失败：' + (r.data.detail || r.data.error));
+      loadUsers();
+    });
+  });
+  document.querySelectorAll('[data-user-status]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var next = btn.getAttribute('data-status') === 'active'
+        ? 'disabled' : 'active';
+      var r = await api('/admin/users/update', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-user-status'),
+          status: next }) });
+      alert(r.data.ok ? '状态已更新。'
+        : '更新失败：' + (r.data.detail || r.data.error));
+      loadUsers();
+    });
+  });
+  document.querySelectorAll('[data-user-resetpw]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var pw = await promptBox('重置密码', '新密码（至少 8 位）', '', 'password');
+      if (!pw) return;
+      var r = await api('/admin/users/reset-password', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-user-resetpw'),
+          password: pw }) });
+      alert(r.data.ok ? '密码已重置，该用户旧会话已失效。'
+        : '重置失败：' + r.data.error);
+    });
+  });
+  document.querySelectorAll('[data-user-reset2fa]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (!await confirmBox('重置该用户两步验证？',
+        '其验证器与恢复码将失效，下次登录只需密码。', '确认重置')) return;
+      var r = await api('/admin/users/reset-2fa', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-user-reset2fa') }) });
+      alert(r.data.ok ? '两步验证已重置。' : '重置失败：' + r.data.error);
+      loadUsers();
+    });
+  });
+  document.querySelectorAll('[data-user-delete]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (!await confirmBox('删除用户 ' + btn.getAttribute('data-name') + '？',
+        '删除后该账号不能再登录，审计记录保留。', '确认删除')) return;
+      var r = await api('/admin/users/delete', { method: 'POST',
+        body: JSON.stringify({ id: btn.getAttribute('data-user-delete') }) });
+      alert(r.data.ok ? '用户已删除。'
+        : '删除失败：' + (r.data.detail || r.data.error));
+      loadUsers();
+    });
+  });
+}
+document.getElementById('createUserBtn').addEventListener('click', async function () {
+  var btn = this;
+  var r = await busyBtn(btn, '创建中…', function () {
+    return api('/admin/users', { method: 'POST', body: JSON.stringify({
+      username: document.getElementById('newUsername').value.trim(),
+      password: document.getElementById('newUserPassword').value,
+      role: document.getElementById('newUserRole').value }) });
+  });
+  alert(r.data.ok ? '用户已创建。'
+    : r.data.error === 'username_taken' ? '用户名已存在。'
+    : r.data.error === 'migration_required'
+      ? '多用户表未建，先执行迁移 0005。'
+      : '创建失败：用户名格式或密码长度不正确。');
+  if (r.data.ok) {
+    document.getElementById('newUserPassword').value = '';
+    loadUsers();
+  }
+});
 document.querySelectorAll('nav.tabs button').forEach(function (btn) {
   btn.addEventListener('click', function () {
     document.querySelectorAll('nav.tabs button').forEach(function (b) {
@@ -5143,7 +6148,7 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
     });
     btn.classList.add('on');
     ['dash', 'codes', 'orders', 'ent', 'devices', 'apps', 'audit', 'system',
-      'reports', 'sync', 'security', 'selftest', 'maintenance', 'appearance'].forEach(function (t) {
+      'reports', 'sync', 'security', 'users', 'selftest', 'maintenance', 'appearance'].forEach(function (t) {
       document.getElementById('tab-' + t).style.display =
         t === btn.getAttribute('data-tab') ? '' : 'none';
     });
@@ -5159,6 +6164,7 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       reports: ['报表', '按月导出收入与激活报表'],
       sync: ['爱发电同步', '同步状态、日志与手动重试'],
       security: ['登录安全', '登录记录与失败锁定'],
+      users: ['用户管理', '后台账号、角色与两步验证'],
       selftest: ['接口自测', '一键检查接口与配置'],
       maintenance: ['备份与清理', '数据保留、归档与导出'],
       appearance: ['外观设置', '主题与快捷键'] };
@@ -5176,6 +6182,7 @@ document.querySelectorAll('nav.tabs button').forEach(function (btn) {
       loadSystemExtras();
     }
     if (tab === 'devices') loadDevices();
+    if (tab === 'users') loadUsers();
     var anchor = btn.getAttribute('data-anchor');
     if (anchor) {
       setTimeout(function () {
@@ -5825,6 +6832,7 @@ if (themePage) {
 setBusy('tab-dash', true);
 dashSkeleton(); codesSkeleton(); ordersSkeleton(); entSkeleton();
 appsSkeleton(); auditSkeleton(); systemSkeleton();
+loadMe();
 loadApps().then(loadDash);
 </script></body></html>`;
 }
@@ -5932,25 +6940,88 @@ async function routeAdmin(request, env, nowMs, path, method, fetchFn, deps) {
   if (path === '/admin/login' && method === 'POST') {
     return handleAdminLogin(request, env, nowMs);
   }
-  const authKind = await adminAuthKind(request, env, nowMs);
+  const auth = await adminAuth(request, env, nowMs);
+  const authKind = auth?.kind ?? null;
 
   if (path === '/admin' && method === 'GET') {
     // 未登录只给登录页；已登录给完整后台页（数据仍走鉴权接口）
     return html(authKind ? adminAppPage() : adminLoginPage());
   }
-  if (!authKind) return json({ ok: false, error: 'unauthorized' }, 401);
+  if (!auth) return json({ ok: false, error: 'unauthorized' }, 401);
   // Cookie 鉴权的写操作要求自定义头，防 CSRF（SameSite=Strict 之外再加一层）；
   // Bearer 鉴权（脚本/curl）不受此限。
   if (authKind === 'cookie' && method !== 'GET' &&
       request.headers.get('x-admin-request') !== '1') {
     return json({ ok: false, error: 'csrf_check_failed' }, 403);
   }
+  // 角色权限：viewer 只读（本人账号安全/退出除外）；
+  // admin 日常运营，不可管用户、不可导出全量备份、不可改维护设置。
+  const selfService = path === '/admin/logout' ||
+    path.startsWith('/admin/account');
+  if (auth.role === 'viewer' && method !== 'GET' && !selfService) {
+    return json({ ok: false, error: 'forbidden', role: auth.role,
+      detail: '只读账号不能执行写操作。' }, 403);
+  }
+  const ownerOnly = path.startsWith('/admin/users') ||
+    path === '/admin/backup' ||
+    (path === '/admin/maintenance' && method === 'POST');
+  if (ownerOnly && auth.role !== 'owner') {
+    return json({ ok: false, error: 'forbidden', role: auth.role,
+      detail: '此操作仅 owner 可执行。' }, 403);
+  }
+  env = { ...env, __actor: auth.username }; // 审计带操作人
 
   if (path === '/admin/logout' && method === 'POST') {
     return handleAdminLogout(request, env, nowMs);
   }
   if (path === '/admin/api/me' && method === 'GET') {
-    return json({ ok: true, auth: authKind, server_time: iso(nowMs) });
+    return json({ ok: true, auth: authKind, username: auth.username,
+      role: auth.role, user_id: auth.userId,
+      totp_enabled: !!auth.totpEnabled,
+      migrated: await hasAdminUsersTable(env),
+      server_time: iso(nowMs) });
+  }
+  if (path === '/admin/users' && method === 'GET') {
+    return handleAdminUsersList(env);
+  }
+  if (path === '/admin/users' && method === 'POST') {
+    return handleAdminUserCreate(request, env, nowMs);
+  }
+  if (path === '/admin/users/update' && method === 'POST') {
+    return handleAdminUserUpdate(request, env, nowMs, auth);
+  }
+  if (path === '/admin/users/reset-password' && method === 'POST') {
+    return handleAdminUserResetPassword(request, env, nowMs);
+  }
+  if (path === '/admin/users/reset-2fa' && method === 'POST') {
+    return handleAdminUserReset2fa(request, env, nowMs);
+  }
+  if (path === '/admin/users/rename' && method === 'POST') {
+    return handleAdminUserRename(request, env, nowMs);
+  }
+  if (path === '/admin/users/delete' && method === 'POST') {
+    return handleAdminUserDelete(request, env, nowMs, auth);
+  }
+  if (path === '/admin/account' && method === 'GET') {
+    return handleAdminAccount(request, env, nowMs, auth, 'get');
+  }
+  if (path === '/admin/account/username' && method === 'POST') {
+    return handleAdminAccount(request, env, nowMs, auth, 'username');
+  }
+  if (path === '/admin/account/password' && method === 'POST') {
+    return handleAdminAccount(request, env, nowMs, auth, 'password');
+  }
+  if (path === '/admin/account/totp/setup' && method === 'POST') {
+    return handleAdminAccount(request, env, nowMs, auth, 'totp-setup');
+  }
+  if (path === '/admin/account/totp/enable' && method === 'POST') {
+    return handleAdminAccount(request, env, nowMs, auth, 'totp-enable');
+  }
+  if (path === '/admin/account/totp/disable' && method === 'POST') {
+    return handleAdminAccount(request, env, nowMs, auth, 'totp-disable');
+  }
+  if (path === '/admin/account/recovery/regenerate' && method === 'POST') {
+    return handleAdminAccount(request, env, nowMs, auth, 'recovery-regenerate');
   }
   if (path === '/admin/codes/generate' && method === 'POST') {
     return handleAdminGenerate(request, env, nowMs, fetchFn, deps);
@@ -6041,7 +7112,7 @@ async function routeAdmin(request, env, nowMs, path, method, fetchFn, deps) {
     return handleAdminImportCodes(request, env, nowMs);
   }
   if (path === '/admin/login-history' && method === 'GET') {
-    return handleAdminLoginHistory(request, env, nowMs);
+    return handleAdminLoginHistory(request, env, nowMs, auth);
   }
   if (path === '/admin/sync-log' && method === 'GET') {
     return handleAdminSyncLog(request, env, nowMs);
