@@ -4109,6 +4109,162 @@ table.tbl.skel-tbl.tall td{height:64px}
   .login-wrap .card{padding:28px 20px}
 }
 
+/* ===== 响应式层：手机<640 / 平板640-899 / 桌面900-1279 / 宽屏>=1280 =====
+   手机宽松不挤、桌面利用宽度；全站无横向溢出，触控目标>=40px。 */
+html,body{overflow-x:clip;max-width:100%}
+.layout,.content,main,section,.card{min-width:0;max-width:100%}
+img,svg{max-width:100%}
+.tbl-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}
+.chart-wrap{max-width:100%}
+button.small,.seg button,.pager select{min-height:40px}
+button.small{height:40px}
+.seg button{height:40px}
+.pager select{height:40px}
+.side-group-toggle{min-height:40px;align-items:center}
+table.tbl .acts button{min-height:40px}
+input[type=checkbox]{width:20px;height:20px}
+.kv .v{min-width:0}
+.modal-actions{flex-wrap:wrap}
+.undo-toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+.login-seg-full{width:100%}
+/* 平板：抽屉导航保留，搜索恢复，KPI 三列，表单两列 */
+@media (min-width:640px) and (max-width:899px){
+  :root{--page-x:24px;--card-x:20px}
+  main{max-width:860px;padding:24px var(--page-x) 56px}
+  .global-search{display:block;flex:1;max-width:300px;min-width:140px}
+  .global-search input{width:100%}
+  #meInfo{display:none}
+  .grid{grid-template-columns:repeat(3,1fr);gap:18px 20px}
+  .fields{grid-template-columns:1fr 1fr}
+  .fields-3{grid-template-columns:1fr 1fr}
+  .cmp-grid{grid-template-columns:repeat(3,1fr);gap:16px}
+  .cmp{border-top:0;padding-top:0;border-left:1px solid var(--divider);padding-left:16px}
+  .cmp:first-child{border-left:0;padding-left:0}
+  aside.sidebar{width:min(300px,72vw)}
+  .modal-box{max-width:560px}
+  /* 平板表格列优先级：藏次要列，详情里仍可看 */
+  #codesList table.tbl th:nth-child(6),#codesList table.tbl td:nth-child(6),
+  #ordersList table.tbl th:nth-child(6),#ordersList table.tbl td:nth-child(6),
+  #recentOrders table.tbl th:nth-child(6),#recentOrders table.tbl td:nth-child(6),
+  #appsList table.tbl th:nth-child(2),#appsList table.tbl td:nth-child(2),
+  #auditList table.tbl th:nth-child(3),#auditList table.tbl td:nth-child(3){display:none}
+}
+/* 桌面：内容限宽舒适，KPI 四列，表单三列 */
+@media (min-width:900px){
+  main{max-width:1200px}
+  .grid{grid-template-columns:repeat(4,1fr)}
+  .fields-3{grid-template-columns:repeat(3,1fr)}
+  .global-search{flex:0 1 300px;min-width:180px}
+  .global-search input{width:100%}
+  #meInfo{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+}
+/* 宽屏：放宽内容区，概览双栏真正展开，KPI 五列减少孤行 */
+@media (min-width:1280px){
+  main{max-width:1360px;padding-left:36px;padding-right:36px}
+  .topbar-inner{padding-left:36px;padding-right:36px}
+  .grid{grid-template-columns:repeat(5,1fr);gap:20px 28px}
+  #revenueDetail{grid-template-columns:repeat(4,1fr)}
+  #orderSummary{grid-template-columns:repeat(5,1fr)}
+  aside.sidebar{width:248px}
+}
+/* 手机：单列宽松，顶栏精简，弹窗底部式，表格只留核心列 */
+@media (max-width:639px){
+  :root{--page-x:20px;--card-x:16px}
+  main{padding:20px var(--page-x) calc(56px + env(safe-area-inset-bottom))}
+  .topbar-inner{height:56px;padding:0 16px;gap:8px}
+  .crumb{min-width:0;flex:1}
+  .topbar-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar-spacer{display:none}
+  .global-search,#meInfo{display:none}
+  .topbar-inner select{height:40px;max-width:96px;padding:0 8px;font-size:13px}
+  #logoutBtnTop{height:40px;padding:0 10px;font-size:13px}
+  .burger{width:44px;height:44px;min-height:44px}
+  aside.sidebar{width:min(320px,86vw);padding:20px 14px calc(20px + env(safe-area-inset-bottom))}
+  nav.tabs.side-nav button,.sidebar-foot button,.app-picker-btn{height:48px}
+  .app-panel{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-height:76dvh}
+  .page-title{font-size:26px}
+  .card{padding:18px var(--card-x);border-radius:18px}
+  .card.flush{padding:0}
+  .grid{grid-template-columns:repeat(2,1fr);gap:18px 16px}
+  .stat .n{font-size:23px}
+  .stat.hero .n{font-size:26px}
+  .fields,.fields-3{grid-template-columns:1fr}
+  .field{margin-bottom:14px}
+  .row{gap:10px}
+  .row>*{flex:1 1 calc(50% - 5px);min-width:0}
+  .row>button:only-child{flex-basis:100%}
+  .dash-trend .row>*{flex:none}
+  .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .seg::-webkit-scrollbar{display:none}
+  #entSeg,#loginSeg{display:flex;width:100%}
+  #entSeg button,#loginSeg button{flex:1}
+  .srow{flex-wrap:wrap;padding:14px var(--card-x)}
+  .srow .sr-main{flex:1 1 calc(100% - 56px)}
+  .srow .sr-value{margin-left:56px;text-align:left}
+  .srow>button{margin-left:56px}
+  .item-actions button{flex:1 1 calc(50% - 4px)}
+  .bulk-bar{gap:8px}
+  .bulk-bar .bulk-n{flex-basis:100%;margin:0}
+  .bulk-bar button{flex:1 1 calc(50% - 4px)}
+  .pager{gap:10px}
+  .pager .pg-info{flex-basis:100%}
+  .pager .row{flex:1}
+  .pager .row button{flex:1}
+  .donut-row,.skel-donut{flex-direction:column;align-items:center;gap:14px}
+  .donut-legend,.skel-donut .skel-legend{width:100%;min-width:0}
+  .funnel-row{grid-template-columns:52px 1fr 64px;gap:10px}
+  .cmp-grid{grid-template-columns:1fr;gap:14px}
+  table.tbl{min-width:560px}
+  table.tbl th,table.tbl td{padding:12px 10px}
+  .card.flush table.tbl th:first-child,.card.flush table.tbl td:first-child{padding-left:var(--card-x)}
+  .card.flush table.tbl th:last-child,.card.flush table.tbl td:last-child{padding-right:var(--card-x)}
+  /* 手机表格列优先级：核心列保留，次要列进详情看 */
+  #codesList table.tbl th:nth-child(3),#codesList table.tbl td:nth-child(3),
+  #codesList table.tbl th:nth-child(6),#codesList table.tbl td:nth-child(6),
+  #codesList table.tbl th:nth-child(7),#codesList table.tbl td:nth-child(7),
+  #codesList table.tbl th:nth-child(9),#codesList table.tbl td:nth-child(9),
+  #ordersList table.tbl th:nth-child(2),#ordersList table.tbl td:nth-child(2),
+  #ordersList table.tbl th:nth-child(6),#ordersList table.tbl td:nth-child(6),
+  #ordersList table.tbl th:nth-child(8),#ordersList table.tbl td:nth-child(8),
+  #recentOrders table.tbl th:nth-child(2),#recentOrders table.tbl td:nth-child(2),
+  #recentOrders table.tbl th:nth-child(6),#recentOrders table.tbl td:nth-child(6),
+  #recentOrders table.tbl th:nth-child(8),#recentOrders table.tbl td:nth-child(8),
+  #appsList table.tbl th:nth-child(2),#appsList table.tbl td:nth-child(2),
+  #appsList table.tbl th:nth-child(3),#appsList table.tbl td:nth-child(3),
+  #appsList table.tbl th:nth-child(5),#appsList table.tbl td:nth-child(5),
+  #appsList table.tbl th:nth-child(7),#appsList table.tbl td:nth-child(7),
+  #devicesList table.tbl th:nth-child(2),#devicesList table.tbl td:nth-child(2),
+  #devicesList table.tbl th:nth-child(5),#devicesList table.tbl td:nth-child(5),
+  #auditList table.tbl th:nth-child(2),#auditList table.tbl td:nth-child(2),
+  #auditList table.tbl th:nth-child(3),#auditList table.tbl td:nth-child(3),
+  #usersList table.tbl th:nth-child(5),#usersList table.tbl td:nth-child(5),
+  #entResult table.tbl th:nth-child(2),#entResult table.tbl td:nth-child(2),
+  #entResult table.tbl th:nth-child(5),#entResult table.tbl td:nth-child(5),
+  #entResult table.tbl th:nth-child(7),#entResult table.tbl td:nth-child(7){display:none}
+  #codesList table.tbl,#ordersList table.tbl,#recentOrders table.tbl,
+  #appsList table.tbl,#devicesList table.tbl,#auditList table.tbl,
+  #usersList table.tbl,#entResult table.tbl{min-width:0}
+  .modal-scrim{padding:12px;align-items:flex-end}
+  .modal-box{max-width:100%;max-height:88dvh;padding:22px 20px calc(20px + env(safe-area-inset-bottom));border-radius:22px}
+  .modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .modal-actions button{min-width:0;width:100%}
+  .modal-actions button:only-child{grid-column:1/-1}
+  .kv{gap:12px}
+  .login-wrap{max-width:440px;padding:40px 16px calc(32px + env(safe-area-inset-bottom))}
+  .login-wrap .card{padding:28px 20px}
+  #loginSeg{display:flex}
+  #loginSeg button{flex:1}
+  .undo-toast{left:16px;right:16px;transform:none;bottom:calc(16px + env(safe-area-inset-bottom));justify-content:space-between}
+  .undo-toast button{min-height:40px;padding:0 8px}
+}
+@media (max-width:380px){
+  .grid{grid-template-columns:1fr 1fr;gap:16px 12px}
+  .stat .n{font-size:21px}
+  .topbar-inner select{display:none}
+  .row>*{flex-basis:100%}
+  .bulk-bar button,.item-actions button{flex-basis:calc(50% - 4px)}
+}
+
 `;
 
 // 状态栏颜色随深浅切换：浅 #F2F2F7、深 #000000（与顶栏/背景一致）；
