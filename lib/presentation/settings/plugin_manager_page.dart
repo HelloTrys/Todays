@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/core/theme/motion.dart';
 import 'package:todays/data/repositories/drift_repositories.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/l10n/app_strings.dart';
@@ -254,7 +255,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
         flexibleSpace: NavGlassBackground(scrolled: _glass.scrolled),
       ),
       body: plugins == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const RowListSkeleton()
           : plugins.isEmpty
               ? Center(
                   child: Padding(
@@ -278,7 +279,10 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                     // 滚动列表里的卡片：不透明纯色面，无 BackdropFilter。
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: PlainCard(
+                      child: EntranceItem(
+                        itemKey: 'plugin-$index',
+                        index: index,
+                        child: PlainCard(
                         child: ListTile(
                           // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
                           contentPadding: const EdgeInsets.symmetric(
@@ -334,6 +338,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                               }
                             }
                           },
+                        ),
                         ),
                       ),
                     );
