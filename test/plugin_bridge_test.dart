@@ -135,6 +135,58 @@ void main() {
     final joinedLog = host.log.join('\n');
     expect(joinedLog.contains('FormatException'), isFalse);
     expect(joinedLog.contains('超时'), isFalse);
+    // 每步 Host API 都有进度日志，轮询泵送了微任务。
+    expect(joinedLog.contains('Host API storage.get 开始'), isTrue);
+    expect(joinedLog.contains('Host API network.request 完成'), isTrue);
+    expect(runtime.pumpCount, greaterThan(0));
+  });
+
+  test('插件挂死硬超时：main 永不返回也在上限内结束并记进度', () async {
+    final progress = <String>[];
+    final host = PluginHost(
+      plugin: PluginInfo(
+        id: 'hang', name: 'hang', version: '1', author: '', description: '',
+        entryPath: 'hang.js', enabled: true,
+        installedAt: DateTime(2026, 12, 13),
+      ),
+      grantedPermissions: const {PluginPermission.network},
+      diaryRepository: _FakeDiaryRepository(),
+      moodRepository: _FakeMoodRepository(),
+      settingsRepository: _MemorySettings({}),
+      runtimeFactory: () => _HangingJsRuntime(),
+      sourceLoader: (_) async => 'async function main() {}',
+      onProgress: progress.add,
+      runTimeoutOverride: const Duration(seconds: 1),
+    );
+    final sw = Stopwatch()..start();
+    final result = await host.run();
+    expect(result, isNull);
+    expect(sw.elapsed, lessThan(const Duration(seconds: 6)));
+    expect(progress.join('\n').contains('main() 已启动'), isTrue);
+    expect(host.log.join('\n').contains('超时'), isTrue);
+  });
+
+  test('插件运行可取消：cancel 后立即结束', () async {
+    final host = PluginHost(
+      plugin: PluginInfo(
+        id: 'hang', name: 'hang', version: '1', author: '', description: '',
+        entryPath: 'hang.js', enabled: true,
+        installedAt: DateTime(2026, 12, 13),
+      ),
+      grantedPermissions: const {PluginPermission.network},
+      diaryRepository: _FakeDiaryRepository(),
+      moodRepository: _FakeMoodRepository(),
+      settingsRepository: _MemorySettings({}),
+      runtimeFactory: () => _HangingJsRuntime(),
+      sourceLoader: (_) async => 'async function main() {}',
+      runTimeoutOverride: const Duration(seconds: 30),
+    );
+    final future = host.run();
+    await Future.delayed(const Duration(milliseconds: 300));
+    host.cancel();
+    final result = await future.timeout(const Duration(seconds: 5));
+    expect(result, isNull);
+    expect(host.log.join('\n').contains('已取消'), isTrue);
   });
 }
 
@@ -264,6 +316,26 @@ class _FakeJsRuntime implements JsRuntimeAdapter {
     return null;
   }
 
+  int pumpCount = 0;
+  @override
+  void pumpPendingJobs() => pumpCount++;
+
+  @override
+  void dispose() {}
+}
+
+/// 模拟真机挂死：main 永不返回结果（Promise 续体不运行）。
+class _HangingJsRuntime implements JsRuntimeAdapter {
+  int pumpCount = 0;
+  @override
+  void onMessage(String channel,
+      Future<String?> Function(String payload) handler) {}
+  @override
+  Future<dynamic> evaluate(String code,
+          {Duration timeout = const Duration(seconds: 10)}) async =>
+      null;
+  @override
+  void pumpPendingJobs() => pumpCount++;
   @override
   void dispose() {}
 }
