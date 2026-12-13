@@ -36,7 +36,7 @@ class SubscriptionChannelConfig {
 
   /// 当前 App 版本（与 pubspec version、关于页写死版本同步），
   /// 用于远程配置 min_version 的最低版本提示判断。
-  static const String currentVersion = '0.1.16';
+  static const String currentVersion = '0.1.17';
 
   /// 爱发电渠道价格（2026-12-12 用户确认：月付 ¥6/31 天、
   /// 年付一次付 ¥60/365 天，折合每月 ¥5）。
@@ -76,6 +76,9 @@ class RemoteConfig {
     this.yearlyPrice,
     this.maintenanceNotice,
     this.minVersion,
+    this.latestVersion,
+    this.forceUpdate = false,
+    this.forceUpdateMessage,
     this.serverTime,
   });
 
@@ -84,6 +87,12 @@ class RemoteConfig {
   final String? yearlyPrice;
   final String? maintenanceNotice;
   final String? minVersion;
+  final String? latestVersion;
+  final bool forceUpdate;
+  final String? forceUpdateMessage;
+
+  /// 公告（announcement 与 maintenance_notice 同义，后台下发）。
+  String? get announcement => maintenanceNotice;
 
   /// 后台服务器时间（UTC），用于校准设备时钟（见权益服务）。
   final DateTime? serverTime;
@@ -92,6 +101,18 @@ class RemoteConfig {
   bool get updateRequired =>
       minVersion != null &&
       compareVersions(minVersion!, SubscriptionChannelConfig.currentVersion) >
+          0;
+
+  /// 低于最低版本 → 强制更新（后台 force_update 标记或最低版本
+  /// 高于当前版本都算；文案优先 forceUpdateMessage）。
+  bool get forceUpdateRequired => updateRequired;
+
+  /// 有更新的非强制版本（设置页提示用）。
+  bool get hasNewVersion =>
+      !forceUpdateRequired &&
+      latestVersion != null &&
+      compareVersions(
+              latestVersion!, SubscriptionChannelConfig.currentVersion) >
           0;
 
   static RemoteConfig? tryParse(Map<String, dynamic> json) {
@@ -124,9 +145,16 @@ class RemoteConfig {
       afdianPurchaseUrl: str(['afdian_url', 'afdianUrl', 'afdian_link']),
       monthlyPrice: price(['monthly_price', 'monthlyPrice']),
       yearlyPrice: price(['yearly_price', 'yearlyPrice']),
-      maintenanceNotice:
-          str(['maintenance_notice', 'maintenanceNotice', 'notice']),
-      minVersion: str(['min_version', 'minVersion']),
+      maintenanceNotice: str([
+        'announcement',
+        'maintenance_notice',
+        'maintenanceNotice',
+        'notice'
+      ]),
+      minVersion: str(['min_app_version', 'min_version', 'minVersion']),
+      latestVersion: str(['latest_version', 'latestVersion']),
+      forceUpdate: map['force_update'] == true || map['forceUpdate'] == true,
+      forceUpdateMessage: str(['force_update_message', 'forceUpdateMessage']),
       serverTime:
           serverTimeRaw == null ? null : DateTime.tryParse(serverTimeRaw),
     );
@@ -478,4 +506,15 @@ class HttpActivationApi implements ActivationApi {
     final decoded = jsonDecode(text);
     return decoded is Map<String, dynamic> ? decoded : null;
   }
+}
+
+/// 公告内容哈希（FNV-1a）：关闭公告后持久化哈希，
+/// 内容不变不再显示，内容变化才重新显示。
+String announcementHash(String text) {
+  var hash = 0x811c9dc5;
+  for (final unit in text.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash.toRadixString(16);
 }
