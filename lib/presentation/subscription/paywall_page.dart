@@ -81,23 +81,12 @@ class PaywallPage extends ConsumerStatefulWidget {
 }
 
 class _PaywallPageState extends ConsumerState<PaywallPage> {
-  static const _choices = [
-    _PlanChoice.trial,
-    _PlanChoice.monthly,
-    _PlanChoice.yearly,
-  ];
 
   _PlanChoice _selected = _PlanChoice.yearly;
-  int _pageIndex = 2;
   bool _busy = false;
   bool _userInteracted = false;
   bool _initialSelectionSynced = false;
   StreamSubscription<SubscriptionNotice>? _noticeSub;
-
-  /// 方形方案卡横向滑动：viewportFraction 让相邻卡露出大半，
-  /// 暗示可左右滑动，停稳后同步选中态（试用已结束的灰卡
-  /// 滑到也不可选，选中态保持不变）。
-  late final PageController _planController;
 
   @override
   void initState() {
@@ -109,10 +98,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     if (!entitlement.loaded ||
         entitlement.status == EntitlementStatus.notStarted) {
       _selected = _PlanChoice.trial;
-      _pageIndex = 0;
     }
-    _planController =
-        PageController(viewportFraction: 0.54, initialPage: _pageIndex);
     _noticeSub =
         ref.read(entitlementProvider.notifier).notices.listen(_onNotice);
     // 打开订阅页时节流核对激活码状态 + 拉远程配置，
@@ -132,7 +118,6 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
   @override
   void dispose() {
     _noticeSub?.cancel();
-    _planController.dispose();
     super.dispose();
   }
 
@@ -149,14 +134,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
               : _PlanChoice.yearly;
       if (target != _selected) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _userInteracted) return;
-          setState(() {
-            _selected = target;
-            _pageIndex = _choices.indexOf(target);
-          });
-          if (_planController.hasClients) {
-            _planController.jumpToPage(_pageIndex);
-          }
+          if (mounted && !_userInteracted) setState(() => _selected = target);
         });
       }
     } else if (trialEnded && _selected == _PlanChoice.trial) {
@@ -222,7 +200,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
       widget.onReadOnlyEnter!();
     } else {
       // 页面关不掉时把选中切到年付，按钮变成确认订阅。
-      _tapChoice(2);
+      _tapChoice(_PlanChoice.yearly);
     }
   }
 
@@ -283,28 +261,9 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     if (mounted) setState(() => _busy = false);
   }
 
-  void _onPageChanged(int index, {required bool trialEnded}) {
+  void _tapChoice(_PlanChoice choice) {
     _userInteracted = true;
-    setState(() {
-      _pageIndex = index;
-      // 试用已结束的灰卡滑到也不可选，选中态保持不变。
-      if (!(_choices[index] == _PlanChoice.trial && trialEnded)) {
-        _selected = _choices[index];
-      }
-    });
-  }
-
-  void _tapChoice(int index) {
-    _userInteracted = true;
-    setState(() {
-      _selected = _choices[index];
-      _pageIndex = index;
-    });
-    _planController.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
+    setState(() => _selected = choice);
   }
 
   /// 输入激活码弹窗：支持粘贴，自动去空格转大写，
@@ -340,7 +299,6 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     final entitlement = ref.watch(entitlementProvider);
     _syncInitialSelection(entitlement);
     final now = DateTime.now();
-    final trialEnded = entitlement.trialEnded(now);
     final trialActive = entitlement.status == EntitlementStatus.trial;
 
     final String subtitle;
@@ -452,9 +410,8 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                             const SizedBox(height: 20),
                             // 三张方形方案卡：横向并列、左右滑动切换。
                             _PlanPager(
-                              controller: _planController,
                               selected: _selected,
-                              trialEnded: trialEnded,
+                              showTrial: entitlement.trialEndsAt == null,
                               trialActive: trialActive,
                               trialDaysLeft: entitlement.trialDaysLeft(now),
                               afdianEnabled: widget.afdianEnabled,
@@ -474,12 +431,8 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                                           .afdianMonthlyPrice)
                                   : entitlement
                                       .priceOf(SubscriptionPlan.monthly)),
-                              onPageChanged: (index) =>
-                                  _onPageChanged(index, trialEnded: trialEnded),
                               onTapChoice: _tapChoice,
                             ),
-                            const SizedBox(height: 10),
-                            _PlanDots(selectedIndex: _pageIndex),
                             const SizedBox(height: 18),
                             // 权益清单精简为核心三条，列在卡片下方。
                             _FeatureRow(text: s.paywallFeatureWrite),
@@ -691,9 +644,7 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: _busy
-                ? null
-                : () => _submit(transfer: !widget.restore),
+            onPressed: _busy ? null : () => _submit(transfer: !widget.restore),
             child: Text(widget.restore ? s.activateCode : s.restoreOrTransfer),
           ),
         ],
@@ -704,8 +655,7 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
           child: Text(s.cancel),
         ),
         FilledButton(
-          onPressed:
-              _busy ? null : () => _submit(transfer: widget.restore),
+          onPressed: _busy ? null : () => _submit(transfer: widget.restore),
           child: _busy
               ? const SizedBox(
                   width: 18,
@@ -718,7 +668,6 @@ class _ActivationCodeDialogState extends ConsumerState<_ActivationCodeDialog> {
     );
   }
 }
-
 
 /// 订阅页底部次级入口卡：实色卡片、统一行高，
 /// 每行图标盒 + 标题 + 一句副标题 + 箭头。
@@ -769,8 +718,9 @@ class _SecondaryEntries extends StatelessWidget {
               context,
               icon: Icons.restore_outlined,
               title: s.restorePurchase,
-              subtitle:
-                  afdianEnabled ? s.restoreSubtitleAfdian : s.restoreSubtitlePlay,
+              subtitle: afdianEnabled
+                  ? s.restoreSubtitleAfdian
+                  : s.restoreSubtitlePlay,
               onTap: busy ? null : onRestore,
             ),
           ],
@@ -834,111 +784,76 @@ class _SecondaryEntries extends StatelessWidget {
   }
 }
 
-/// 三张方形方案卡横向分页：试用 / 月付 / 年付，
-/// 相邻卡露出大半，左右滑动切换选中。
+/// 方案卡从左到右横向排列：等宽、左对齐、间距统一，
+/// 可横向滚动但不强制居中吸附。试用未激活时三张
+/// （试用/月付/年付）；试用已激活或结束后移除试用卡，
+/// 只剩月付/年付两张。
 class _PlanPager extends StatelessWidget {
   const _PlanPager({
-    required this.controller,
     required this.selected,
-    required this.trialEnded,
+    required this.showTrial,
     required this.trialActive,
     required this.trialDaysLeft,
     required this.afdianEnabled,
     required this.yearlyPrice,
     required this.monthlyPrice,
-    required this.onPageChanged,
     required this.onTapChoice,
   });
 
-  final PageController controller;
   final _PlanChoice selected;
-  final bool trialEnded;
+  final bool showTrial;
   final bool trialActive;
   final int trialDaysLeft;
   final bool afdianEnabled;
   final String yearlyPrice;
   final String monthlyPrice;
-  final ValueChanged<int> onPageChanged;
-  final ValueChanged<int> onTapChoice;
+  final ValueChanged<_PlanChoice> onTapChoice;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final cards = <Widget>[
+      if (showTrial)
+        _PlanCard(
+          title: s.planTrial,
+          price: s.trialFreePrice,
+          note: trialActive ? s.trialDaysLeft(trialDaysLeft) : s.trialCardNote,
+          selected: selected == _PlanChoice.trial,
+          onTap: () => onTapChoice(_PlanChoice.trial),
+        ),
+      _PlanCard(
+        title: s.planMonthly,
+        price: monthlyPrice,
+        note: afdianEnabled ? s.planMonthlyNoteAfdian : s.planMonthlyNotePlay,
+        selected: selected == _PlanChoice.monthly,
+        onTap: () => onTapChoice(_PlanChoice.monthly),
+      ),
+      _PlanCard(
+        title: s.planYearly,
+        price: yearlyPrice,
+        note: afdianEnabled ? s.planYearlyNoteAfdian : s.planYearlyNotePlay,
+        badge: s.yearlyBadge,
+        selected: selected == _PlanChoice.yearly,
+        onTap: () => onTapChoice(_PlanChoice.yearly),
+      ),
+    ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 卡片为正方形：边长 = 分页宽度（viewportFraction 0.54）
-        // 减去卡片左右各 6 的间距，相邻卡露出大半暗示可滑动。
-        final cardSide = constraints.maxWidth * 0.54 - 12;
+        // 等宽卡片：两张时各占一半减间距；三张时固定宽度
+        // 左排横向滚动，第三张露出部分暗示可滑。
+        final cardWidth = cards.length == 2
+            ? (constraints.maxWidth - 12) / 2
+            : constraints.maxWidth * 0.46;
         return SizedBox(
-          height: cardSide,
-          child: PageView(
-            controller: controller,
-            // 相邻卡提前构建，滑动时不闪烁。
-            allowImplicitScrolling: true,
-            onPageChanged: onPageChanged,
-            children: [
-              _PlanCard(
-                title: s.planTrial,
-                price: s.trialFreePrice,
-                note: trialActive
-                    ? s.trialDaysLeft(trialDaysLeft)
-                    : s.trialCardNote,
-                badge: trialEnded ? s.trialEndedBadge : null,
-                selected: selected == _PlanChoice.trial,
-                // 试用已结束：变灰不可选。
-                enabled: !trialEnded,
-                onTap: () => onTapChoice(0),
-              ),
-              _PlanCard(
-                title: s.planMonthly,
-                price: monthlyPrice,
-                note: afdianEnabled
-                    ? s.planMonthlyNoteAfdian
-                    : s.planMonthlyNotePlay,
-                selected: selected == _PlanChoice.monthly,
-                onTap: () => onTapChoice(1),
-              ),
-              _PlanCard(
-                title: s.planYearly,
-                price: yearlyPrice,
-                note: afdianEnabled
-                    ? s.planYearlyNoteAfdian
-                    : s.planYearlyNotePlay,
-                badge: s.yearlyBadge,
-                selected: selected == _PlanChoice.yearly,
-                onTap: () => onTapChoice(2),
-              ),
-            ],
+          height: cardWidth,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: cards.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) => SizedBox(width: cardWidth, child: cards[i]),
           ),
         );
       },
-    );
-  }
-}
-
-class _PlanDots extends StatelessWidget {
-  const _PlanDots({required this.selectedIndex});
-
-  final int selectedIndex;
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        for (var i = 0; i < 3; i++)
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            width: i == selectedIndex ? 18 : 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: i == selectedIndex ? primary : primary.withOpacity(0.25),
-              borderRadius: BorderRadius.circular(20),
-            ),
-          ),
-      ],
     );
   }
 }
@@ -978,7 +893,6 @@ class _PlanCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badge,
-    this.enabled = true,
   });
 
   final String title;
@@ -987,7 +901,6 @@ class _PlanCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final String? badge;
-  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -1000,22 +913,22 @@ class _PlanCard extends StatelessWidget {
       surface,
     );
     final card = Material(
-      color: selected && enabled ? selectedSurface : surface,
+      color: selected ? selectedSurface : surface,
       borderRadius: BorderRadius.circular(AppTheme.radiusCard),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: enabled ? onTap : null,
+        onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppTheme.radiusCard),
             border: Border.all(
-              color: selected && enabled
+              color: selected
                   ? primary
                   : (isDark
                       ? Colors.white.withOpacity(0.10)
                       : Colors.black.withOpacity(0.08)),
-              width: selected && enabled ? 2 : 1,
+              width: selected ? 2 : 1,
             ),
           ),
           child: Column(
@@ -1032,11 +945,11 @@ class _PlanCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Icon(
-                    selected && enabled
+                    selected
                         ? Icons.check_circle
                         : Icons.radio_button_unchecked,
                     size: 22,
-                    color: selected && enabled
+                    color: selected
                         ? primary
                         : theme.textTheme.bodySmall?.color,
                   ),
@@ -1048,9 +961,7 @@ class _PlanCard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: enabled
-                        ? primary.withOpacity(isDark ? 0.24 : 0.12)
-                        : theme.textTheme.bodySmall?.color?.withOpacity(0.15),
+                    color: primary.withOpacity(isDark ? 0.24 : 0.12),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -1058,8 +969,7 @@ class _PlanCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color:
-                          enabled ? primary : theme.textTheme.bodySmall?.color,
+                      color: primary,
                     ),
                   ),
                 ),
@@ -1068,7 +978,7 @@ class _PlanCard extends StatelessWidget {
               Text(
                 price,
                 style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1086,12 +996,6 @@ class _PlanCard extends StatelessWidget {
         ),
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: enabled ? card : Opacity(opacity: 0.45, child: card),
-      ),
-    );
+    return card;
   }
 }
