@@ -7,6 +7,7 @@ import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/l10n/app_strings.dart';
+import 'package:todays/infrastructure/subscription/activation.dart';
 import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
@@ -65,7 +66,9 @@ class HomePage extends ConsumerWidget {
                 ],
               ),
             ),
-            // ---- 订阅状态横幅：只读时常驻提示，试用剩 ≤2 天时提醒 ----
+            // ---- 公告条：后台下发，可关闭，内容变化才再显示 ----
+            const _AnnouncementBanner(),
+            // ---- 订阅状态横幅：只读/到期提醒 ----
             const _SubscriptionBanner(),
             // ---- 上半部分：心情日历（去掉外层盒子背景，直接平铺在页面背景上） ----
             Padding(
@@ -269,7 +272,19 @@ class _SubscriptionBanner extends ConsumerWidget {
         !entitlement.developerMode) {
       text = s.trialNotActivatedBanner;
     } else if (entitlement.isReadOnly) {
-      text = s.readOnlyBanner;
+      // 订阅到期只读与试用结束只读文案区分，说明原因。
+      text = entitlement.subscriptionExpiresAt != null
+          ? s.subscriptionExpiredBanner
+          : s.readOnlyBanner;
+    } else if (entitlement.status == EntitlementStatus.subscribed &&
+        !entitlement.developerMode &&
+        entitlement.subscriptionExpiresAt != null &&
+        _daysLeft(entitlement.subscriptionExpiresAt!) <= 3 &&
+        _daysLeft(entitlement.subscriptionExpiresAt!) >= 0) {
+      // 订阅到期前 3 天提醒续费（可关闭当天，见 _ExpiryDismiss）。
+      return _ExpiryBanner(
+          text: s.subscriptionEndingBanner(
+              _daysLeft(entitlement.subscriptionExpiresAt!)));
     } else if (entitlement.status == EntitlementStatus.trial &&
         !entitlement.developerMode &&
         entitlement.trialDaysLeft(DateTime.now()) <= 2) {
@@ -305,6 +320,166 @@ class _SubscriptionBanner extends ConsumerWidget {
                 fontWeight: FontWeight.w600,
                 color: theme.colorScheme.primary,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+int _daysLeft(DateTime expiresAt) {
+  final diff = expiresAt.difference(DateTime.now());
+  if (diff.isNegative) return -1;
+  return (diff.inMinutes / (24 * 60)).ceil();
+}
+
+/// 到期提醒横幅：可关闭，关闭后当天不再显示，次日再提醒。
+class _ExpiryBanner extends ConsumerStatefulWidget {
+  const _ExpiryBanner({required this.text});
+  final String text;
+  @override
+  ConsumerState<_ExpiryBanner> createState() => _ExpiryBannerState();
+}
+
+class _ExpiryBannerState extends ConsumerState<_ExpiryBanner> {
+  bool? _dismissedToday;
+
+  String get _today {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ref
+        .read(settingsRepositoryProvider)
+        .get(SettingKeys.expiryBannerDismissedDate)
+        .then((v) {
+      if (mounted) setState(() => _dismissedToday = v == _today);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_dismissedToday != false) return const SizedBox.shrink();
+    final s = AppStrings.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppTheme.paddingPage, 4, AppTheme.paddingPage, 8),
+      child: PlainCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        onTap: () => showPaywall(context),
+        child: Row(
+          children: [
+            Icon(Icons.workspace_premium_outlined,
+                size: AppTheme.iconGlyphSize, color: theme.colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(widget.text,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w500)),
+            ),
+            Text(s.renewNow,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.primary)),
+            IconButton(
+              icon: const Icon(Icons.close, size: 18),
+              visualDensity: VisualDensity.compact,
+              onPressed: () async {
+                await ref
+                    .read(settingsRepositoryProvider)
+                    .set(SettingKeys.expiryBannerDismissedDate, _today);
+                if (mounted) setState(() => _dismissedToday = true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 公告条：config.announcement 非空时显示；关闭后按内容
+/// 哈希持久化，同一条不再显示，内容变化才重新显示。
+/// 离线/拉取失败时 remoteConfig 为空，不显示不挡使用。
+class _AnnouncementBanner extends ConsumerStatefulWidget {
+  const _AnnouncementBanner();
+  @override
+  ConsumerState<_AnnouncementBanner> createState() =>
+      _AnnouncementBannerState();
+}
+
+class _AnnouncementBannerState extends ConsumerState<_AnnouncementBanner> {
+  String? _dismissedHash;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref
+        .read(settingsRepositoryProvider)
+        .get(SettingKeys.dismissedAnnouncementHash)
+        .then((v) {
+      if (mounted) {
+        setState(() {
+          _dismissedHash = v;
+          _loaded = true;
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final announcement =
+        ref.watch(entitlementProvider).remoteConfig?.announcement;
+    if (!_loaded || announcement == null || announcement.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (_dismissedHash == announcementHash(announcement)) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppTheme.paddingPage, 4, AppTheme.paddingPage, 8),
+      child: PlainCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.campaign_outlined,
+                size: AppTheme.iconGlyphSize, color: theme.colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.announcement,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(announcement,
+                      style: const TextStyle(fontSize: 14, height: 1.4)),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, size: 18),
+              visualDensity: VisualDensity.compact,
+              onPressed: () async {
+                final hash = announcementHash(announcement);
+                await ref
+                    .read(settingsRepositoryProvider)
+                    .set(SettingKeys.dismissedAnnouncementHash, hash);
+                if (mounted) setState(() => _dismissedHash = hash);
+              },
             ),
           ],
         ),
