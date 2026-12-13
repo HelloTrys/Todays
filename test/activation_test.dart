@@ -193,6 +193,25 @@ void main() {
       service.dispose();
     });
 
+    test('后台错误码全部映射，不再笼统 unknown', () {
+      // 2026-12-13 恢复失败回归：code_expired/order_not_found/
+      // transfer_*/code_wrong_app 等此前未映射，界面只显示
+      // 「激活失败，请稍后再试」，无法定位。
+      expect(activationErrorOf('code_expired'), ActivationError.codeExpired);
+      expect(activationErrorOf('order_not_found'), ActivationError.orderNotFound);
+      expect(activationErrorOf('transfer_limit'), ActivationError.transferLimit);
+      expect(
+          activationErrorOf('transfer_cooldown'), ActivationError.transferCooldown);
+      expect(activationErrorOf('code_wrong_app'), ActivationError.codeWrongApp);
+      expect(activationErrorOf('app_not_found'), ActivationError.appUnavailable);
+      expect(activationErrorOf('app_disabled'), ActivationError.appUnavailable);
+      expect(
+          activationErrorOf('server_misconfigured'), ActivationError.serverError);
+      expect(activationErrorOf('rate_limited'), ActivationError.rateLimited);
+      expect(activationErrorOf('code_not_found'), ActivationError.codeNotFound);
+      expect(activationErrorOf('code_revoked'), ActivationError.codeRevoked);
+    });
+
     test('异设备转移到本机走 restore，成功生效', () async {
       final api = _FakeActivationApi()
         ..activateResult =
@@ -448,7 +467,8 @@ void main() {
       expect(ok.plan, SubscriptionPlan.monthly);
       expect(ok.expiresAt!.toUtc(), DateTime.utc(2027, 1, 12));
       expect(requests.last.$1, '/api/v1/activate');
-      expect(requests.last.$2, {'code': 'GOOD-CODE', 'device_id': 'device-1'});
+      expect(requests.last.$2,
+          {'code': 'GOOD-CODE', 'device_id': 'device-1', 'app': 'todays'});
 
       final used = await api.activate('USED-CODE', 'device-1');
       expect(used.error, ActivationError.codeUsedOtherDevice);
@@ -463,7 +483,8 @@ void main() {
       final status = await api.status('device-1', 'token-9');
       expect(status.ok, isTrue);
       expect(status.status, ActivationStatus.active);
-      expect(requests.last.$2, {'device_id': 'device-1', 'token': 'token-9'});
+      expect(requests.last.$2,
+          {'device_id': 'device-1', 'token': 'token-9', 'app': 'todays'});
     });
 
     test('连不上后台返回 network 错误不抛异常', () async {
