@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/motion.dart';
 
 /// 导航层玻璃 + 内容层纯色面（2026-12-08 按 Apple WWDC 2025 Liquid Glass
 /// 官方规则推倒重做，上一版把玻璃糊满内容卡片是明确禁止的用法）。
@@ -83,17 +84,19 @@ class PlainCard extends StatelessWidget {
         child: content,
       );
     }
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        border: border,
-        boxShadow: shadow,
-      ),
-      child: Material(
-        color: surface,
-        borderRadius: borderRadius,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onTap, child: content),
+    return PressableScale(
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: border,
+          boxShadow: shadow,
+        ),
+        child: Material(
+          color: surface,
+          borderRadius: borderRadius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(onTap: onTap, child: content),
+        ),
       ),
     );
   }
@@ -328,11 +331,25 @@ Future<T?> showAppDialog<T>({
   required WidgetBuilder builder,
   bool barrierDismissible = true,
 }) {
-  return showDialog<T>(
+  final reduce = AppMotion.reduceMotion(context);
+  return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.black.withOpacity(0.18),
-    builder: builder,
+    transitionDuration: reduce ? Duration.zero : AppMotion.normal,
+    pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final curved =
+          CurvedAnimation(parent: animation, curve: AppMotion.curve);
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+          child: child,
+        ),
+      );
+    },
   );
 }
 
@@ -340,11 +357,14 @@ Future<T?> showAppDialog<T>({
 ///
 /// 比默认 MaterialPageRoute 的全幅滑动更轻，不抢内容本身的风头。
 Future<T?> pushPage<T>(BuildContext context, Widget page) {
+  final reduce = AppMotion.reduceMotion(context);
   return Navigator.of(context).push<T>(
     PageRouteBuilder<T>(
       pageBuilder: (context, animation, secondaryAnimation) => page,
-      transitionDuration: const Duration(milliseconds: 280),
-      reverseTransitionDuration: const Duration(milliseconds: 240),
+      transitionDuration:
+          reduce ? Duration.zero : const Duration(milliseconds: 280),
+      reverseTransitionDuration:
+          reduce ? Duration.zero : const Duration(milliseconds: 240),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         final curved =
             CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
@@ -368,10 +388,18 @@ Future<T?> pushPage<T>(BuildContext context, Widget page) {
 /// 只在同一个 key 第一次出现时播一次（用静态集合记住已播过的 key），
 /// 滚动回来时不再重播，避免列表上下翻时反复闪动。
 class EntranceItem extends StatefulWidget {
-  const EntranceItem({super.key, required this.itemKey, required this.child});
+  const EntranceItem({
+    super.key,
+    required this.itemKey,
+    required this.child,
+    this.index = 0,
+  });
 
   final String itemKey;
   final Widget child;
+
+  /// 列表序号：入场按序号错开 40ms（上限 5 级），营造顺滑层次。
+  final int index;
 
   static final Set<String> _shown = {};
 
@@ -403,7 +431,14 @@ class _EntranceItemState extends State<EntranceItem>
       CurvedAnimation(parent: _controller, curve: Curves.easeOut),
     );
     if (firstTime) {
-      _controller.forward();
+      final delay = Duration(milliseconds: 40 * (widget.index.clamp(0, 5)));
+      if (delay == Duration.zero) {
+        _controller.forward();
+      } else {
+        Future<void>.delayed(delay, () {
+          if (mounted) _controller.forward();
+        });
+      }
     } else {
       _controller.value = 1;
     }
@@ -417,6 +452,7 @@ class _EntranceItemState extends State<EntranceItem>
 
   @override
   Widget build(BuildContext context) {
+    if (AppMotion.reduceMotion(context)) return widget.child;
     return FadeTransition(
       opacity: _opacity,
       child: SlideTransition(position: _offset, child: widget.child),
