@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
@@ -9,6 +11,7 @@ import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/plugins/api/permissions.dart';
 import 'package:todays/plugins/manager/plugin_host.dart';
+import 'package:todays/plugins/api/plugin_network.dart';
 import 'package:todays/plugins/manager/plugin_manager.dart';
 
 /// 权限文案在 AppStrings 里的 key 后缀。注意 [PluginPermission.name]
@@ -24,6 +27,7 @@ String _permissionKey(PluginPermission p) => switch (p) {
       PluginPermission.uiWidgets => 'uiWidgets',
       PluginPermission.notifications => 'notifications',
       PluginPermission.storage => 'storage',
+      PluginPermission.network => 'network',
     };
 
 /// 插件管理中心（设置 → 插件管理）。
@@ -93,7 +97,10 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Future<Set<PluginPermission>?> _askPermissions(
       PluginManifest manifest) async {
     final s = AppStrings.of(context);
-    final granted = <PluginPermission>{...manifest.permissions};
+    // 联网权限默认不勾选，用户需主动开启。
+    final granted = <PluginPermission>{
+      ...manifest.permissions.where((p) => p != PluginPermission.network),
+    };
     return showAppDialog<Set<PluginPermission>>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -159,6 +166,28 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
       moodRepository: DriftMoodRepository(db),
       settingsRepository: DriftSettingsRepository(db),
       manager: manager,
+      confirmNetworkHost: (host) async {
+        if (!mounted) return false;
+        final s = AppStrings.of(context);
+        final allowed = await showAppDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(s.pluginNetworkConfirmTitle),
+            content: Text(s.pluginNetworkConfirmBody(plugin.name, host)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(s.cancel),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(s.pluginNetworkAllow),
+              ),
+            ],
+          ),
+        );
+        return allowed ?? false;
+      },
     );
     final result = await host.run();
     if (!mounted) return;
@@ -177,6 +206,24 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   Future<void> _showDetail(PluginInfo plugin) async {
     final s = AppStrings.of(context);
     final granted = await _manager.grantedPermissions(plugin.id);
+    final settings = DriftSettingsRepository(ref.read(appDatabaseProvider));
+    final network = PluginNetworkService(
+        pluginId: plugin.id, settingsRepository: settings);
+    var allowedHosts = await network.allowedHosts();
+    // 通用插件配置（endpoint/apiKey/model），存插件专属存储 aiConfig。
+    var config = <String, dynamic>{};
+    final rawConfig = await settings.get('plugin:${plugin.id}:aiConfig');
+    if (rawConfig != null) {
+      try {
+        config = (jsonDecode(rawConfig) as Map).cast<String, dynamic>();
+      } catch (_) {}
+    }
+    final endpointCtrl =
+        TextEditingController(text: config['endpoint']?.toString() ?? '');
+    final apiKeyCtrl =
+        TextEditingController(text: config['apiKey']?.toString() ?? '');
+    final modelCtrl =
+        TextEditingController(text: config['model']?.toString() ?? '');
     if (!mounted) return;
     await showAppDialog(
       context: context,
@@ -219,6 +266,66 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                     },
                   );
                 }),
+                const SizedBox(height: 12),
+                Text(s.pluginAllowedHosts,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (allowedHosts.isEmpty) Text(s.pluginNoAllowedHosts),
+                ...allowedHosts.map((host) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(host),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () async {
+                          await network.removeHost(host);
+                          setState(() => allowedHosts.remove(host));
+                        },
+                      ),
+                    )),
+                const SizedBox(height: 12),
+                Text(s.pluginConfig,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(s.pluginConfigHint),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: endpointCtrl,
+                  decoration:
+                      InputDecoration(labelText: s.pluginConfigEndpoint),
+                  keyboardType: TextInputType.url,
+                ),
+                TextField(
+                  controller: apiKeyCtrl,
+                  decoration:
+                      InputDecoration(labelText: s.pluginConfigApiKey),
+                  obscureText: true,
+                ),
+                TextField(
+                  controller: modelCtrl,
+                  decoration: InputDecoration(labelText: s.pluginConfigModel),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      await settings.set(
+                        'plugin:${plugin.id}:aiConfig',
+                        jsonEncode({
+                          'endpoint': endpointCtrl.text.trim(),
+                          'apiKey': apiKeyCtrl.text.trim(),
+                          'model': modelCtrl.text.trim(),
+                        }),
+                      );
+                      if (mounted) {
+                        messenger.showSnackBar(
+                          SnackBar(content: Text(s.pluginConfigSaved)),
+                        );
+                      }
+                    },
+                    child: Text(s.save),
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Text(s.pluginRunLog,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
