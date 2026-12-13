@@ -398,6 +398,13 @@ class AppStrings {
   String get codeUsedOtherDevice => _s('codeUsedOtherDevice');
   String get codeRevoked => _s('codeRevoked');
   String get codeRateLimited => _s('codeRateLimited');
+  String get codeExpired => _s('codeExpired');
+  String get orderNotFound => _s('orderNotFound');
+  String get transferLimit => _s('transferLimit');
+  String get transferCooldown => _s('transferCooldown');
+  String get codeWrongApp => _s('codeWrongApp');
+  String get appUnavailable => _s('appUnavailable');
+  String get codeServerError => _s('codeServerError');
   String get codeNetworkError => _s('codeNetworkError');
   String get codeUnknownError => _s('codeUnknownError');
   String get paywallTitle => _s('paywallTitle');
@@ -779,7 +786,14 @@ const Map<String, String> _zhMap = {
   'codeNotFound': '激活码不存在，请核对后重试',
   'codeUsedOtherDevice': '这个激活码已在其他设备使用。可以转移到本机，原设备将失效。',
   'codeRevoked': '这个激活码已作废，请重新购买或联系我们',
-  'codeRateLimited': '尝试太频繁，请稍后再试',
+  'codeRateLimited': '尝试太频繁，请等 10 分钟后再试',
+  'codeExpired': '这个激活码已过期，请重新购买续费',
+  'orderNotFound': '没找到这个订单，或订单还没关联激活码，请核对订单号',
+  'transferLimit': '这个激活码转移次数已达上限，请联系我们处理',
+  'transferCooldown': '刚转移过不久，请过段时间再转移',
+  'codeWrongApp': '这个激活码不属于 Todays，请核对是否输错应用的码',
+  'appUnavailable': '服务暂时不可用，请稍后再试',
+  'codeServerError': '服务器配置异常，请联系我们处理',
   'codeNetworkError': '网络连接失败，请检查网络后重试',
   'codeUnknownError': '激活失败，请稍后再试',
   'paywallTitle': '继续记录你的每一天',
@@ -1171,7 +1185,14 @@ const Map<String, String> _enMap = {
   'codeUsedOtherDevice':
       'This code is already in use on another device. You can transfer it here; the other device will lose access.',
   'codeRevoked': 'This code has been revoked. Buy a new one or contact us.',
-  'codeRateLimited': 'Too many attempts. Please try again later.',
+  'codeRateLimited': 'Too many attempts. Wait 10 minutes and try again.',
+  'codeExpired': 'This code has expired. Buy a new one to renew.',
+  'orderNotFound': 'Order not found, or not linked to a code yet. Check the order number.',
+  'transferLimit': 'This code has reached its transfer limit. Contact us for help.',
+  'transferCooldown': 'This code was transferred recently. Try again later.',
+  'codeWrongApp': 'This code is not for Todays. Check you entered the right code.',
+  'appUnavailable': 'Service temporarily unavailable. Try again later.',
+  'codeServerError': 'Server configuration error. Contact us for help.',
   'codeNetworkError': 'Network error. Check your connection and try again.',
   'codeUnknownError': 'Activation failed. Please try again later.',
   'paywallTitle': 'Keep recording every day',
