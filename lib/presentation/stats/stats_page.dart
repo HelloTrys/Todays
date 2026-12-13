@@ -4,6 +4,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/core/theme/motion.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/domain/repositories/repositories.dart';
@@ -59,7 +60,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         future: _statsFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const StatsSkeleton();
           }
           if (snapshot.hasError || !snapshot.hasData) {
             return Center(child: Text(s.statsLoadFailed(snapshot.error ?? '')));
