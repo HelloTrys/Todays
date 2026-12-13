@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter_js/flutter_js.dart';
+import 'package:todays/plugins/runtime/plugin_bridge_codec.dart';
 
 /// JS 运行时适配层（Runtime Adapter）。
 ///
@@ -19,7 +19,8 @@ abstract class JsRuntimeAdapter {
   Future<dynamic> evaluate(String code, {Duration timeout});
 
   /// 注册宿主消息通道：JS 通过 sendMessage(channel, payload) 调用宿主。
-  void onMessage(String channel, Future<String?> Function(String payload) handler);
+  void onMessage(
+      String channel, Future<String?> Function(String payload) handler);
 
   /// 释放运行时。
   void dispose();
@@ -43,39 +44,45 @@ class FlutterJsRuntimeAdapter implements JsRuntimeAdapter {
   bool _disposed = false;
 
   @override
-  Future<dynamic> evaluate(String code, {Duration timeout = const Duration(seconds: 10)}) async {
+  Future<dynamic> evaluate(String code,
+      {Duration timeout = const Duration(seconds: 10)}) async {
     if (_disposed) throw PluginException('运行时已释放');
     try {
-      final result = await Future(() => _runtime.evaluate(code)).timeout(timeout);
+      final result =
+          await Future(() => _runtime.evaluate(code)).timeout(timeout);
       return _decode(result);
     } on TimeoutException {
       throw PluginTimeoutException();
+    } on PluginException {
+      rethrow;
     } catch (e) {
       throw PluginException(e.toString());
     }
   }
 
-  /// flutter_js 返回的是 JS 值的字符串表示；约定插件返回 JSON 字符串。
+  /// flutter_js 的 evaluate 返回 JsEvalResult 对象（stringResult +
+  /// rawResult），不是 JS 值本身。取 rawResult 再归一化：JS 对象已是
+  /// Map/List，JSON 字符串解码为 Map/List，其余原样返回。
+  /// JS 抛错时 isError 为 true，转成 PluginException 让宿主记日志。
   dynamic _decode(dynamic result) {
-    if (result is String) {
-      final trimmed = result.trim();
-      if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-          (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-        try {
-          return jsonDecode(trimmed);
-        } catch (_) {
-          return result;
-        }
+    if (result is JsEvalResult) {
+      if (result.isError) {
+        throw PluginException(result.stringResult);
       }
-      return result;
+      return decodePluginEvalValue(result.rawResult);
     }
-    return result;
+    return decodePluginEvalValue(result);
   }
 
   @override
-  void onMessage(String channel, Future<String?> Function(String payload) handler) {
+  void onMessage(
+      String channel, Future<String?> Function(String payload) handler) {
     _runtime.onMessage(channel, (dynamic args) async {
-      final payload = args?.toString() ?? '';
+      // QuickJS 通道已把 JS 发来的 JSON 解码成 Map/List 再回调，
+      // JavaScriptCore 通道则给原始字符串；统一归一化为 JSON 字符串，
+      // 绝不能对 Map 直接 toString()（那是无引号的 Dart 字面量，
+      // jsonDecode 必抛 FormatException）。
+      final payload = normalizePluginMessagePayload(args);
       final response = await handler(payload);
       return response;
     });
