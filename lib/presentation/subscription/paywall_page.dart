@@ -343,8 +343,8 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                           children: [
                             Center(
                               child: Container(
-                                width: 56,
-                                height: 56,
+                                width: 72,
+                                height: 72,
                                 decoration: BoxDecoration(
                                   color: Color.alphaBlend(
                                     theme.colorScheme.primary.withOpacity(
@@ -355,10 +355,10 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
                                         ? const Color(0xFF1C1C1E)
                                         : Colors.white,
                                   ),
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Icon(Icons.calendar_month,
-                                    size: 30, color: theme.colorScheme.primary),
+                                    size: 36, color: theme.colorScheme.primary),
                               ),
                             ),
                             const SizedBox(height: 16),
