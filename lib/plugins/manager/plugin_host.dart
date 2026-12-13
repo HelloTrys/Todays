@@ -6,6 +6,7 @@ import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/plugins/api/permissions.dart';
 import 'package:todays/plugins/api/plugin_api.dart';
+import 'package:todays/plugins/api/plugin_network.dart';
 import 'package:todays/plugins/manager/plugin_manager.dart';
 import 'package:todays/plugins/runtime/runtime_adapter.dart';
 
@@ -28,6 +29,7 @@ class PluginHost {
     required this.settingsRepository,
     required this.manager,
     JsRuntimeAdapter Function()? runtimeFactory,
+    this.confirmNetworkHost,
   }) : _runtimeFactory = runtimeFactory ?? (() => FlutterJsRuntimeAdapter());
 
   final PluginInfo plugin;
@@ -37,6 +39,9 @@ class PluginHost {
   final DriftSettingsRepository settingsRepository;
   final PluginManager manager;
   final JsRuntimeAdapter Function() _runtimeFactory;
+
+  /// 插件首次访问某域名时的用户确认（管理页弹窗注入）。
+  final PluginHostConfirm? confirmNetworkHost;
 
   final List<String> log = [];
 
@@ -69,8 +74,28 @@ var Todays = {
   getMoodTypes: function () { return __todaysCall('mood.types', {}); },
   setMood: function (args) { return __todaysCall('mood.set', args); },
   storageGet: function (key) { return __todaysCall('storage.get', { key: key }); },
-  storageSet: function (key, value) { return __todaysCall('storage.set', { key: key, value: value }); }
+  storageSet: function (key, value) { return __todaysCall('storage.set', { key: key, value: value }); },
+  httpRequest: function (args) { return __todaysCall('network.request', args); },
+  fetch: function (url, options) {
+    options = options || {};
+    return __todaysCall('network.request', {
+      url: url,
+      method: options.method || 'GET',
+      headers: options.headers || {},
+      body: options.body == null ? null : options.body,
+      timeoutMs: options.timeoutMs || null
+    }).then(function (r) {
+      return {
+        status: r.status,
+        ok: r.ok,
+        headers: r.headers,
+        text: function () { return Promise.resolve(r.body); },
+        json: function () { return Promise.resolve(JSON.parse(r.body)); }
+      };
+    });
+  }
 };
+var fetch = Todays.fetch;
 ''';
 
   /// 运行插件：返回 main() 的返回值（JSON 可序列化），失败返回 null 并记日志。
@@ -81,6 +106,11 @@ var Todays = {
       diaryRepository: diaryRepository,
       moodRepository: moodRepository,
       settingsRepository: settingsRepository,
+      networkService: PluginNetworkService(
+        pluginId: plugin.id,
+        settingsRepository: settingsRepository,
+        confirmHost: confirmNetworkHost,
+      ),
     );
     final runtime = _runtimeFactory();
     runtime.onMessage('todays', (payload) async {
@@ -117,7 +147,11 @@ var Todays = {
         'main().then(function (r) { __todaysResult = JSON.stringify(r); })'
         '.catch(function (e) { __todaysError = String(e && e.message || e); });',
       );
-      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      // 联网插件（如 AI 分析）单次请求最长 60 秒，运行上限放宽到 90 秒。
+      final deadline = DateTime.now().add(Duration(
+          seconds: grantedPermissions.contains(PluginPermission.network)
+              ? 90
+              : 15));
       while (DateTime.now().isBefore(deadline)) {
         final error = await runtime.evaluate('__todaysError');
         if (error is String && error.isNotEmpty && error != 'null') {
