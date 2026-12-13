@@ -22,6 +22,7 @@ import 'package:todays/presentation/search/search_page.dart';
 import 'package:todays/presentation/settings/plugin_manager_page.dart';
 import 'package:todays/presentation/stats/stats_page.dart';
 import 'package:todays/presentation/subscription/paywall_page.dart';
+import 'package:todays/presentation/agreement/agreement_page.dart';
 
 /// 设置页：主题、周起始日、每日提醒、应用锁、备份恢复、时光胶囊、插件管理。
 ///
@@ -332,7 +333,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: s.aboutVersion('0.1.16'),
+                subtitle: s.aboutVersion('0.1.17'),
                 onTap: _onAboutAppNameTap,
                 // 长按切换开发者模式（隐藏开关，见 _toggleDeveloperMode）。
                 onLongPress: _toggleDeveloperMode,
@@ -363,6 +364,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     );
                   }
                 },
+              ),
+              if (ref.watch(entitlementProvider).remoteConfig?.hasNewVersion ??
+                  false)
+                _SettingsRow(
+                  icon: Icons.system_update_outlined,
+                  title: s.newVersionAvailable(ref
+                      .watch(entitlementProvider)
+                      .remoteConfig!
+                      .latestVersion!),
+                  subtitle: s.viewMoreSubtitle,
+                  trailing: const _SettingsValueChevron(),
+                  onTap: () => launchUrl(
+                    Uri.parse('https://projects.kusteo.com/todays'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                ),
+              _SettingsRow(
+                icon: Icons.privacy_tip_outlined,
+                title: s.privacyPolicy,
+                subtitle: s.privacyPolicySubtitle,
+                trailing: const _SettingsValueChevron(),
+                onTap: () => pushPage(
+                  context,
+                  LegalTextPage(
+                      title: s.privacyPolicy, body: s.privacyPolicyBody),
+                ),
+              ),
+              _SettingsRow(
+                icon: Icons.description_outlined,
+                title: s.userAgreement,
+                subtitle: s.privacyPolicySubtitle,
+                trailing: const _SettingsValueChevron(),
+                onTap: () => pushPage(
+                  context,
+                  LegalTextPage(
+                      title: s.userAgreement, body: s.userAgreementBody),
+                ),
               ),
               _SettingsRow(
                 icon: Icons.open_in_browser_outlined,
