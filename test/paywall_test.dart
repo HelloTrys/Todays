@@ -138,7 +138,7 @@ Future<ProviderContainer> pumpPaywall(
 }
 
 void main() {
-  testWidgets('订阅页三卡：试用/月付/年付滑动、默认年付、动态按钮、次级入口', (tester) async {
+  testWidgets('订阅页卡片左排：试用激活后月付/年付两张、默认年付、动态按钮、次级入口', (tester) async {
     final opened = <Uri>[];
     await pumpPaywall(
       tester,
@@ -166,30 +166,19 @@ void main() {
     expect(find.text('恢复订阅'), findsOneWidget);
     expect(find.text('继续使用'), findsNothing);
     expect(find.byIcon(Icons.close), findsOneWidget);
-    expect(find.byType(PageView), findsOneWidget);
+    expect(find.byType(PageView), findsNothing);
     expect(find.text('输入激活码'), findsOneWidget);
     expect(find.text('去爱发电购买激活码'), findsNothing);
-    // 方形卡片。
-    final yearlyCard = find.ancestor(
-      of: find.text('年付'),
-      matching: find.byType(AspectRatio),
-    );
-    final cardSize = tester.getSize(yearlyCard.first);
-    expect(cardSize.width, closeTo(cardSize.height, 0.1));
-    // 向右滑到月付，再滑到试用卡，按钮文案随选中卡变化。
-    await tester.drag(find.byType(PageView), const Offset(160, 0));
+    // 试用已激活：试用卡移除，只剩月付/年付，从左到右排列。
+    expect(find.text('7 天免费试用'), findsNothing);
+    final monthlyX = tester.getTopLeft(find.text('月付')).dx;
+    final yearlyX = tester.getTopLeft(find.text('年付')).dx;
+    expect(monthlyX, lessThan(yearlyX));
+    // 点月付卡选中，按钮仍是去爱发电购买；点年付切回。
+    await tester.tap(find.text('月付'));
     await tester.pumpAndSettle();
-    expect(find.text('月付'), findsOneWidget);
     expect(find.text('去爱发电购买'), findsOneWidget);
-    await tester.drag(find.byType(PageView), const Offset(160, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('7 天免费试用'), findsOneWidget);
-    expect(find.text('免费'), findsOneWidget);
-    expect(find.text('开始 7 天免费试用'), findsOneWidget);
-    // 滑回年付点确认按钮打开爱发电链接（占位常量）。
-    await tester.drag(find.byType(PageView), const Offset(-160, 0));
-    await tester.pumpAndSettle();
-    await tester.drag(find.byType(PageView), const Offset(-160, 0));
+    await tester.tap(find.text('年付'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('去爱发电购买'));
     await tester.pumpAndSettle();
@@ -219,7 +208,7 @@ void main() {
     expect(find.text('恢复订阅'), findsOneWidget);
   });
 
-  testWidgets('过期拦截页：试用卡变灰不可选标注已结束，右上角叉只读进入', (tester) async {
+  testWidgets('过期拦截页：试用卡移除只剩两卡，右上角叉只读进入', (tester) async {
     final longAgo = DateTime.now()
         .subtract(const Duration(days: 30))
         .millisecondsSinceEpoch
@@ -236,24 +225,12 @@ void main() {
     expect(find.text('继续使用'), findsNothing);
     expect(find.text('只读进入'), findsNothing);
     expect(find.byIcon(Icons.close), findsOneWidget);
-    // 默认选中年付；滑到试用卡：变灰、标注试用已结束、不可选，
-    // 按钮保持去爱发电购买。
+    // 试用结束后试用卡移除，只剩月付/年付两张，默认年付。
     expect(find.text('去爱发电购买'), findsOneWidget);
-    await tester.drag(find.byType(PageView), const Offset(160, 0));
-    await tester.pumpAndSettle();
-    await tester.drag(find.byType(PageView), const Offset(160, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('试用已结束'), findsOneWidget);
-    final trialCard = find.ancestor(
-      of: find.text('7 天免费试用'),
-      matching: find.byType(Opacity),
-    );
-    expect(trialCard, findsWidgets);
-    expect(tester.widget<Opacity>(trialCard.first).opacity, lessThan(1));
-    await tester.tap(find.text('7 天免费试用'), warnIfMissed: false);
-    await tester.pumpAndSettle();
+    expect(find.text('7 天免费试用'), findsNothing);
+    expect(find.text('月付'), findsOneWidget);
+    expect(find.text('年付'), findsOneWidget);
     expect(find.text('开始 7 天免费试用'), findsNothing);
-    expect(find.text('去爱发电购买'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     expect(entered, isTrue);
