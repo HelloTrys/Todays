@@ -436,6 +436,28 @@ class AppStrings {
   String trialEndingBanner(int n) =>
       _s('trialEndingBanner').replaceAll('{n}', '$n');
   String get viewSubscription => _s('viewSubscription');
+  String subscriptionEndingBanner(int n) =>
+      _s('subscriptionEndingBanner').replaceAll('{n}', '$n');
+  String get subscriptionExpiredBanner => _s('subscriptionExpiredBanner');
+  String get renewNow => _s('renewNow');
+  String get announcement => _s('announcement');
+  String get forceUpdateTitle => _s('forceUpdateTitle');
+  String get forceUpdateDefault => _s('forceUpdateDefault');
+  String get updateNow => _s('updateNow');
+  String get exportFirst => _s('exportFirst');
+  String newVersionAvailable(String v) =>
+      _s('newVersionAvailable').replaceAll('{v}', v);
+  String get privacyPolicy => _s('privacyPolicy');
+  String get privacyPolicySubtitle => _s('privacyPolicySubtitle');
+  String get privacyPolicyBody => _s('privacyPolicyBody');
+  String get userAgreement => _s('userAgreement');
+  String get userAgreementBody => _s('userAgreementBody');
+  String get agreeContinue => _s('agreeContinue');
+  String get disagree => _s('disagree');
+  String get agreementTitle => _s('agreementTitle');
+  String get agreementIntro => _s('agreementIntro');
+  String get disagreeHint => _s('disagreeHint');
+  String get exitApp => _s('exitApp');
   String get readOnlyLocked => _s('readOnlyLocked');
 }
 
@@ -794,6 +816,28 @@ const Map<String, String> _zhMap = {
   'trialEndingBanner': '免费试用还剩 {n} 天',
   'viewSubscription': '查看订阅',
   'readOnlyLocked': '只读模式下不能使用此功能，订阅后恢复',
+  'subscriptionEndingBanner': '订阅还剩 {n} 天，到期后将变为只读',
+  'subscriptionExpiredBanner': '订阅已到期，当前为只读模式，可查看和导出日记',
+  'renewNow': '去续费',
+  'announcement': '公告',
+  'forceUpdateTitle': '需要更新',
+  'forceUpdateDefault': '当前版本过低，请更新到最新版本后继续使用。更新前你仍可导出备份。',
+  'updateNow': '去更新',
+  'exportFirst': '先导出备份',
+  'newVersionAvailable': '有新版本 {v}，点此更新',
+  'privacyPolicy': '隐私政策',
+  'privacyPolicySubtitle': '数据如何保存在你的手机里',
+  'privacyPolicyBody':
+      '生效日期：2026 年 12 月 13 日\n更新日期：2026 年 12 月 13 日\n\n导言\n欢迎使用 Todays（以下简称「本应用」）。本应用是一款本地优先的日记与心情日历工具。**你的日记、心情记录、标签和图片只保存在你的手机里，不会上传到我们的服务器，也不会同步到云端。**本政策说明本应用处理哪些信息、为什么处理、以及你拥有的权利。请在使用前仔细阅读；点击「同意并继续」即表示你已阅读并同意本政策。\n\n一、我们处理的信息\n下表逐条说明本应用涉及的信息。未列出的信息，我们不收集。\n\n信息类型｜用途｜是否必需\n日记与心情数据（文字、心情、标签、图片）｜在本机记录与展示，仅存本地数据库｜必需（核心功能）\n随机设备标识（应用生成的 UUID）｜激活码校验、权益绑定与换机转移｜使用激活码时必需\n激活码（你输入的）｜校验订阅权益；服务器仅保存其哈希，不保存原文｜使用激活码时必需\n激活码订单号（可选输入）｜恢复已购权益｜可选\n公告/版本配置请求｜显示公告、价格与更新提示，不含日记内容｜自动（可离线使用）\n应用锁 PIN（哈希）与指纹验证结果｜本机解锁验证，不上传｜可选开启\n备份文件｜由你主动导出到你选择的位置｜可选\n\n**我们不收集通讯录、定位、短信、通话记录，不出售你的数据，应用内没有广告，也没有广告追踪。**\n\n二、权限清单\n通知：用于每日提醒和你自己创建的自定义通知，可在系统设置中关闭。\n精确闹钟：用于让每日提醒准时到达，可在系统设置中关闭，关闭后提醒可能延迟。\n电池优化豁免：减少系统省电对提醒的延迟，可在系统设置中撤销。\n指纹（生物识别）：用于应用锁解锁，验证在本机系统内完成，我们不获取你的指纹数据，可在应用设置中关闭。\n相册/文件选择：用于为日记添加图片、导出备份和日志时选择保存位置，仅在你主动操作时访问你选中的文件。\n\n三、第三方服务\n爱发电：国内版激活码的购买渠道，付款在爱发电完成，其处理规则以爱发电的协议与隐私政策为准。\nGoogle Play：海外版订阅的购买与续费渠道，付款与订阅状态由 Google Play 处理。\nCloudflare：激活校验与公告配置接口（api.afdian.kusteo.com）的托管服务，仅传输上表所列的校验信息。\n\n四、数据存储与安全\n日记数据存储在本机应用私有目录；应用锁 PIN 以哈希形式保存。激活校验请求通过 HTTPS 传输，服务器仅保存激活码哈希、设备标识与到期时间。**卸载应用或清除数据会删除本地日记，请提前导出备份。**\n\n五、你的权利\n查阅与导出：你可随时在应用内查看全部日记，并导出 JSON/Markdown 备份。\n删除：你可删除单篇日记，或卸载应用删除全部本地数据；激活权益记录如需删除，请通过联系邮箱提出。\n撤回同意：你可关闭通知、指纹等可选权限；不同意本政策时请停止使用并卸载应用。\n\n六、未成年人\n未成年人应在监护人指导下阅读本政策并使用本应用；付费订阅应取得监护人同意。\n\n七、政策变更\n本政策更新时会在应用内更新生效日期；**涉及数据用途的重大变化会通过公告说明，并可能要求你重新同意。**\n\n八、联系我们\n隐私相关问题请发邮件到 info@kusteo.com。',
+  'userAgreement': '用户协议',
+  'userAgreementBody':
+      '生效日期：2026 年 12 月 13 日\n更新日期：2026 年 12 月 13 日\n\n导言\n欢迎使用 Todays（以下简称「本应用」）。本协议是你与本应用提供方之间关于下载、安装与使用本应用的约定。**请仔细阅读，特别是付费订阅、责任限制等加粗条款。**点击「同意并继续」即表示你接受本协议与《隐私政策》；不同意请停止使用并卸载。\n\n一、定义\n「服务」指本应用提供的日记记录、心情日历、统计、提醒、备份导出、插件等功能。「激活码」指通过爱发电购买后用于开通订阅权益的兑换码。「订阅」指按月或按年付费获得全部功能的权益。\n\n二、服务内容\n本应用为本地优先工具：**日记与心情数据只保存在你的手机里，不提供云同步。**公告、价格与版本配置会联网拉取；离线时核心记录功能可正常使用。服务内容可能随版本更新增减，重大变化会通过公告说明。\n\n三、账号与设备\n本应用不设账号系统。激活码权益与随机生成的设备标识绑定；换机或重装后可用原激活码恢复或转移，转移后原设备权益失效。**请妥善保管激活码，遗失可能无法恢复权益。**\n\n四、付费订阅与退款\n7 天免费试用需手动激活，激活当天起算，试用结束未订阅将进入只读模式（可查看与导出，不可写入）。\n国内版通过爱发电购买激活码开通，**到期后需手动续费，不会自动扣款**；海外版通过 Google Play 订阅并自动续费，可随时在 Google Play 取消。\n**退款以购买渠道（爱发电或 Google Play）的规则为准**；已激活并使用的激活码一般不支持退款，法律法规另有规定的除外。\n\n五、用户行为规范\n你不得：破解、倒卖、批量生成或滥用激活码；绕过付费或试用限制；对本应用进行反向工程后用于商业分发（法律法规允许的除外）；利用本应用从事违法活动。违反者我们有权作废相关激活码并停止提供服务。\n\n六、知识产权\n本应用的软件、界面与标识归提供方所有；你记录的日记内容归你所有，我们不主张任何权利。\n\n七、隐私与数据\n数据处理方式见《隐私政策》。简言之：日记只存本地；激活校验仅发送设备标识与激活码（服务器存哈希）；不收集通讯录与定位；无广告追踪。\n\n八、权限说明\n通知、精确闹钟、电池优化豁免、指纹、相册/文件等权限的用途与关闭方式见《隐私政策》权限清单，均为对应功能所必需或可选。\n\n九、第三方服务\n爱发电、Google Play、Cloudflare 等第三方服务的规则以其各自协议为准，因第三方服务中断导致的问题，我们会协助排查但不承担其责任。\n\n十、数据存储与安全\n**本地数据的安全由你的设备环境决定。卸载、清除数据、设备损坏或遗失可能导致日记丢失，请定期导出备份。**\n\n十一、用户权利\n你可随时查看、导出、删除你的日记；可关闭可选权限；可停止使用并卸载应用。\n\n十二、未成年人\n未成年人应在监护人指导下使用；付费订阅应取得监护人同意。\n\n十三、免责与责任限制\n本应用按「现状」提供。我们努力保证稳定可用，但不保证服务不中断或无错误。**在法律允许范围内，因本地数据丢失、第三方服务中断、不可抗力造成的损失，我们不承担赔偿责任；我们的总责任不超过你就本服务实际支付的金额。**\n\n十四、协议变更\n本协议更新时会在应用内更新日期；**重大变更会通过公告说明，并可能要求重新同意。**继续使用即视为接受更新后的协议。\n\n十五、争议解决\n本协议适用中华人民共和国法律。争议应先友好协商；协商不成的，提交提供方所在地有管辖权的人民法院解决。法律法规对管辖另有规定的，从其规定。\n\n十六、联系方式\n问题与建议请发邮件到 info@kusteo.com。',
+  'agreeContinue': '同意并继续',
+  'disagree': '不同意',
+  'agreementTitle': '用户协议与隐私政策',
+  'agreementIntro': '欢迎使用 Todays。你的日记只保存在这台手机里，不上云。使用前请阅读并同意《用户协议》与《隐私政策》。',
+  'disagreeHint': '不同意将无法使用 Todays。你可以退出应用，或重新阅读协议。',
+  'exitApp': '退出应用',
 };
 
 const Map<String, String> _enMap = {
@@ -1167,4 +1211,30 @@ const Map<String, String> _enMap = {
   'trialEndingBanner': '{n} days left in your free trial',
   'viewSubscription': 'View subscription',
   'readOnlyLocked': 'Not available in read-only mode. Subscribe to unlock.',
+  'subscriptionEndingBanner': 'Subscription ends in {n} days — then read-only',
+  'subscriptionExpiredBanner':
+      'Subscription expired — read-only mode. You can still read and export.',
+  'renewNow': 'Renew',
+  'announcement': 'Announcement',
+  'forceUpdateTitle': 'Update required',
+  'forceUpdateDefault':
+      'This version is too old. Please update to continue. You can still export a backup first.',
+  'updateNow': 'Update now',
+  'exportFirst': 'Export backup first',
+  'newVersionAvailable': 'Version {v} is available — tap to update',
+  'privacyPolicy': 'Privacy Policy',
+  'privacyPolicySubtitle': 'How your data stays on your phone',
+  'privacyPolicyBody':
+      "Effective date: December 13, 2026\nLast updated: December 13, 2026\n\nIntroduction\nWelcome to Todays (the \"App\"), a local-first journal and mood calendar. **Your entries, moods, tags and photos stay on your phone. They are never uploaded to our servers or synced to the cloud.** This policy explains what information the App handles, why, and your rights. By tapping \"Agree and continue\" you confirm you have read and accepted this policy.\n\n1. Information we handle\nThe table below lists every type of information involved. Anything not listed is not collected.\n\nInformation | Purpose | Required?\nJournal and mood data (text, moods, tags, photos) | Recorded and shown on this device only | Yes (core feature)\nRandom device ID (generated by the App) | Activation checks, entitlement binding, device transfer | When using a code\nActivation code (entered by you) | Verifying subscription access; the server stores only a hash | When using a code\nAfdian order number (optional) | Restoring purchased access | Optional\nAnnouncement/version config requests | Notices, pricing and update prompts; no journal content | Automatic (works offline)\nApp-lock PIN (hashed) and fingerprint result | On-device unlock; never uploaded | Optional\nBackup files | Exported by you to a place you choose | Optional\n\n**We do not collect contacts, location, messages or call history. We do not sell your data. There are no ads and no ad tracking.**\n\n2. Permissions\nNotifications: daily reminders and custom notifications you create; can be turned off in system settings.\nExact alarms: so reminders arrive on time; can be turned off, reminders may then be delayed.\nBattery optimization exemption: reduces system power-saving delays; can be revoked in system settings.\nFingerprint (biometrics): app-lock unlock, verified by the system on-device; we never receive fingerprint data; can be turned off in the App.\nPhotos/files: adding photos to entries and choosing where backups/logs are saved, only for files you pick.\n\n3. Third-party services\nAfdian: purchase channel for activation codes in the domestic edition; payment is completed on Afdian under its terms.\nGoogle Play: purchase and renewal channel for subscriptions in the overseas edition.\nCloudflare: hosting for the activation and config API (api.afdian.kusteo.com), carrying only the check data listed above.\n\n4. Storage and security\nJournal data is stored in the App's private on-device storage; the app-lock PIN is stored hashed. Activation checks travel over HTTPS; the server keeps only the code hash, device ID and expiry date. **Uninstalling the App or clearing its data deletes local entries — export a backup first.**\n\n5. Your rights\nAccess and export: view all entries anytime and export JSON/Markdown backups.\nDeletion: delete individual entries, or uninstall to remove all local data; email us to delete activation records.\nWithdraw consent: turn off optional permissions anytime; if you do not agree with this policy, stop using and uninstall the App.\n\n6. Minors\nMinors should read this policy and use the App with a guardian's guidance; paid subscriptions require guardian consent.\n\n7. Changes\nUpdates will change the effective date in the App. **Material changes to how data is used will be announced and may require your consent again.**\n\n8. Contact\nFor privacy questions, email info@kusteo.com.",
+  'userAgreement': 'Terms of Service',
+  'userAgreementBody':
+      "Effective date: December 13, 2026\nLast updated: December 13, 2026\n\nIntroduction\nWelcome to Todays (the \"App\"). These terms govern your download, installation and use of the App. **Please read carefully, especially the bold clauses on paid subscriptions and liability.** Tapping \"Agree and continue\" means you accept these terms and the Privacy Policy; otherwise stop using and uninstall the App.\n\n1. Definitions\n\"Service\" means the journaling, mood calendar, statistics, reminders, backup export, plugins and related features. \"Activation code\" means a code bought on Afdian to unlock subscription access. \"Subscription\" means paid monthly or yearly access to all features.\n\n2. The Service\nThe App is local-first: **your journal and mood data stay on your phone; there is no cloud sync.** Announcements, pricing and version config are fetched online; core journaling works offline. Features may change between versions; material changes will be announced.\n\n3. Accounts and devices\nThere is no account system. Code-based access is bound to a randomly generated device ID; after switching phones or reinstalling you can restore or transfer with your original code, which deactivates the old device. **Keep your code safe — a lost code may mean lost access.**\n\n4. Paid subscriptions and refunds\nThe 7-day free trial must be activated manually and starts that day. After it ends without a subscription, the App becomes read-only (reading and exporting still work).\nThe domestic edition is activated with Afdian codes and **renews manually — nothing is charged automatically**. The overseas edition subscribes through Google Play with auto-renewal, cancellable anytime in Google Play.\n**Refunds follow the rules of the purchase channel (Afdian or Google Play).** Activated and used codes are generally non-refundable, except where law requires otherwise.\n\n5. Acceptable use\nYou must not crack, resell, mass-generate or abuse activation codes; bypass payment or trial limits; reverse-engineer the App for commercial redistribution (except where law permits); or use the App for unlawful activity. Violations may lead to codes being revoked and service being withdrawn.\n\n6. Intellectual property\nThe App's software, interface and marks belong to the provider. Your journal content belongs to you; we claim no rights over it.\n\n7. Privacy and data\nSee the Privacy Policy. In short: journals stay on-device; activation checks send only a device ID and code (stored hashed); no contacts or location; no ad tracking.\n\n8. Permissions\nPurposes and opt-outs for notifications, exact alarms, battery exemption, fingerprint and photos/files are listed in the Privacy Policy.\n\n9. Third-party services\nAfdian, Google Play and Cloudflare operate under their own terms. We will help troubleshoot third-party outages but are not responsible for them.\n\n10. Storage and security\n**Local data safety depends on your device. Uninstalling, clearing data, device damage or loss can destroy entries — export backups regularly.**\n\n11. Your rights\nView, export and delete your entries anytime; turn off optional permissions; stop using and uninstall the App.\n\n12. Minors\nMinors should use the App with guardian guidance; paid subscriptions require guardian consent.\n\n13. Disclaimer and liability\nThe App is provided \"as is\". We work to keep it stable but do not guarantee uninterrupted or error-free service. **To the extent permitted by law, we are not liable for local data loss, third-party outages or force majeure; our total liability will not exceed what you actually paid for the Service.**\n\n14. Changes\nUpdates will change the date in the App. **Material changes will be announced and may require consent again.** Continued use means acceptance.\n\n15. Disputes\nThese terms are governed by the laws of the People's Republic of China. Disputes should first be negotiated; failing that, they will be submitted to a competent court where the provider is located, unless law provides otherwise.\n\n16. Contact\nEmail info@kusteo.com with questions or feedback.",
+  'agreeContinue': 'Agree and continue',
+  'disagree': 'Disagree',
+  'agreementTitle': 'Terms & Privacy Policy',
+  'agreementIntro':
+      'Welcome to Todays. Your journal stays on this phone — never uploaded. Please read and agree to the Terms of Service and Privacy Policy before continuing.',
+  'disagreeHint':
+      'Without agreeing you cannot use Todays. You can exit the app or read the terms again.',
+  'exitApp': 'Exit app',
 };
