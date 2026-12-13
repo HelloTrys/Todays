@@ -3235,18 +3235,8 @@ button[aria-busy="true"]{cursor:wait}
 }
 /* ===== App 规范视觉层（结构与功能保留商业后台） =====
    浅灰底 #F2F2F7 / 白实色卡圆角18 / 主色蓝 #007AFF / 毛玻璃只在导航层 */
-:root{--bg:#F2F2F7;--surface:#ffffff;--sidebar:rgba(242,242,247,.78);
-  --text:#1C1C1E;--muted:#8E8E93;--faint:#AEAEB2;--primary:#007AFF;
-  --on-primary:#ffffff;--accent:#007AFF;--border:rgba(0,0,0,.06);
-  --divider:rgba(0,0,0,.06);--hover:rgba(0,0,0,.04);--selected:rgba(0,122,255,.10);
-  --input-bg:#F2F2F7;--input-border:transparent;
-  --shadow:0 4px 12px rgba(0,0,0,.05);--skel:#E5E5EA;--skel-hi:#F7F7FA}
-@media (prefers-color-scheme:dark){:root{--bg:#000000;--surface:#1C1C1E;
-  --sidebar:rgba(0,0,0,.72);--text:#F2F2F7;--muted:#8E8E93;--faint:#636366;
-  --border:rgba(255,255,255,.10);--divider:rgba(255,255,255,.08);
-  --hover:rgba(255,255,255,.06);--selected:rgba(0,122,255,.18);
-  --input-bg:#2C2C2E;--shadow:0 4px 12px rgba(0,0,0,.30);
-  --skel:#2C2C2E;--skel-hi:#3A3A3C}}
+:root{color-scheme:light;--bg:#F2F2F7;--surface:#ffffff;--surface-2:#F2F2F7;--sidebar:rgba(242,242,247,.78);--topbar:rgba(242,242,247,.78);--text:#1C1C1E;--muted:#8E8E93;--faint:#AEAEB2;--primary:#007AFF;--on-primary:#ffffff;--accent:#007AFF;--border:rgba(0,0,0,.06);--divider:rgba(0,0,0,.06);--hover:rgba(0,0,0,.04);--selected:rgba(0,122,255,.10);--nav-on:#ffffff;--seg-on:#ffffff;--input-bg:#F2F2F7;--input-border:transparent;--green:#15803d;--orange:#b45309;--red:#b91c1c;--shadow:0 4px 12px rgba(0,0,0,.05);--panel-shadow:0 12px 36px rgba(0,0,0,.14);--modal-shadow:0 16px 48px rgba(0,0,0,.18);--scrim:rgba(0,0,0,.32);--skel:#E5E5EA;--skel-hi:#F7F7FA;--tint-primary:rgba(0,122,255,.12);--tag-green-bg:rgba(52,199,89,.14);--tag-green:#248A3D;--tag-red-bg:rgba(255,59,48,.12);--tag-red:#D70015;--tag-orange-bg:rgba(255,149,0,.14);--tag-orange:#B25E00;--warn-bg:#fffbeb;--warn-border:#fde68a;--warn-text:#92400e;--bad-bg:#fef2f2;--bad-border:#fecaca;--bad-text:#991b1b;--ok-bg:#f0fdf4;--ok-border:#bbf7d0;--ok-text:#166534;--danger-hover:#fef2f2;--chart-primary:#007AFF;--chart-bar:#D1D1D6;--chart-grid:#E5E5EA;--chart-label:#8E8E93;--chart-1:#007AFF;--chart-2:#8E8E93;--chart-3:#AEAEB2;--chart-4:#C7C7CC;--chart-5:#D1D1D6;--chart-6:#636366;--chart-7:#5AC8FA;--chart-8:#E5E5EA;--funnel-1:#C7C7CC;--funnel-2:#8E8E93;--funnel-3:#48484A;--funnel-4:#007AFF;--toast-bg:#1C1C1E;--toast-text:#ffffff;--toast-action:#5AC8FA;--toast-border:transparent}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#000000;--surface:#1C1C1E;--surface-2:#2C2C2E;--sidebar:rgba(0,0,0,.72);--topbar:rgba(0,0,0,.72);--text:#F5F5F7;--muted:#98989F;--faint:#636366;--primary:#0A84FF;--on-primary:#ffffff;--accent:#0A84FF;--border:rgba(255,255,255,.08);--divider:rgba(255,255,255,.08);--hover:rgba(255,255,255,.06);--selected:rgba(10,132,255,.18);--nav-on:#2C2C2E;--seg-on:#48484A;--input-bg:#2C2C2E;--input-border:transparent;--green:#30D158;--orange:#FF9F0A;--red:#FF453A;--shadow:0 4px 12px rgba(0,0,0,.30);--panel-shadow:0 12px 36px rgba(0,0,0,.55);--modal-shadow:0 16px 48px rgba(0,0,0,.60);--scrim:rgba(0,0,0,.55);--skel:#2C2C2E;--skel-hi:#3A3A3C;--tint-primary:rgba(10,132,255,.18);--tag-green-bg:rgba(48,209,88,.16);--tag-green:#30D158;--tag-red-bg:rgba(255,69,58,.16);--tag-red:#FF453A;--tag-orange-bg:rgba(255,159,10,.16);--tag-orange:#FF9F0A;--warn-bg:rgba(255,159,10,.14);--warn-border:rgba(255,159,10,.30);--warn-text:#FFD60A;--bad-bg:rgba(255,69,58,.14);--bad-border:rgba(255,69,58,.30);--bad-text:#FF6961;--ok-bg:rgba(48,209,88,.14);--ok-border:rgba(48,209,88,.30);--ok-text:#30D158;--danger-hover:rgba(255,69,58,.12);--chart-primary:#0A84FF;--chart-bar:#48484A;--chart-grid:rgba(255,255,255,.08);--chart-label:#98989F;--chart-1:#0A84FF;--chart-2:#98989F;--chart-3:#AEAEB2;--chart-4:#636366;--chart-5:#48484A;--chart-6:#8E8E93;--chart-7:#64D2FF;--chart-8:#3A3A3C;--funnel-1:#48484A;--funnel-2:#636366;--funnel-3:#AEAEB2;--funnel-4:#0A84FF;--toast-bg:#2C2C2E;--toast-text:#F5F5F7;--toast-action:#64D2FF;--toast-border:rgba(255,255,255,.08)}}
 body{font-size:15px}
 aside.sidebar{background:var(--sidebar);-webkit-backdrop-filter:blur(18px) saturate(1.6);
   backdrop-filter:blur(18px) saturate(1.6);padding:20px 14px}
@@ -3347,8 +3337,8 @@ table.tbl.skel-tbl.tall td{height:64px}
 .pager{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 20px;flex-wrap:wrap}
 .pager .pg-info{font-size:13px;color:var(--muted)}
 .pager select{width:auto}
-html[data-theme="dark"]{color-scheme:dark;--bg:#000000;--surface:#1C1C1E;--sidebar:rgba(28,28,30,.82);--text:#ffffff;--muted:#AEAEB2;--faint:#8E8E93;--primary:#0A84FF;--on-primary:#ffffff;--accent:#0A84FF;--border:rgba(255,255,255,.12);--divider:rgba(255,255,255,.08);--hover:#2C2C2E;--selected:#2C2C2E;--input-bg:#2C2C2E;--input-border:transparent;--shadow:none}
-html[data-theme="light"]{color-scheme:light;--bg:#F2F2F7;--surface:#ffffff;--sidebar:rgba(242,242,247,.82);--text:#000000;--muted:#8E8E93;--faint:#AEAEB2;--primary:#007AFF;--on-primary:#ffffff;--accent:#007AFF;--border:rgba(0,0,0,.06);--divider:rgba(0,0,0,.06);--hover:#F2F2F7;--selected:#E5E5EA;--input-bg:#F2F2F7;--input-border:transparent}
+html[data-theme="dark"]{color-scheme:dark;--bg:#000000;--surface:#1C1C1E;--surface-2:#2C2C2E;--sidebar:rgba(0,0,0,.72);--topbar:rgba(0,0,0,.72);--text:#F5F5F7;--muted:#98989F;--faint:#636366;--primary:#0A84FF;--on-primary:#ffffff;--accent:#0A84FF;--border:rgba(255,255,255,.08);--divider:rgba(255,255,255,.08);--hover:rgba(255,255,255,.06);--selected:rgba(10,132,255,.18);--nav-on:#2C2C2E;--seg-on:#48484A;--input-bg:#2C2C2E;--input-border:transparent;--green:#30D158;--orange:#FF9F0A;--red:#FF453A;--shadow:0 4px 12px rgba(0,0,0,.30);--panel-shadow:0 12px 36px rgba(0,0,0,.55);--modal-shadow:0 16px 48px rgba(0,0,0,.60);--scrim:rgba(0,0,0,.55);--skel:#2C2C2E;--skel-hi:#3A3A3C;--tint-primary:rgba(10,132,255,.18);--tag-green-bg:rgba(48,209,88,.16);--tag-green:#30D158;--tag-red-bg:rgba(255,69,58,.16);--tag-red:#FF453A;--tag-orange-bg:rgba(255,159,10,.16);--tag-orange:#FF9F0A;--warn-bg:rgba(255,159,10,.14);--warn-border:rgba(255,159,10,.30);--warn-text:#FFD60A;--bad-bg:rgba(255,69,58,.14);--bad-border:rgba(255,69,58,.30);--bad-text:#FF6961;--ok-bg:rgba(48,209,88,.14);--ok-border:rgba(48,209,88,.30);--ok-text:#30D158;--danger-hover:rgba(255,69,58,.12);--chart-primary:#0A84FF;--chart-bar:#48484A;--chart-grid:rgba(255,255,255,.08);--chart-label:#98989F;--chart-1:#0A84FF;--chart-2:#98989F;--chart-3:#AEAEB2;--chart-4:#636366;--chart-5:#48484A;--chart-6:#8E8E93;--chart-7:#64D2FF;--chart-8:#3A3A3C;--funnel-1:#48484A;--funnel-2:#636366;--funnel-3:#AEAEB2;--funnel-4:#0A84FF;--toast-bg:#2C2C2E;--toast-text:#F5F5F7;--toast-action:#64D2FF;--toast-border:rgba(255,255,255,.08)}
+html[data-theme="light"]{color-scheme:light;--bg:#F2F2F7;--surface:#ffffff;--surface-2:#F2F2F7;--sidebar:rgba(242,242,247,.78);--topbar:rgba(242,242,247,.78);--text:#1C1C1E;--muted:#8E8E93;--faint:#AEAEB2;--primary:#007AFF;--on-primary:#ffffff;--accent:#007AFF;--border:rgba(0,0,0,.06);--divider:rgba(0,0,0,.06);--hover:rgba(0,0,0,.04);--selected:rgba(0,122,255,.10);--nav-on:#ffffff;--seg-on:#ffffff;--input-bg:#F2F2F7;--input-border:transparent;--green:#15803d;--orange:#b45309;--red:#b91c1c;--shadow:0 4px 12px rgba(0,0,0,.05);--panel-shadow:0 12px 36px rgba(0,0,0,.14);--modal-shadow:0 16px 48px rgba(0,0,0,.18);--scrim:rgba(0,0,0,.32);--skel:#E5E5EA;--skel-hi:#F7F7FA;--tint-primary:rgba(0,122,255,.12);--tag-green-bg:rgba(52,199,89,.14);--tag-green:#248A3D;--tag-red-bg:rgba(255,59,48,.12);--tag-red:#D70015;--tag-orange-bg:rgba(255,149,0,.14);--tag-orange:#B25E00;--warn-bg:#fffbeb;--warn-border:#fde68a;--warn-text:#92400e;--bad-bg:#fef2f2;--bad-border:#fecaca;--bad-text:#991b1b;--ok-bg:#f0fdf4;--ok-border:#bbf7d0;--ok-text:#166534;--danger-hover:#fef2f2;--chart-primary:#007AFF;--chart-bar:#D1D1D6;--chart-grid:#E5E5EA;--chart-label:#8E8E93;--chart-1:#007AFF;--chart-2:#8E8E93;--chart-3:#AEAEB2;--chart-4:#C7C7CC;--chart-5:#D1D1D6;--chart-6:#636366;--chart-7:#5AC8FA;--chart-8:#E5E5EA;--funnel-1:#C7C7CC;--funnel-2:#8E8E93;--funnel-3:#48484A;--funnel-4:#007AFF;--toast-bg:#1C1C1E;--toast-text:#ffffff;--toast-action:#5AC8FA;--toast-border:transparent}
 
 .side-group-toggle{display:flex;justify-content:space-between;align-items:center;width:100%;background:transparent;border:0;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);margin:22px 10px 8px;padding:0 2px;text-align:left}
 .side-group-toggle .sg-chev{transition:transform .18s;color:var(--faint)}
@@ -3368,12 +3358,84 @@ nav.tabs.side-nav .side-items.closed{display:none}
   .app-panel{border-radius:20px}
 }
 
+/* 深浅协调层：组件颜色全部走令牌，手动切换与系统深浅一致，无浅色残留 */
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--text)}
+aside.sidebar{background:var(--sidebar);border-right-color:var(--border)}
+header.topbar{background:var(--topbar);border-bottom-color:var(--border)}
+.brand-mark,.icon-box,.login-icon{background:var(--tint-primary);color:var(--primary)}
+nav.tabs.side-nav button,.sidebar-foot button,.app-picker-btn{color:var(--text)}
+nav.tabs.side-nav button.on{background:var(--nav-on);box-shadow:var(--shadow)}
+nav.tabs.side-nav button svg,.sidebar-foot button svg,.app-picker-btn .ap-icon{color:var(--primary)}
+.app-picker:has(.app-panel.open) .app-picker-btn{background:var(--nav-on);box-shadow:var(--shadow)}
+.app-panel{background:var(--surface);border-color:var(--border);box-shadow:var(--panel-shadow)}
+label{color:var(--muted)}
+table.tbl th{background:transparent;color:var(--muted)}
+table.tbl td{color:var(--text)}
+.tag{background:var(--input-bg);color:var(--muted);border-color:transparent}
+.tag.green{background:var(--tag-green-bg);color:var(--tag-green)}
+.tag.red{background:var(--tag-red-bg);color:var(--tag-red)}
+.tag.orange{background:var(--tag-orange-bg);color:var(--tag-orange)}
+.tag.gray{background:var(--input-bg);color:var(--muted)}
+.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-text)}
+.bad{background:var(--bad-bg);border-color:var(--bad-border);color:var(--bad-text)}
+.okbox{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-text)}
+button.danger{color:var(--red)}
+button.danger:hover{background:var(--danger-hover)}
+input,select,textarea{background:var(--input-bg);color:var(--text)}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:none}
+.seg{background:var(--input-bg)}
+.seg button{color:var(--muted)}
+.seg button.on{background:var(--seg-on);color:var(--text)}
+.bulk-bar{background:var(--surface-2)}
+.modal-scrim,.scrim{background:var(--scrim)}
+.modal-box{background:var(--surface);border-color:var(--border);box-shadow:var(--modal-shadow)}
+.undo-toast{background:var(--toast-bg);color:var(--toast-text);border:1px solid var(--toast-border)}
+.undo-toast button{color:var(--toast-action)}
+.burger{background:var(--surface);color:var(--text);border-color:var(--border)}
+.global-search input{background:var(--input-bg)}
+.funnel-track,.health-track{background:var(--divider)}
+.skel{background:linear-gradient(100deg,var(--skel) 40%,var(--skel-hi) 50%,var(--skel) 60%);background-size:200% 100%}
+
 `;
+
+// 状态栏颜色随深浅切换：浅 #F2F2F7、深 #000000（与顶栏/背景一致）；
+// 首帧前按手动三档/系统定 data-theme，避免闪错色；系统变化时跟随。
+const ADMIN_THEME_HEAD = `<meta name="color-scheme" content="light dark">
+<meta name="theme-color" id="themeColor" content="#F2F2F7">
+<script>(function () {
+  function pref() {
+    try { return localStorage.getItem('admin-theme') || 'system'; }
+    catch (e) { return 'system'; }
+  }
+  function resolvedDark() {
+    var v = pref();
+    return v === 'dark' || (v !== 'light' && window.matchMedia &&
+      matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  function apply() {
+    var dark = resolvedDark();
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    var meta = document.getElementById('themeColor');
+    if (meta) meta.setAttribute('content', dark ? '#000000' : '#F2F2F7');
+  }
+  apply();
+  if (window.matchMedia) {
+    var mq = matchMedia('(prefers-color-scheme: dark)');
+    var onChange = function () {
+      var v = pref();
+      if (v !== 'light' && v !== 'dark') apply();
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  }
+})();</script>`;
 
 function adminLoginPage() {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
+${ADMIN_THEME_HEAD}
 <title>授权后台 · 登录</title><style>${ADMIN_CSS}</style></head><body>
 <main class="login-wrap"><div class="card"><div class="login-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div><h2>授权后台</h2>
 <p class="login-sub">管理员登录</p>
@@ -3419,7 +3481,7 @@ document.getElementById('secret').addEventListener('keydown', function (e) {
 function adminAppPage() {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
+${ADMIN_THEME_HEAD}
 <title>授权后台</title><style>${ADMIN_CSS}</style></head><body>
 <div class="layout">
 <aside class="sidebar" id="sidebar">
@@ -3483,8 +3545,8 @@ function adminAppPage() {
 <div class="card dash-trend"><div class="row" style="align-items:center">
 <div class="seg" id="trendSeg"><button data-days="7">近 7 天</button><button data-days="30" class="on">近 30 天</button></div>
 </div><div class="chart-wrap" id="trendChart"></div>
-<div class="chart-legend"><span><span class="dot" style="background:#007AFF"></span>每日激活（个）</span>
-<span><span class="dot" style="background:#D1D1D6"></span>每日收入（元）</span></div>
+<div class="chart-legend"><span><span class="dot" style="background:var(--chart-primary)"></span>每日激活（个）</span>
+<span><span class="dot" style="background:var(--chart-bar)"></span>每日收入（元）</span></div>
 <p class="muted" id="trendSummary" style="margin:10px 0 0"></p></div>
 <div class="group-title dash-g-activity">最近动态</div>
 <div class="card flush dash-activity"><div id="recentActivity"></div></div>
@@ -4135,8 +4197,9 @@ function planName(p) {
   return { monthly: '月付', yearly: '年付', quarterly: '季付', lifetime: '终身',
     gift: '赠送', promo: '活动', trial: '试用', unknown: '未知方案' }[p] || p || '-';
 }
-var CHART_COLORS = ['#007AFF', '#8E8E93', '#AEAEB2', '#C7C7CC',
-  '#D1D1D6', '#636366', '#5AC8FA', '#E5E5EA'];
+var CHART_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)',
+  'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)',
+  'var(--chart-8)'];
 function statCard(n, t, i, hero) {
   return '<div class="stat' + (hero ? ' hero' : '') + '">' +
     '<div class="t">' + esc(t) + '</div>' +
@@ -4199,31 +4262,31 @@ function trendChart(days) {
   for (var g = 0; g <= 3; g++) {
     var y = T + ih - ih * g / 3;
     out += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y +
-      '" stroke="#E5E5EA" stroke-width="1"/>' +
-      '<text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#8E8E93" text-anchor="end">' +
+      '" style="stroke:var(--chart-grid)" stroke-width="1"/>' +
+      '<text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" style="fill:var(--chart-label)" text-anchor="end">' +
       Math.round(maxA * g / 3) + '</text>' +
-      '<text x="' + (W - R + 6) + '" y="' + (y + 4) + '" font-size="11" fill="#8E8E93">' +
+      '<text x="' + (W - R + 6) + '" y="' + (y + 4) + '" font-size="11" style="fill:var(--chart-label)">' +
       Math.round(maxR * g / 3) + '</text>';
   }
   days.forEach(function (d, i) {
     var x = L + step * i;
     var bh = d.revenue_cny / maxR * ih;
     out += '<rect x="' + (x - bw / 2) + '" y="' + (T + ih - bh) + '" width="' + bw +
-      '" height="' + Math.max(bh, d.revenue_cny > 0 ? 3 : 0) + '" rx="1" fill="#d4d4d4">' +
+      '" height="' + Math.max(bh, d.revenue_cny > 0 ? 3 : 0) + '" rx="1" style="fill:var(--chart-bar)">' +
       '<title>' + d.date + ' 收入 ¥' + d.revenue_cny + '</title></rect>';
     if (i % Math.ceil(days.length / 6) === 0 || i === days.length - 1) {
-      out += '<text x="' + x + '" y="' + (H - 10) + '" font-size="11" fill="#8E8E93" text-anchor="middle">' +
+      out += '<text x="' + x + '" y="' + (H - 10) + '" font-size="11" style="fill:var(--chart-label)" text-anchor="middle">' +
         d.date.slice(5) + '</text>';
     }
   });
   var pts = days.map(function (d, i) {
     return (L + step * i) + ',' + (T + ih - d.activations / maxA * ih);
   }).join(' ');
-  out += '<polyline points="' + pts + '" fill="none" stroke="#007AFF" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
+  out += '<polyline points="' + pts + '" fill="none" style="stroke:var(--chart-primary)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
   days.forEach(function (d, i) {
     if (days.length <= 7 || d.activations > 0) {
       out += '<circle cx="' + (L + step * i) + '" cy="' +
-        (T + ih - d.activations / maxA * ih) + '" r="2.5" fill="#007AFF">' +
+        (T + ih - d.activations / maxA * ih) + '" r="2.5" style="fill:var(--chart-primary)">' +
         '<title>' + d.date + ' 激活 ' + d.activations + ' 个</title></circle>';
     }
   });
@@ -4239,14 +4302,14 @@ function donutChart(items) {
     var a0 = acc, a1 = acc + frac * Math.PI * 2;
     acc = a1;
     if (frac >= 0.999) {
-      out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' +
+      out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" style="stroke:' +
         x.color + '" stroke-width="' + sw + '"/>';
       return;
     }
     var large = frac > 0.5 ? 1 : 0;
     out += '<path d="M ' + (cx + r * Math.cos(a0)) + ' ' + (cy + r * Math.sin(a0)) +
       ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + (cx + r * Math.cos(a1)) + ' ' +
-      (cy + r * Math.sin(a1)) + '" fill="none" stroke="' + x.color +
+      (cy + r * Math.sin(a1)) + '" fill="none" style="stroke:' + x.color +
       '" stroke-width="' + sw + '"><title>' + esc(x.label) + ' ' + x.value + '</title></path>';
   });
   var legend = items.map(function (x) {
@@ -4257,7 +4320,7 @@ function donutChart(items) {
   }).join('');
   return '<div class="donut-row"><svg viewBox="0 0 160 160" width="160" height="160">' +
     out + '<text x="80" y="76" font-size="22" font-weight="700" fill="currentColor" text-anchor="middle">' +
-    total + '</text><text x="80" y="96" font-size="12" fill="#8E8E93" text-anchor="middle">激活码总数</text></svg>' +
+    total + '</text><text x="80" y="96" font-size="12" style="fill:var(--chart-label)" text-anchor="middle">激活码总数</text></svg>' +
     '<div class="donut-legend">' + legend + '</div></div>';
 }
 function pctDelta(cur, prev) {
@@ -4549,7 +4612,7 @@ async function loadDashInner() {
           '<td class="num"><b>' + inv.unused + '</b>' +
           '<div class="health-track" style="margin-left:auto"><div class="health-fill" style="width:' +
           Math.min(100, inv.unused / Math.max(1, s.low_stock_threshold * 2) * 100) +
-          '%;background:' + (low ? '#FF3B30' : '#007AFF') + '"></div></div></td>' +
+          '%;background:' + (low ? 'var(--tag-red)' : 'var(--primary)') + '"></div></div></td>' +
           '<td class="num">' + inv.afdian_pending + '</td>' +
           '<td class="num">' + inv.local_unlisted + '</td>' +
           '<td>' + (low ? '<span class="tag red">低库存</span>'
@@ -4577,8 +4640,10 @@ async function loadDashInner() {
     cmpCard('近 7 天（比前 7 天）', per.last_7d, per.prev_7d) +
     cmpCard('本月（比上月）', per.this_month, per.prev_month);
   var fn = s.funnel || {};
-  var funnelRows = [['生成', fn.generated, '#C7C7CC'], ['已发出', fn.issued, '#8E8E93'],
-    ['已激活', fn.activated, '#48484A'], ['当前有效', fn.active, '#007AFF']];
+  var funnelRows = [['生成', fn.generated, 'var(--funnel-1)'],
+    ['已发出', fn.issued, 'var(--funnel-2)'],
+    ['已激活', fn.activated, 'var(--funnel-3)'],
+    ['当前有效', fn.active, 'var(--funnel-4)']];
   var fMax = Math.max(1, fn.generated || 0);
   document.getElementById('funnelBox').innerHTML = funnelRows.map(function (r) {
     var pct = fn.generated ? Math.round((r[1] || 0) / fn.generated * 100) : 0;
@@ -5548,11 +5613,12 @@ restoreFilter('codes', ['fPlan', 'fStatus', 'fQ', 'fBatch']);
 restoreFilter('orders', ['orderQ', 'orderFilter', 'orderPlan']);
 // 外观三档
 function applyTheme(v) {
-  if (v === 'light' || v === 'dark') {
-    document.documentElement.setAttribute('data-theme', v);
-  } else {
-    document.documentElement.removeAttribute('data-theme');
-  }
+  var dark = v === 'dark' || (v !== 'light' && window.matchMedia &&
+    matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  var meta = document.getElementById('themeColor');
+  if (meta) meta.setAttribute('content', dark ? '#000000' : '#F2F2F7');
   try { localStorage.setItem('admin-theme', v); } catch (e) {}
 }
 var savedTheme = 'system';
