@@ -5,6 +5,7 @@ import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
+import 'package:todays/core/theme/motion.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/infrastructure/subscription/activation.dart';
@@ -96,28 +97,42 @@ class HomePage extends ConsumerWidget {
               countAsync: entriesAsync,
             ),
             Expanded(
-              child: entriesAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text(s.loadFailed(e))),
-                data: (entries) {
-                  if (entries.isEmpty) {
-                    return const _EmptyState();
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
-                    itemCount: entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = entries[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: EntranceItem(
-                          itemKey: 'diary-${entry.id}',
-                          child: DiaryCard(entry: entry),
-                        ),
-                      );
-                    },
-                  );
-                },
+              child: AnimatedSwitcher(
+                duration: AppMotion.duration(context, AppMotion.normal),
+                switchInCurve: AppMotion.curve,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) =>
+                    FadeTransition(opacity: animation, child: child),
+                child: entriesAsync.when(
+                  // 加载中显示与日记卡同构的灰色骨架占位，
+                  // 布局先保留，数据到了不跳版。
+                  loading: () => const DiaryListSkeleton(
+                      key: ValueKey('diary-loading')),
+                  error: (e, _) => Center(
+                      key: const ValueKey('diary-error'),
+                      child: Text(s.loadFailed(e))),
+                  data: (entries) {
+                    if (entries.isEmpty) {
+                      return const _EmptyState(key: ValueKey('diary-empty'));
+                    }
+                    return ListView.builder(
+                      key: const ValueKey('diary-list'),
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: EntranceItem(
+                            itemKey: 'diary-${entry.id}',
+                            index: index,
+                            child: DiaryCard(entry: entry),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           ],
@@ -232,7 +247,7 @@ class _DayHeader extends StatelessWidget {
 
 /// 空状态：「今天还没有留下文字，写下此刻的想法吧。」
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  const _EmptyState({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -292,38 +307,21 @@ class _SubscriptionBanner extends ConsumerWidget {
     } else {
       text = null;
     }
-    if (text == null) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppTheme.paddingPage, 4, AppTheme.paddingPage, 8),
-      child: PlainCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        onTap: () => showPaywall(context),
-        child: Row(
-          children: [
-            Icon(Icons.workspace_premium_outlined,
-                size: AppTheme.iconGlyphSize, color: theme.colorScheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(text,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w500)),
-            ),
-            Text(
-              entitlement.status == EntitlementStatus.notStarted &&
+    // 与公告条同一套横幅规格（AppBanner），出现/消失带动画。
+    return AnimatedAppear(
+      visible: text != null,
+      child: text == null
+          ? const SizedBox.shrink()
+          : AppBanner(
+              icon: Icons.workspace_premium_outlined,
+              body: text,
+              actionLabel: entitlement.status ==
+                          EntitlementStatus.notStarted &&
                       !entitlement.developerMode
                   ? s.goActivate
                   : s.viewSubscription,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.primary,
-              ),
+              onTap: () => showPaywall(context),
             ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -363,47 +361,24 @@ class _ExpiryBannerState extends ConsumerState<_ExpiryBanner> {
 
   @override
   Widget build(BuildContext context) {
-    if (_dismissedToday != false) return const SizedBox.shrink();
     final s = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppTheme.paddingPage, 4, AppTheme.paddingPage, 8),
-      child: PlainCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    return AnimatedAppear(
+      visible: _dismissedToday == false,
+      child: AppBanner(
+        icon: Icons.workspace_premium_outlined,
+        body: widget.text,
+        actionLabel: s.renewNow,
         onTap: () => showPaywall(context),
-        child: Row(
-          children: [
-            Icon(Icons.workspace_premium_outlined,
-                size: AppTheme.iconGlyphSize, color: theme.colorScheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(widget.text,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w500)),
-            ),
-            Text(s.renewNow,
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.primary)),
-            IconButton(
-              icon: const Icon(Icons.close, size: 18),
-              visualDensity: VisualDensity.compact,
-              onPressed: () async {
-                await ref
-                    .read(settingsRepositoryProvider)
-                    .set(SettingKeys.expiryBannerDismissedDate, _today);
-                if (mounted) setState(() => _dismissedToday = true);
-              },
-            ),
-          ],
-        ),
+        onClose: () async {
+          await ref
+              .read(settingsRepositoryProvider)
+              .set(SettingKeys.expiryBannerDismissedDate, _today);
+          if (mounted) setState(() => _dismissedToday = true);
+        },
       ),
     );
   }
 }
-
 /// 公告条：config.announcement 非空时显示；关闭后按内容
 /// 哈希持久化，同一条不再显示，内容变化才重新显示。
 /// 离线/拉取失败时 remoteConfig 为空，不显示不挡使用。
@@ -439,41 +414,19 @@ class _AnnouncementBannerState extends ConsumerState<_AnnouncementBanner> {
     final s = AppStrings.of(context);
     final announcement =
         ref.watch(entitlementProvider).remoteConfig?.announcement;
-    if (!_loaded || announcement == null || announcement.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    if (_dismissedHash == announcementHash(announcement)) {
-      return const SizedBox.shrink();
-    }
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppTheme.paddingPage, 4, AppTheme.paddingPage, 8),
-      child: PlainCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.campaign_outlined,
-                size: AppTheme.iconGlyphSize, color: theme.colorScheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.announcement,
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(announcement,
-                      style: const TextStyle(fontSize: 14, height: 1.4)),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.close, size: 18),
-              visualDensity: VisualDensity.compact,
-              onPressed: () async {
+    final visible = _loaded &&
+        announcement != null &&
+        announcement.isNotEmpty &&
+        _dismissedHash != announcementHash(announcement);
+    return AnimatedAppear(
+      visible: visible,
+      child: !visible
+          ? const SizedBox.shrink()
+          : AppBanner(
+              icon: Icons.campaign_outlined,
+              title: s.announcement,
+              body: announcement,
+              onClose: () async {
                 final hash = announcementHash(announcement);
                 await ref
                     .read(settingsRepositoryProvider)
@@ -481,9 +434,6 @@ class _AnnouncementBannerState extends ConsumerState<_AnnouncementBanner> {
                 if (mounted) setState(() => _dismissedHash = hash);
               },
             ),
-          ],
-        ),
-      ),
     );
   }
 }
