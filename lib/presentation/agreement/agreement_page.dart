@@ -24,27 +24,39 @@ class LegalTextPage extends StatelessWidget {
         title: Text(title),
         flexibleSpace: NavGlassBackground(scrolled: ValueNotifier(true)),
       ),
+      // 全文直接排在页面背景上，不套卡片盒子：边距 20 与
+      // 全站一致，标题层级与段落间距承担结构。
       body: ListView(
         padding: AppTheme.pagePadding(context),
         children: [
-          PlainCard(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final para in body.split('\n\n')) ...[
-                  _richParagraph(context, para),
-                  const SizedBox(height: 16),
-                ],
-              ],
-            ),
-          ),
+          for (final para in body.split('\n\n')) ...[
+            _richParagraph(context, para),
+            const SizedBox(height: 16),
+          ],
         ],
       ),
     );
   }
 
   Widget _richParagraph(BuildContext context, String text) {
+    final trimmed = text.trim();
+    // 章节标题段（整段加粗或以「第X条/一、」开头且较短）：
+    // 用标题字号与上间距拉开层级，不靠盒子分隔。
+    final isHeading = (trimmed.startsWith('**') &&
+            trimmed.endsWith('**') &&
+            trimmed.length < 60) ||
+        (trimmed.length < 40 &&
+            RegExp(r'^(第[一二三四五六七八九十0-9]+[条章节]|[一二三四五六七八九十]+、)')
+                .hasMatch(trimmed));
+    if (isHeading) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          trimmed.replaceAll('**', ''),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+      );
+    }
     final base = Theme.of(context).textTheme.bodyMedium?.copyWith(
           height: 1.7,
           fontSize: 15,
@@ -114,16 +126,10 @@ class _AgreementPageState extends State<AgreementPage> {
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(height: 1.6)),
                   const SizedBox(height: 20),
-                  PlainCard(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      children: [
-                        _linkRow(context, s.userAgreement, s.userAgreementBody),
-                        const Divider(height: 1, indent: 56),
-                        _linkRow(context, s.privacyPolicy, s.privacyPolicyBody),
-                      ],
-                    ),
-                  ),
+                  // 协议入口直接排在背景上，不套卡片盒子。
+                  _linkRow(context, s.userAgreement, s.userAgreementBody),
+                  const Divider(height: 1, indent: 34),
+                  _linkRow(context, s.privacyPolicy, s.privacyPolicyBody),
                   if (_disagreed) ...[
                     const SizedBox(height: 16),
                     Text(s.disagreeHint,
@@ -166,7 +172,7 @@ class _AgreementPageState extends State<AgreementPage> {
     return InkWell(
       onTap: () => pushPage(context, LegalTextPage(title: title, body: body)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 16),
         child: Row(
           children: [
             Icon(Icons.article_outlined,
