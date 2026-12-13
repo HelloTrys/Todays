@@ -18,6 +18,14 @@ abstract class JsRuntimeAdapter {
   /// 执行一段 JS，返回 JSON 可序列化结果。超时抛 [PluginTimeoutException]。
   Future<dynamic> evaluate(String code, {Duration timeout});
 
+  /// 泵送 QuickJS Promise 微任务队列。
+  ///
+  /// QuickJS 的 JS_Eval 不会自动执行 pending jobs：Promise 的
+  /// then/await 续体只排队不运行。宿主回填 __todaysResolve 后
+  /// 必须泵送，否则插件 main() 永远卡在第一次 await（真机挂死
+  /// 根因：evaluate 轮询 __todaysResult 也不泵送）。
+  void pumpPendingJobs();
+
   /// 注册宿主消息通道：JS 通过 sendMessage(channel, payload) 调用宿主。
   void onMessage(
       String channel, Future<String?> Function(String payload) handler);
@@ -42,6 +50,7 @@ class FlutterJsRuntimeAdapter implements JsRuntimeAdapter {
 
   final JavascriptRuntime _runtime;
   bool _disposed = false;
+  bool _pumping = false;
 
   @override
   Future<dynamic> evaluate(String code,
@@ -50,6 +59,9 @@ class FlutterJsRuntimeAdapter implements JsRuntimeAdapter {
     try {
       final result =
           await Future(() => _runtime.evaluate(code)).timeout(timeout);
+      // eval 后立即泵送微任务，让 Promise 续体（await 之后的代码）
+      // 真正运行；重入时跳过，由最外层泵送统一处理。
+      pumpPendingJobs();
       return _decode(result);
     } on TimeoutException {
       throw PluginTimeoutException();
@@ -57,6 +69,19 @@ class FlutterJsRuntimeAdapter implements JsRuntimeAdapter {
       rethrow;
     } catch (e) {
       throw PluginException(e.toString());
+    }
+  }
+
+  @override
+  void pumpPendingJobs() {
+    if (_disposed || _pumping) return;
+    _pumping = true;
+    try {
+      _runtime.executePendingJob();
+    } catch (_) {
+      // 泵送异常只影响本次续体，宿主硬超时兜底，不崩溃。
+    } finally {
+      _pumping = false;
     }
   }
 
