@@ -190,7 +190,10 @@ class PluginNetworkService {
     final host = uri.host.toLowerCase();
     final hosts = await allowedHosts();
     if (!hosts.contains(host)) {
-      final confirmed = await confirmHost?.call(host) ?? false;
+      // 确认弹窗无人处理不能无限挂起：60 秒未确认按拒绝处理。
+      final confirmed = await (confirmHost?.call(host) ??
+              Future.value(false))
+          .timeout(const Duration(seconds: 60), onTimeout: () => false);
       if (!confirmed) {
         _logger('插件 $pluginId 访问未确认域名被拒绝：$host');
         throw PluginNetworkException(
@@ -202,7 +205,9 @@ class PluginNetworkService {
 
     // 域名解析结果也不能落到内网（防 DNS 指向本机）。
     if (InternetAddress.tryParse(host) == null) {
-      final addresses = await _resolver(host);
+      // DNS 解析无超时会挂死整个插件运行：10 秒上限。
+      final addresses = await _resolver(host)
+          .timeout(const Duration(seconds: 10));
       if (addresses.isEmpty || addresses.any(isBlockedAddress)) {
         _logger('插件 $pluginId 域名解析到内网被拦截：$host');
         throw PluginNetworkException('blocked_host', '禁止访问本机或内网地址');
