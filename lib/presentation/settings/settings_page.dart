@@ -333,7 +333,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _SettingsRow(
                 icon: Icons.calendar_month,
                 title: 'Todays',
-                subtitle: s.aboutVersion('0.1.19'),
+                subtitle: s.aboutVersion('0.1.20'),
                 onTap: _onAboutAppNameTap,
                 // 长按切换开发者模式（隐藏开关，见 _toggleDeveloperMode）。
                 onLongPress: _toggleDeveloperMode,
