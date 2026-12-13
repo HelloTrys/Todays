@@ -3397,6 +3397,118 @@ input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:n
 .funnel-track,.health-track{background:var(--divider)}
 .skel{background:linear-gradient(100deg,var(--skel) 40%,var(--skel-hi) 50%,var(--skel) 60%);background-size:200% 100%}
 
+/* ===== 视觉对齐层：统一边距/基线/控件高度，深浅色共用同一套几何 =====
+   页面左右边距 --page-x，卡片内边距 --card-x，侧边栏左基线 --side-x。
+   分组标题、卡片、表格首末列、列表行都贴同一条左边缘线。 */
+:root{--page-x:28px;--card-x:20px;--side-x:10px;--ctl-h:48px;--ctl-sm-h:36px}
+@media (max-width:899px){:root{--page-x:20px;--card-x:16px}}
+main{padding:28px var(--page-x) 64px}
+.topbar-inner{padding:0 var(--page-x);gap:12px}
+.page-head{margin:0 0 20px}
+.group-title{margin:28px 0 10px}
+section>div.group-title:first-child{margin-top:0}
+.card{padding:var(--card-x)}
+.card.flush{padding:0}
+.srow,.item{padding-left:var(--card-x);padding-right:var(--card-x)}
+.card:not(.flush) .srow{padding-left:0;padding-right:0}
+.count-line{margin:0;padding:14px var(--card-x)}
+.bulk-bar{padding:12px var(--card-x);min-height:60px}
+.pager{padding:12px var(--card-x)}
+.load-error{padding:18px var(--card-x)}
+.empty{padding:44px var(--card-x)}
+/* 表格：内列统一 12px，首末列与卡片内边距对齐；非 flush 卡内表格贴内容边缘 */
+table.tbl th,table.tbl td{padding:12px;vertical-align:middle}
+.card.flush table.tbl th:first-child,.card.flush table.tbl td:first-child{padding-left:var(--card-x)}
+.card.flush table.tbl th:last-child,.card.flush table.tbl td:last-child{padding-right:var(--card-x)}
+.card:not(.flush) table.tbl th:first-child,.card:not(.flush) table.tbl td:first-child{padding-left:0}
+.card:not(.flush) table.tbl th:last-child,.card:not(.flush) table.tbl td:last-child{padding-right:0}
+table.tbl .num,.stat .n,.cmp .cmp-n,.funnel-val,.donut-legend .dl-val{font-variant-numeric:tabular-nums}
+table.tbl .acts button{margin:0 0 0 6px;vertical-align:middle}
+table.tbl .acts button:first-child{margin-left:0}
+.health-track{max-width:min(140px,100%)}
+/* 控件：普通 48 / 小号 36 / 顶栏 40，同排同高同基线 */
+button{height:var(--ctl-h)}
+button.small{height:var(--ctl-sm-h)}
+input,select{height:var(--ctl-h)}
+input,select,textarea{display:block}
+input[type=checkbox]{display:inline-block;width:16px;height:16px;vertical-align:middle}
+.check-row input[type=checkbox]{width:20px;height:20px;flex:none}
+.topbar-inner select{height:40px;width:auto;border-radius:12px;padding:0 12px;font-size:14px}
+#logoutBtnTop{height:40px;border-radius:12px}
+.global-search input{height:40px;border-radius:12px}
+.burger{width:40px;height:40px;min-height:40px}
+.pager select{height:var(--ctl-sm-h);width:auto;border-radius:12px;padding:0 12px;font-size:13px}
+.pager .row{flex:none;flex-wrap:nowrap;gap:8px;margin:0}
+.pager .row>*{flex:none;min-width:0}
+.seg{max-width:100%;overflow-x:auto;vertical-align:middle}
+.seg button{height:var(--ctl-sm-h);flex:none}
+.tag{display:inline-flex;align-items:center;height:24px;padding:0 10px;line-height:1;vertical-align:middle}
+.field>label{display:flex;align-items:flex-end;min-height:18px}
+.check-row{padding:10px 0}
+.row{align-items:center}
+.dash-trend .row>*{flex:none;min-width:0}
+textarea.codes{margin-bottom:12px}
+/* 侧边栏：品牌/应用选择/导航/分组标题/退出共用左基线，图标列 20px、文字列同 x */
+.brand{gap:12px;padding:0 var(--side-x)}
+.brand-mark{width:20px;height:20px;border-radius:6px}
+.brand-mark svg{width:13px;height:13px}
+.side-group{margin:22px var(--side-x) 8px}
+.side-group-toggle{width:auto;height:auto;min-height:20px;margin:22px var(--side-x) 8px;padding:0}
+.side-group-toggle .sg-chev{width:20px;flex:none;text-align:center}
+nav.tabs.side-nav button,.sidebar-foot button,.app-picker-btn{padding:0 var(--side-x);gap:12px}
+nav.tabs.side-nav button svg,.sidebar-foot button svg,.app-picker-btn .ap-icon{width:20px;height:20px;flex:none}
+.app-panel input{height:40px;border-radius:12px}
+.app-opt{min-height:52px;padding:8px 10px}
+/* KPI / 图表：标签与数值左对齐，图例圆点与文字居中对齐 */
+.grid{align-items:start}
+.stat .t{margin:0 0 4px;line-height:1.5}
+.stat .n{line-height:1.25}
+.cmp-grid{align-items:start}
+.legend>span,.chart-legend>span{display:inline-flex;align-items:center;gap:6px}
+.legend .dot,.chart-legend .dot{margin:0;flex:none}
+.donut-legend .dl-row{gap:8px}
+.funnel-row{align-items:center}
+/* 弹窗 / 登录：内容贴同一左边缘 */
+.modal-box .item{padding:16px 0}
+.kv{align-items:baseline}
+.modal-actions button{height:var(--ctl-h)}
+.login-wrap{padding-left:20px;padding-right:20px}
+/* 骨架屏与真实布局同尺寸：KPI/周期对比/漏斗/环形图例/表格行/设置行 */
+.skel-stat .skel-label{height:13px;margin-bottom:11px}
+.skel-stat .skel-num{height:32px}
+.skel-cmp .skel-label{height:13px;margin-bottom:11px}
+.skel-cmp .skel-num{height:32px;margin-bottom:11px}
+.skel-cmp .skel-sub{height:13px}
+.skel-funnel .skel{height:13px;margin:11px 0}
+.skel-donut .skel-legend .skel{height:13px;margin:11px 0}
+table.tbl.skel-tbl td{height:45px}
+table.tbl.skel-tbl.tall td{height:64px}
+.skel-srows .srow{min-height:66px}
+.skel-srows .sr-main .skel:first-child{height:15px;margin-bottom:7px}
+.skel-srows .sr-main .skel:last-child{height:13px}
+/* 宽屏概览：收入细项也有网格区，不再自动排版挤占 */
+@media (min-width:1280px){
+  section#tab-dash{grid-template-areas:"alerts alerts" "gcmp gcmp" "cmp cmp" "gfunnel gtrend" "funnel trend" "grev gact" "revenue overview" "grevdetail grevdetail" "revdetail revdetail" "sync ginv" "gactivity inventory" "activity grecent" "activity recent"}
+  .dash-g-revdetail{grid-area:grevdetail}
+  .dash-revdetail{grid-area:revdetail}
+}
+/* 手机端：边距收紧但仍一条线，工具栏两列不挤压 */
+@media (max-width:899px){
+  main{padding:20px var(--page-x) 56px}
+  .topbar-inner{gap:8px}
+  .topbar-inner select{max-width:108px}
+  #logoutBtnTop{padding:0 12px}
+  .row>*{min-width:calc(50% - 5px)}
+  .dash-trend .row>*{min-width:0}
+  .pager{justify-content:flex-start;gap:8px}
+  .pager .row{flex-wrap:wrap}
+  .grid{gap:16px}
+  .funnel-row{grid-template-columns:56px 1fr 68px;gap:10px}
+  .donut-row,.skel-donut{gap:16px}
+  .modal-box{padding:20px}
+  .login-wrap .card{padding:28px 20px}
+}
+
 `;
 
 // 状态栏颜色随深浅切换：浅 #F2F2F7、深 #000000（与顶栏/背景一致）；
@@ -3522,17 +3634,17 @@ ${ADMIN_THEME_HEAD}
 <div id="dashAlerts" class="dash-alerts"></div>
 <div class="group-title dash-g-rev">收入</div>
 <div class="card dash-revenue"><div id="revenue" class="grid"></div>
-<p class="muted" id="revenueNote" style="margin:12px 2px 0"></p></div>
+<p class="muted" id="revenueNote" style="margin:12px 0 0"></p></div>
 <div class="card flush dash-sync"><div class="srow"><div class="icon-box">↻</div>
 <div class="sr-main"><div class="sr-title">立即同步爱发电</div>
 <div class="sr-sub" id="syncInfo"></div></div>
 <button class="ghost small" id="syncBtn">立即同步</button></div></div>
-<div class="group-title">收入细项</div>
-<div class="card"><div class="grid" id="revenueDetail"></div>
-<p class="muted" id="revenueDetailNote" style="margin:12px 2px 0"></p></div>
+<div class="group-title dash-g-revdetail">收入细项</div>
+<div class="card dash-revdetail"><div class="grid" id="revenueDetail"></div>
+<p class="muted" id="revenueDetailNote" style="margin:12px 0 0"></p></div>
 <div class="group-title dash-g-act">激活</div>
 <div class="card dash-overview"><div id="overview" class="grid"></div>
-<p class="muted" id="rateNote" style="margin:12px 2px 0"></p></div>
+<p class="muted" id="rateNote" style="margin:12px 0 0"></p></div>
 <div class="group-title dash-g-inv">库存</div>
 <div class="card flush dash-inventory"><div id="inventory"></div></div>
 <div class="group-title dash-g-cmp">周期对比</div>
@@ -3699,7 +3811,7 @@ ${ADMIN_THEME_HEAD}
 </div>
 <button id="appSaveBtn" style="width:100%">保存应用</button>
 <div id="appSaveResult" style="margin-top:12px"></div>
-<p class="muted" style="margin:12px 2px 0">新软件接入：这里建应用 → 激活码页选该应用生成码 →
+<p class="muted" style="margin:12px 0 0">新软件接入：这里建应用 → 激活码页选该应用生成码 →
 App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></div>
 </section>
 
@@ -3751,7 +3863,6 @@ App 里填 app slug 与 API 地址 https://api.afdian.kusteo.com 即可。</p></
 <div class="row"><button id="backupBtn">下载全量备份 JSON</button>
 <button class="ghost" id="sysExportBtn">导出激活码 CSV</button></div>
 <p class="muted" style="margin:12px 0 0">备份含应用、套餐、激活码（只有哈希，还原不出原文）、订单与审计记录，不含任何密钥。建议定期下载一份存好。</p></div>
-</section>
 </section>
 <section id="tab-appearance" style="display:none">
 <div class="group-title">外观</div>
@@ -4020,7 +4131,7 @@ function dashSkeleton() {
   document.getElementById('overview').innerHTML = skelStats(7);
   document.getElementById('rateNote').innerHTML = skelBlock('38%', '12px');
   document.getElementById('inventory').innerHTML = skelTable(
-    ['套餐', '未用库存', '爱发电待发', '本地未上架', '状态', ''], 7);
+    ['套餐', '未用库存', '爱发电待发', '本地未上架', '状态', ''], 7, true);
   document.getElementById('periodCmp').innerHTML = [0, 1, 2].map(function () {
     return '<div class="cmp skel-cmp"><span class="skel skel-label"></span>' +
       '<span class="skel skel-num"></span><span class="skel skel-sub"></span></div>';
@@ -4073,7 +4184,7 @@ function appsSkeleton() {
   document.getElementById('appPickerList').innerHTML =
     '<div class="skel-srows" aria-hidden="true">' +
     [0, 1, 2].map(function () {
-      return '<div class="srow" style="min-height:40px;padding:6px 8px">' +
+      return '<div class="srow" style="min-height:52px;padding:8px 10px">' +
         '<div class="sr-main">' + skelBlock('') + skelBlock('') +
         '</div></div>';
     }).join('') + '</div>';
@@ -4514,7 +4625,7 @@ async function loadSystemExtras() {
               fmtTime(x.created_at) + '</td></tr>';
           }).join('') + '</tbody></table></div>'
         : emptyBox('暂无同步记录。')) +
-      '<div style="padding:12px 20px"><button class="ghost small" ' +
+      '<div style="padding:12px var(--card-x)"><button class="ghost small" ' +
       'id="syncRetryBtn">手动重试同步</button></div>';
     var retry = document.getElementById('syncRetryBtn');
     if (retry) retry.addEventListener('click', async function () {
@@ -4621,7 +4732,7 @@ async function loadDashInner() {
             ? '<button class="ghost small" data-restock-plan="' + p + '">补码</button>'
             : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-    '<p class="muted" style="padding:10px 20px 14px;margin:0">爱发电待发为估算：已补货但未关联订单的未用码，同步滞后时可能偏高。</p>';
+    '<p class="muted" style="padding:10px var(--card-x) 14px;margin:0">爱发电待发为估算：已补货但未关联订单的未用码，同步滞后时可能偏高。</p>';
   document.getElementById('trendSummary').textContent =
     '近 7 天激活 ' + s.trends.last_7d.activations + '、订单 ' + s.trends.last_7d.orders +
     '；近 30 天激活 ' + s.trends.last_30d.activations + '、订单 ' + s.trends.last_30d.orders + '。';
