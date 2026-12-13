@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/subscription/entitlement.dart';
 
 /// 爱发电激活码渠道配置与后台接口（2026-12-12 用户确认方案）。
@@ -36,7 +37,7 @@ class SubscriptionChannelConfig {
 
   /// 当前 App 版本（与 pubspec version、关于页写死版本同步），
   /// 用于远程配置 min_version 的最低版本提示判断。
-  static const String currentVersion = '0.1.18';
+  static const String currentVersion = '0.1.19';
 
   /// 爱发电渠道价格（2026-12-12 用户确认：月付 ¥6/31 天、
   /// 年付一次付 ¥60/365 天，折合每月 ¥5）。
@@ -183,6 +184,13 @@ enum ActivationError {
   codeNotFound,
   codeUsedOtherDevice,
   codeRevoked,
+  codeExpired,
+  orderNotFound,
+  transferLimit,
+  transferCooldown,
+  codeWrongApp,
+  appUnavailable,
+  serverError,
   rateLimited,
   invalidRequest,
   invalidToken,
@@ -196,6 +204,13 @@ ActivationError activationErrorOf(String? code) => switch (code) {
       'code_not_found' => ActivationError.codeNotFound,
       'code_used_other_device' => ActivationError.codeUsedOtherDevice,
       'code_revoked' => ActivationError.codeRevoked,
+      'code_expired' => ActivationError.codeExpired,
+      'order_not_found' => ActivationError.orderNotFound,
+      'transfer_limit' => ActivationError.transferLimit,
+      'transfer_cooldown' => ActivationError.transferCooldown,
+      'code_wrong_app' => ActivationError.codeWrongApp,
+      'app_not_found' || 'app_disabled' => ActivationError.appUnavailable,
+      'server_misconfigured' => ActivationError.serverError,
       'rate_limited' => ActivationError.rateLimited,
       'invalid_request' => ActivationError.invalidRequest,
       'invalid_token' => ActivationError.invalidToken,
@@ -375,7 +390,7 @@ class HttpActivationApi implements ActivationApi {
 
   @override
   Future<ActivationResult> activate(String code, String deviceId) =>
-      _grant('/api/v1/activate', {'code': code, 'device_id': deviceId});
+      _grant('/api/v1/activate', {'code': code, 'device_id': deviceId, 'app': 'todays'});
 
   @override
   Future<ActivationResult> restore(String codeOrOrderNo, String deviceId,
@@ -383,6 +398,7 @@ class HttpActivationApi implements ActivationApi {
       _grant('/api/v1/restore', {
         if (isOrderNo) 'order_no': codeOrOrderNo else 'code': codeOrOrderNo,
         'device_id': deviceId,
+        'app': 'todays',
       });
 
   @override
@@ -390,13 +406,15 @@ class HttpActivationApi implements ActivationApi {
     final json = await _post('/api/v1/status', {
       'device_id': deviceId,
       'token': token,
+      'app': 'todays',
     });
     if (json == null) {
       return const ActivationStatusResult.failure(ActivationError.network);
     }
     if (json['ok'] != true) {
+      AppLogger.warn('subscription', '后台状态返回失败：error=${json['error']}');
       return ActivationStatusResult.failure(
-          activationErrorOf(json['error'] as String?));
+          activationErrorOf(json['error']?.toString()));
     }
     final status = switch (json['status']) {
       'active' => ActivationStatus.active,
@@ -419,7 +437,7 @@ class HttpActivationApi implements ActivationApi {
   @override
   Future<RemoteConfig?> fetchConfig() async {
     final json =
-        await _get('/api/v1/config', timeout: const Duration(seconds: 5));
+        await _get('/api/v1/config?app=todays', timeout: const Duration(seconds: 5));
     if (json == null) return null;
     return RemoteConfig.tryParse(json);
   }
@@ -430,12 +448,18 @@ class HttpActivationApi implements ActivationApi {
       return const ActivationResult.failure(ActivationError.network);
     }
     if (json['ok'] != true) {
+      // 只记后台 error 码，绝不记激活码原文/token，便于定位 unknown 来源。
+      AppLogger.warn('subscription', '后台返回失败：error=${json['error']}');
       return ActivationResult.failure(
-          activationErrorOf(json['error'] as String?));
+          activationErrorOf(json['error']?.toString()));
     }
-    final token = json['token'] as String?;
+    final token = (json['token'] ?? json['access_token']) as String?;
     final plan = _planOf(json['plan']);
-    final expiresAt = _dateOf(json['expires_at']);
+    final expiresAt = _dateOf(json['expires_at'] ?? json['expiresAt']);
+    if (token == null || plan == null || expiresAt == null) {
+      AppLogger.warn('subscription',
+          '后台成功响应字段不全：keys=${json.keys.join(',')} plan=${json['plan']}');
+    }
     if (token == null || token.isEmpty || plan == null || expiresAt == null) {
       return const ActivationResult.failure(ActivationError.unknown);
     }
@@ -447,9 +471,9 @@ class HttpActivationApi implements ActivationApi {
     );
   }
 
-  SubscriptionPlan? _planOf(Object? value) => switch (value) {
-        'monthly' => SubscriptionPlan.monthly,
-        'yearly' => SubscriptionPlan.yearly,
+  SubscriptionPlan? _planOf(Object? value) => switch (value?.toString()) {
+        'monthly' || 'month' => SubscriptionPlan.monthly,
+        'yearly' || 'year' || 'annual' => SubscriptionPlan.yearly,
         _ => null,
       };
 
@@ -503,6 +527,10 @@ class HttpActivationApi implements ActivationApi {
   Future<Map<String, dynamic>?> _decode(
       HttpClientResponse response, Duration timeout) async {
     final text = await response.transform(utf8.decoder).join().timeout(timeout);
+    if (response.statusCode >= 400) {
+      AppLogger.warn('subscription',
+          '后台 HTTP ${response.statusCode}，响应长度 ${text.length}');
+    }
     final decoded = jsonDecode(text);
     return decoded is Map<String, dynamic> ? decoded : null;
   }
