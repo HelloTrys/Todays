@@ -161,36 +161,14 @@ async function getApp(env, slug) {
   if (!(await hasAppsTable(env))) {
     return slug === DEFAULT_APP_ID ? virtualTodaysApp(env) : null;
   }
-  const row = await dbFirst(env.DB, 'SELECT * FROM apps WHERE id = ?', slug);
-  if (slug !== DEFAULT_APP_ID) return row;
-  // 默认应用自愈：todays 是内置默认应用，存量激活码/权益都归它。
-  // apps 表里缺行（迁移种子未落库）或被误停用时，客户端
-  // activate/restore/config 会在查码前被 app_not_found/app_disabled
-  // 拦截，付费用户转移直接失败。缺行回退虚拟应用；被停用则
-  // 自动恢复启用并回写，避免一次误操作锁死全部付费用户。
-  if (!row) return virtualTodaysApp(env);
-  if (row.status === 'disabled') {
-    try {
-      await dbRun(env.DB,
-        "UPDATE apps SET status = 'active' WHERE id = ?", DEFAULT_APP_ID);
-    } catch { /* 回写失败不影响本次请求按启用处理 */ }
-    return { ...row, status: 'active' };
-  }
-  return row;
+  // 按 apps 表原样返回：缺行即 app_not_found，被停用即 app_disabled，
+  // 默认应用 todays 与其他应用同等对待，可正常停用。
+  return dbFirst(env.DB, 'SELECT * FROM apps WHERE id = ?', slug);
 }
 
 async function listApps(env) {
   if (!(await hasAppsTable(env))) return [virtualTodaysApp(env)];
-  const rows = await dbAll(env.DB,
-    'SELECT * FROM apps ORDER BY created_at ASC, id ASC');
-  // 与 getApp 自愈保持一致：默认应用缺行时补虚拟行、被停用显示启用，
-  // 后台列表不能出现“没有 todays / todays 已停用”的假象。
-  const idx = rows.findIndex((r) => r.id === DEFAULT_APP_ID);
-  if (idx === -1) return [virtualTodaysApp(env), ...rows];
-  if (rows[idx].status === 'disabled') {
-    rows[idx] = { ...rows[idx], status: 'active' };
-  }
-  return rows;
+  return dbAll(env.DB, 'SELECT * FROM apps ORDER BY created_at ASC, id ASC');
 }
 
 // 某应用的套餐配置：app_plans 行覆盖 PLANS 默认；无表/无行用默认。
@@ -1990,13 +1968,6 @@ async function handleAdminAppSave(request, env, nowMs) {
     return invalidRequest();
   }
   if (body.afdian_url && !/^https:\/\//.test(body.afdian_url)) return invalidRequest();
-  // 默认应用不许停用：停用会让全部付费用户的激活/转移/config
-  // 被 app_disabled 拦截，属于误操作高危项（与“不能删最后一个
-  // owner”同级保护）。其他应用仍可正常停用。
-  if (body.id === DEFAULT_APP_ID && body.status === 'disabled') {
-    return json({ ok: false, error: 'default_app_cannot_disable',
-      detail: '默认应用 Todays 不能停用，停用会导致付费用户无法激活和转移。' }, 409);
-  }
   const existing = await getApp(env, body.id);
   const nowIso = iso(nowMs);
   const withOpsCols = await hasColumn(env, 'apps', 'latest_version');
@@ -4906,9 +4877,9 @@ function renderAppsList() {
             ? '<span class="tag red">已停用</span>'
             : '<span class="tag green">启用中</span>') + '</td>' +
           '<td class="acts"><button class="ghost small" data-edit-app="' + esc(a.id) +
-          '">编辑</button>' + (a.id === 'todays' ? '' :
+          '">编辑</button>' +
           '<button class="ghost small" data-toggle-app="' + esc(a.id) + '">' +
-          (a.status === 'disabled' ? '启用' : '停用') + '</button>') + '</td></tr>';
+          (a.status === 'disabled' ? '启用' : '停用') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>'
     : emptyBox(q ? '没有匹配的应用。' : '暂无应用。');
   box.querySelectorAll('[data-toggle-app]').forEach(function (btn) {
