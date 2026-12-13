@@ -328,6 +328,11 @@ class AppStrings {
   String get install => _s('install');
   String get pluginRunFailed => _s('pluginRunFailed');
   String get pluginRunDone => _s('pluginRunDone');
+  String get pluginRun => _s('pluginRun');
+  String pluginRunning(String n) => _s('pluginRunning').replaceAll('{name}', n);
+  String get pluginNoneEnabled => _s('pluginNoneEnabled');
+  String pluginDisabledHint(String n) =>
+      _s('pluginDisabledHint').replaceAll('{name}', n);
   String pluginVersionLine(String v) =>
       _s('pluginVersionLine').replaceAll('{v}', v);
   String pluginAuthorLine(String a) =>
@@ -357,6 +362,9 @@ class AppStrings {
   String get pluginConfigApiKey => _s('pluginConfigApiKey');
   String get pluginConfigModel => _s('pluginConfigModel');
   String get pluginConfigSaved => _s('pluginConfigSaved');
+  String get pluginConfigSaving => _s('pluginConfigSaving');
+  String pluginConfigSaveFailed(String e) =>
+      _s('pluginConfigSaveFailed').replaceAll('{error}', e);
   String permissionName(String id) => _s('perm_${id}_name');
   String permissionDesc(String id) => _s('perm_${id}_desc');
   String get backupShareText => _s('backupShareText');
@@ -722,6 +730,10 @@ const Map<String, String> _zhMap = {
   'install': '安装',
   'pluginRunFailed': '插件运行失败，见运行日志',
   'pluginRunDone': '插件运行完成',
+  'pluginRun': '运行插件',
+  'pluginRunning': '正在运行「{name}」，请稍候…',
+  'pluginNoneEnabled': '没有已启用的插件，先打开插件右侧开关',
+  'pluginDisabledHint': '「{name}」未启用，先打开右侧开关再运行',
   'pluginVersionLine': '版本：{v}',
   'pluginAuthorLine': '作者：{a}',
   'pluginPermissionsRevoke': '权限（可随时撤销）：',
@@ -767,6 +779,8 @@ const Map<String, String> _zhMap = {
   'pluginConfigApiKey': 'API Key',
   'pluginConfigModel': '模型名',
   'pluginConfigSaved': '插件配置已保存',
+  'pluginConfigSaving': '保存中…',
+  'pluginConfigSaveFailed': '保存失败：{error}',
   'backupShareText': 'Todays 备份',
   'markdownExportTitle': '# Todays 日记导出\n\n',
   'markdownTags': '\n标签：{tags}',
@@ -1128,6 +1142,10 @@ const Map<String, String> _enMap = {
   'install': 'Install',
   'pluginRunFailed': 'Plugin failed — see the run log',
   'pluginRunDone': 'Plugin finished',
+  'pluginRun': 'Run plugin',
+  'pluginRunning': 'Running "{name}"…',
+  'pluginNoneEnabled': 'No enabled plugins — turn one on first',
+  'pluginDisabledHint': '"{name}" is disabled — turn it on first',
   'pluginVersionLine': 'Version: {v}',
   'pluginAuthorLine': 'Author: {a}',
   'pluginPermissionsRevoke': 'Permissions (revoke anytime):',
@@ -1179,6 +1197,8 @@ const Map<String, String> _enMap = {
   'pluginConfigApiKey': 'API key',
   'pluginConfigModel': 'Model',
   'pluginConfigSaved': 'Plugin config saved',
+  'pluginConfigSaving': 'Saving…',
+  'pluginConfigSaveFailed': 'Save failed: {error}',
   'backupShareText': 'Todays backup',
   'markdownExportTitle': '# Todays diary export\n\n',
   'markdownTags': '\nTags: {tags}',
@@ -1231,10 +1251,13 @@ const Map<String, String> _enMap = {
   'codeRevoked': 'This code has been revoked. Buy a new one or contact us.',
   'codeRateLimited': 'Too many attempts. Wait 10 minutes and try again.',
   'codeExpired': 'This code has expired. Buy a new one to renew.',
-  'orderNotFound': 'Order not found, or not linked to a code yet. Check the order number.',
-  'transferLimit': 'This code has reached its transfer limit. Contact us for help.',
+  'orderNotFound':
+      'Order not found, or not linked to a code yet. Check the order number.',
+  'transferLimit':
+      'This code has reached its transfer limit. Contact us for help.',
   'transferCooldown': 'This code was transferred recently. Try again later.',
-  'codeWrongApp': 'This code is not for Todays. Check you entered the right code.',
+  'codeWrongApp':
+      'This code is not for Todays. Check you entered the right code.',
   'appUnavailable': 'Service temporarily unavailable. Try again later.',
   'codeServerError': 'Server configuration error. Contact us for help.',
   'codeNetworkError': 'Network error. Check your connection and try again.',
