@@ -8,6 +8,7 @@ import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/theme/motion.dart';
 import 'package:todays/data/repositories/drift_repositories.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
+import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/plugins/api/permissions.dart';
 import 'package:todays/plugins/manager/plugin_host.dart';
@@ -55,6 +56,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
 
   final Map<String, List<String>> _runLogs = {};
   final Map<String, dynamic> _runResults = {};
+  final Set<String> _running = {};
 
   @override
   void initState() {
@@ -156,59 +158,96 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
   }
 
   Future<void> _run(PluginInfo plugin) async {
-    final db = ref.read(appDatabaseProvider);
-    final manager = _manager;
-    final granted = await manager.grantedPermissions(plugin.id);
-    final host = PluginHost(
-      plugin: plugin,
-      grantedPermissions: granted,
-      diaryRepository: DriftDiaryRepository(db),
-      moodRepository: DriftMoodRepository(db),
-      settingsRepository: DriftSettingsRepository(db),
-      manager: manager,
-      confirmNetworkHost: (host) async {
-        if (!mounted) return false;
-        final s = AppStrings.of(context);
-        final allowed = await showAppDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(s.pluginNetworkConfirmTitle),
-            content: Text(s.pluginNetworkConfirmBody(plugin.name, host)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(s.cancel),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(s.pluginNetworkAllow),
-              ),
-            ],
-          ),
-        );
-        return allowed ?? false;
-      },
-    );
-    final result = await host.run();
-    if (!mounted) return;
-    setState(() {
-      _runLogs[plugin.id] = host.log;
-      _runResults[plugin.id] = result;
-    });
-    final s = AppStrings.of(context);
+    final s0 = AppStrings.of(context);
+    if (!plugin.enabled) {
+      AppLogger.warn('plugin', '插件 ${plugin.id} 未启用，运行被拦截');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s0.pluginDisabledHint(plugin.name))),
+      );
+      return;
+    }
+    if (_running.contains(plugin.id)) return;
+    setState(() => _running.add(plugin.id));
+    AppLogger.info('plugin', '开始运行插件 ${plugin.id} v${plugin.version}');
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(result == null ? s.pluginRunFailed : s.pluginRunDone),
+        content: Text(s0.pluginRunning(plugin.name)),
+        duration: const Duration(seconds: 30),
       ),
     );
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final manager = _manager;
+      final granted = await manager.grantedPermissions(plugin.id);
+      final host = PluginHost(
+        plugin: plugin,
+        grantedPermissions: granted,
+        diaryRepository: DriftDiaryRepository(db),
+        moodRepository: DriftMoodRepository(db),
+        settingsRepository: DriftSettingsRepository(db),
+        manager: manager,
+        confirmNetworkHost: (host) async {
+          if (!mounted) return false;
+          final s = AppStrings.of(context);
+          final allowed = await showAppDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(s.pluginNetworkConfirmTitle),
+              content: Text(s.pluginNetworkConfirmBody(plugin.name, host)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(s.cancel),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(s.pluginNetworkAllow),
+                ),
+              ],
+            ),
+          );
+          return allowed ?? false;
+        },
+      );
+      final result = await host.run();
+      for (final line in host.log) {
+        AppLogger.info('plugin', '${plugin.id}：$line');
+      }
+      if (!mounted) return;
+      setState(() {
+        _runLogs[plugin.id] = host.log;
+        _runResults[plugin.id] = result;
+      });
+      final s = AppStrings.of(context);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result == null
+              ? '${s.pluginRunFailed}：${host.log.isEmpty ? '' : host.log.last}'
+              : s.pluginRunDone),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } catch (e) {
+      AppLogger.error('plugin', '插件 ${plugin.id} 运行异常：$e');
+      if (mounted) {
+        setState(() => _runLogs[plugin.id] = ['$e']);
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${s0.pluginRunFailed}：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _running.remove(plugin.id));
+    }
   }
 
   Future<void> _showDetail(PluginInfo plugin) async {
     final s = AppStrings.of(context);
     final granted = await _manager.grantedPermissions(plugin.id);
     final settings = DriftSettingsRepository(ref.read(appDatabaseProvider));
-    final network = PluginNetworkService(
-        pluginId: plugin.id, settingsRepository: settings);
+    final network =
+        PluginNetworkService(pluginId: plugin.id, settingsRepository: settings);
     var allowedHosts = await network.allowedHosts();
     // 通用插件配置（endpoint/apiKey/model），存插件专属存储 aiConfig。
     var config = <String, dynamic>{};
@@ -224,6 +263,9 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
         TextEditingController(text: config['apiKey']?.toString() ?? '');
     final modelCtrl =
         TextEditingController(text: config['model']?.toString() ?? '');
+    var configSaving = false;
+    String? configStatus;
+    var configStatusError = false;
     if (!mounted) return;
     await showAppDialog(
       context: context,
@@ -295,8 +337,7 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                 ),
                 TextField(
                   controller: apiKeyCtrl,
-                  decoration:
-                      InputDecoration(labelText: s.pluginConfigApiKey),
+                  decoration: InputDecoration(labelText: s.pluginConfigApiKey),
                   obscureText: true,
                 ),
                 TextField(
@@ -304,26 +345,74 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   decoration: InputDecoration(labelText: s.pluginConfigModel),
                 ),
                 const SizedBox(height: 8),
+                // 保存状态直接显示在弹窗内：SnackBar 在弹窗遮罩下看不见，
+                // 之前保存成功也像没反应。
+                if (configStatus != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    configStatus!,
+                    style: TextStyle(
+                      color: configStatusError
+                          ? Theme.of(context).colorScheme.error
+                          : Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await settings.set(
-                        'plugin:${plugin.id}:aiConfig',
-                        jsonEncode({
-                          'endpoint': endpointCtrl.text.trim(),
-                          'apiKey': apiKeyCtrl.text.trim(),
-                          'model': modelCtrl.text.trim(),
-                        }),
-                      );
-                      if (mounted) {
-                        messenger.showSnackBar(
-                          SnackBar(content: Text(s.pluginConfigSaved)),
-                        );
-                      }
-                    },
-                    child: Text(s.save),
+                  child: FilledButton(
+                    onPressed: configSaving
+                        ? null
+                        : () async {
+                            setState(() {
+                              configSaving = true;
+                              configStatus = s.pluginConfigSaving;
+                              configStatusError = false;
+                            });
+                            try {
+                              await settings.set(
+                                'plugin:${plugin.id}:aiConfig',
+                                jsonEncode({
+                                  'endpoint': endpointCtrl.text.trim(),
+                                  'apiKey': apiKeyCtrl.text.trim(),
+                                  'model': modelCtrl.text.trim(),
+                                }),
+                              );
+                              setState(() {
+                                configSaving = false;
+                                configStatus = s.pluginConfigSaved;
+                                configStatusError = false;
+                              });
+                            } catch (e) {
+                              setState(() {
+                                configSaving = false;
+                                configStatus = s.pluginConfigSaveFailed('$e');
+                                configStatusError = true;
+                              });
+                            }
+                          },
+                    child: configSaving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(s.save),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _running.contains(plugin.id)
+                        ? null
+                        : () async {
+                            Navigator.of(context).pop();
+                            await _run(plugin);
+                          },
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(s.pluginRun),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -390,62 +479,81 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                         itemKey: 'plugin-$index',
                         index: index,
                         child: PlainCard(
-                        child: ListTile(
-                          // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: AppTheme.paddingCard),
-                          leading:
-                              const IconBox(icon: Icons.extension_outlined),
-                          title: Text(plugin.name),
-                          subtitle: Text(
-                              'v${plugin.version} · ${plugin.description}'),
-                          trailing: SizedBox(
-                            width: 52,
-                            height: AppTheme.settingsTrailingHeight,
-                            child: Center(
-                              child: Switch(
-                                value: plugin.enabled,
-                                onChanged: (v) async {
-                                  await _manager.setEnabled(plugin.id, v);
-                                  await _load();
-                                },
-                              ),
+                          child: ListTile(
+                            // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: AppTheme.paddingCard),
+                            leading:
+                                const IconBox(icon: Icons.extension_outlined),
+                            title: Text(plugin.name),
+                            subtitle: Text(
+                                'v${plugin.version} · ${plugin.description}'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: s.pluginRun,
+                                  icon: _running.contains(plugin.id)
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.play_arrow),
+                                  onPressed: _running.contains(plugin.id)
+                                      ? null
+                                      : () => _run(plugin),
+                                ),
+                                SizedBox(
+                                  width: 52,
+                                  height: AppTheme.settingsTrailingHeight,
+                                  child: Center(
+                                    child: Switch(
+                                      value: plugin.enabled,
+                                      onChanged: (v) async {
+                                        await _manager.setEnabled(plugin.id, v);
+                                        await _load();
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          onTap: () => _showDetail(plugin),
-                          onLongPress: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            final confirmed = await showAppDialog<bool>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: Text(s.uninstallPlugin(plugin.name)),
-                                content: Text(s.uninstallPluginBody),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(context).pop(false),
-                                    child: Text(s.cancel),
-                                  ),
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(context).pop(true),
-                                    child: Text(s.uninstall),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (!mounted) return;
-                            if (confirmed == true) {
-                              final msg = await _manager.uninstall(plugin.id);
-                              await _load();
-                              if (mounted) {
-                                messenger.showSnackBar(
-                                  SnackBar(content: Text(msg)),
-                                );
+                            onTap: () => _showDetail(plugin),
+                            onLongPress: () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final confirmed = await showAppDialog<bool>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: Text(s.uninstallPlugin(plugin.name)),
+                                  content: Text(s.uninstallPluginBody),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(false),
+                                      child: Text(s.cancel),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(true),
+                                      child: Text(s.uninstall),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (!mounted) return;
+                              if (confirmed == true) {
+                                final msg = await _manager.uninstall(plugin.id);
+                                await _load();
+                                if (mounted) {
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(msg)),
+                                  );
+                                }
                               }
-                            }
-                          },
-                        ),
+                            },
+                          ),
                         ),
                       ),
                     );
@@ -462,8 +570,17 @@ class _PluginManagerPageState extends ConsumerState<PluginManagerPage> {
                   Theme.of(context).colorScheme.primary.withOpacity(0.86),
               highlightElevation: 0,
               onPressed: () async {
-                for (final p in _plugins ?? []) {
-                  if (p.enabled) await _run(p);
+                final enabled =
+                    (_plugins ?? []).where((p) => p.enabled).toList();
+                if (enabled.isEmpty) {
+                  AppLogger.warn('plugin', '运行全部：没有已启用的插件');
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(s.pluginNoneEnabled)),
+                  );
+                  return;
+                }
+                for (final p in enabled) {
+                  await _run(p);
                 }
               },
               child: const Icon(Icons.play_arrow),
