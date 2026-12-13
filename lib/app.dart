@@ -7,6 +7,7 @@ import 'package:todays/application/providers/diary_providers.dart';
 import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
+import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/infrastructure/logging/app_logger.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
@@ -17,6 +18,10 @@ import 'package:todays/presentation/home/home_page.dart';
 import 'package:todays/presentation/lock/lock_page.dart';
 import 'package:todays/presentation/onboarding/onboarding_page.dart';
 import 'package:todays/presentation/subscription/paywall_page.dart';
+import 'package:todays/infrastructure/backup/backup_service.dart';
+import 'package:todays/infrastructure/subscription/activation.dart';
+import 'package:todays/presentation/agreement/agreement_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// 应用根组件：主题（浅色默认 / 深色 / 跟随系统）与首页。
 class TodaysApp extends ConsumerWidget {
@@ -72,6 +77,7 @@ class _RootGate extends ConsumerStatefulWidget {
 class _RootGateState extends ConsumerState<_RootGate> {
   bool? _seenOnboarding;
   bool? _lockNeeded;
+  bool? _agreementAccepted;
   bool _unlocked = false;
 
   /// 试用介绍付费墙是否已展示过（首次启动引导后展示一次）。
@@ -87,8 +93,20 @@ class _RootGateState extends ConsumerState<_RootGate> {
     _load();
   }
 
+  static const _deepLinkChannel = MethodChannel('todays/deep_link');
+  String? _pendingDeepLinkCode;
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    // 协议同意记录：版本一致才算已同意，老用户未同意也弹一次。
+    try {
+      final repo = ref.read(settingsRepositoryProvider);
+      _agreementAccepted = await repo.get(SettingKeys.agreementVersion) ==
+          currentAgreementVersion;
+    } catch (_) {
+      _agreementAccepted = false;
+    }
+    _setupDeepLink();
     // 应用锁：开关开着且已设 PIN 才需要锁屏。
     bool lockNeeded = false;
     try {
@@ -139,6 +157,37 @@ class _RootGateState extends ConsumerState<_RootGate> {
     });
   }
 
+  /// 深链 todays://activate?code=：冷启动取初始链接，
+  /// 热启动走原生回调。解析出激活码后打开订阅页预填，
+  /// 用户确认后走现有激活流程；无效码不打开。
+  void _setupDeepLink() {
+    _deepLinkChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onLink' && call.arguments is String) {
+        _handleDeepLink(call.arguments as String);
+      }
+    });
+    _deepLinkChannel.invokeMethod<String>('getInitialLink').then((link) {
+      if (link != null) _handleDeepLink(link);
+    }).catchError((_) {});
+  }
+
+  void _handleDeepLink(String link) {
+    final uri = Uri.tryParse(link);
+    if (uri == null) return;
+    final code = parseActivationDeepLink(uri);
+    if (code == null) return;
+    _pendingDeepLinkCode = code;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingDeepLinkCode == null) return;
+      // 协议/锁屏未过时先留着，进主页后再打开（build 里检查）。
+      if (_agreementAccepted == true && (!_lockNeeded! || _unlocked)) {
+        final c = _pendingDeepLinkCode;
+        _pendingDeepLinkCode = null;
+        pushPage(context, PaywallPage(initialActivationCode: c));
+      }
+    });
+  }
+
   Future<void> _onOnboardingDone() async {
     setState(() => _seenOnboarding = true);
     // 引导完成 → 付费墙说明手动激活试用（只展示一次）。
@@ -157,10 +206,19 @@ class _RootGateState extends ConsumerState<_RootGate> {
   Widget build(BuildContext context) {
     final seen = _seenOnboarding;
     final lockNeeded = _lockNeeded;
-    if (seen == null || lockNeeded == null) {
+    if (seen == null || lockNeeded == null || _agreementAccepted == null) {
       // 读标记期间只显示背景色，避免闪一下首页。
       return Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor);
+    }
+    if (!_agreementAccepted!) {
+      return AgreementPage(onAgreed: () async {
+        final repo = ref.read(settingsRepositoryProvider);
+        await repo.set(SettingKeys.agreementVersion, currentAgreementVersion);
+        await repo.set(SettingKeys.agreementAcceptedAtMs,
+            DateTime.now().millisecondsSinceEpoch.toString());
+        if (mounted) setState(() => _agreementAccepted = true);
+      });
     }
     if (!seen) {
       return OnboardingPage(onDone: _onOnboardingDone);
@@ -186,6 +244,28 @@ class _RootGateState extends ConsumerState<_RootGate> {
         if (context.mounted) await showPaywall(context);
       });
     }
+    // 强制更新：低于后台最低版本时拦截，文案优先后台下发；
+    // 保留导出入口，不锁死日记导出。
+    final remote = entitlement.remoteConfig;
+    if (entitlement.loaded && (remote?.forceUpdateRequired ?? false)) {
+      return _ForceUpdatePage(
+        message: remote!.forceUpdateMessage,
+        exportBackup: () => BackupService(ref.read(diaryRepositoryProvider),
+                ref.read(moodRepositoryProvider))
+            .shareBackup(),
+      );
+    }
+    if (_pendingDeepLinkCode != null &&
+        entitlement.loaded &&
+        (!lockNeeded || _unlocked)) {
+      final code = _pendingDeepLinkCode;
+      _pendingDeepLinkCode = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          pushPage(context, PaywallPage(initialActivationCode: code));
+        }
+      });
+    }
     if (entitlement.status == EntitlementStatus.expiredReadOnly &&
         !entitlement.developerMode &&
         !_enteredReadOnly) {
@@ -197,5 +277,70 @@ class _RootGateState extends ConsumerState<_RootGate> {
       );
     }
     return const HomePage();
+  }
+}
+
+/// 强制更新页：不可关闭，按钮跳官网；保留导出备份入口。
+class _ForceUpdatePage extends StatelessWidget {
+  const _ForceUpdatePage({this.message, required this.exportBackup});
+  final String? message;
+  final Future<void> Function() exportBackup;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: AppTheme.paddingPage),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Icon(Icons.system_update_outlined,
+                          size: 36, color: theme.colorScheme.primary),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(s.forceUpdateTitle,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 16),
+                  Text(message ?? s.forceUpdateDefault,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(height: 1.6)),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: () => launchUrl(
+                      Uri.parse('https://projects.kusteo.com/todays'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    child: Text(s.updateNow),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: exportBackup,
+                    child: Text(s.exportFirst),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
