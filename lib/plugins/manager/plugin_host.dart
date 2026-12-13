@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:todays/data/repositories/drift_repositories.dart';
+import 'dart:io';
+
+import 'package:todays/domain/repositories/repositories.dart';
 import 'package:todays/l10n/app_strings.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/plugins/api/permissions.dart';
 import 'package:todays/plugins/api/plugin_api.dart';
 import 'package:todays/plugins/api/plugin_network.dart';
 import 'package:todays/plugins/manager/plugin_manager.dart';
+import 'package:todays/plugins/runtime/plugin_bridge_codec.dart';
 import 'package:todays/plugins/runtime/runtime_adapter.dart';
 
 /// 插件宿主：为单个插件创建隔离运行时、注入 Todays API、执行并捕获异常。
@@ -27,21 +30,31 @@ class PluginHost {
     required this.diaryRepository,
     required this.moodRepository,
     required this.settingsRepository,
-    required this.manager,
+    this.manager,
     JsRuntimeAdapter Function()? runtimeFactory,
     this.confirmNetworkHost,
+    this.sourceLoader,
+    this.networkTransport,
+    this.networkResolver,
   }) : _runtimeFactory = runtimeFactory ?? (() => FlutterJsRuntimeAdapter());
 
   final PluginInfo plugin;
   final Set<PluginPermission> grantedPermissions;
-  final DriftDiaryRepository diaryRepository;
-  final DriftMoodRepository moodRepository;
-  final DriftSettingsRepository settingsRepository;
-  final PluginManager manager;
+  final DiaryRepository diaryRepository;
+  final MoodRepository moodRepository;
+  final SettingsRepository settingsRepository;
+  final PluginManager? manager;
   final JsRuntimeAdapter Function() _runtimeFactory;
 
   /// 插件首次访问某域名时的用户确认（管理页弹窗注入）。
   final PluginHostConfirm? confirmNetworkHost;
+
+  /// 插件源码读取（测试注入；为空时经 [manager] 读文件）。
+  final Future<String> Function(String entryPath)? sourceLoader;
+
+  /// 联网传输与域名解析（测试注入 mock fetch；为空时走真实网络）。
+  final PluginHttpTransport? networkTransport;
+  final Future<List<InternetAddress>> Function(String host)? networkResolver;
 
   final List<String> log = [];
 
@@ -110,35 +123,47 @@ var fetch = Todays.fetch;
         pluginId: plugin.id,
         settingsRepository: settingsRepository,
         confirmHost: confirmNetworkHost,
+        transport: networkTransport,
+        resolver: networkResolver,
       ),
     );
     final runtime = _runtimeFactory();
     runtime.onMessage('todays', (payload) async {
+      String? id;
       try {
-        final request = jsonDecode(payload) as Map<String, dynamic>;
-        final id = request['id'] as String;
-        final method = request['method'] as String;
-        final args = (request['args'] as Map?)?.cast<String, dynamic>() ?? {};
+        // payload 已由适配层归一化为 JSON 字符串；这里再容错接受
+        // 已解码的 Map，避免任一引擎通道形态变化时再次断桥。
+        final request = decodePluginRequest(payload);
+        id = request['id']?.toString();
+        final method = request['method']?.toString() ?? '';
+        final rawArgs = request['args'];
+        final args = rawArgs is Map
+            ? rawArgs.map((k, v) => MapEntry(k.toString(), v))
+            : <String, dynamic>{};
         final result = await api.dispatch(method, args);
-        unawaited(runtime.evaluate(
-          "__todaysResolve('$id', ${jsonEncode(jsonEncode(result))})",
-        ));
-      } catch (e) {
-        try {
-          final request = jsonDecode(payload) as Map<String, dynamic>;
-          final id = request['id'] as String;
+        if (id != null) {
           unawaited(runtime.evaluate(
-            "__todaysReject('$id', ${jsonEncode(e.toString())})",
+            '__todaysResolve(${jsonEncode(id)}, '
+            '${jsonEncode(jsonEncode(result))})',
           ));
-        } catch (_) {
-          // 回填失败也只记日志，不崩溃。
+        }
+      } catch (e) {
+        if (id != null) {
+          try {
+            unawaited(runtime.evaluate(
+              '__todaysReject(${jsonEncode(id)}, ${jsonEncode(e.toString())})',
+            ));
+          } catch (_) {
+            // 回填失败也只记日志，不崩溃。
+          }
         }
         log.add(AppStrings.current.pluginApiFailed(e));
       }
       return null;
     });
     try {
-      final source = await manager.readSource(plugin.entryPath);
+      final source =
+          await (sourceLoader ?? manager!.readSource)(plugin.entryPath);
       await runtime.evaluate(_prelude);
       await runtime.evaluate(source);
       // 插件入口约定为 async function main()。QuickJS 的 evaluate 是同步的，
@@ -149,18 +174,18 @@ var fetch = Todays.fetch;
       );
       // 联网插件（如 AI 分析）单次请求最长 60 秒，运行上限放宽到 90 秒。
       final deadline = DateTime.now().add(Duration(
-          seconds: grantedPermissions.contains(PluginPermission.network)
-              ? 90
-              : 15));
+          seconds:
+              grantedPermissions.contains(PluginPermission.network) ? 90 : 15));
       while (DateTime.now().isBefore(deadline)) {
         final error = await runtime.evaluate('__todaysError');
-        if (error is String && error.isNotEmpty && error != 'null') {
-          throw PluginException(error);
+        if (error != null && error.toString().isNotEmpty) {
+          throw PluginException(error.toString());
         }
         final result = await runtime.evaluate('__todaysResult');
-        if (result is String && result.isNotEmpty && result != 'null') {
+        if (result != null && !(result is String && result.isEmpty)) {
           log.add(AppStrings.current.pluginRunLogDone);
-          return jsonDecode(result);
+          // 适配层已把 JSON 字符串解码为 Map/List；若仍是字符串再解一次。
+          return result is String ? jsonDecode(result) : result;
         }
         await Future.delayed(const Duration(milliseconds: 200));
       }
