@@ -108,4 +108,11 @@ class SettingKeys {
       'sub_activation_checked_ms'; // 上次成功向后台核对状态的时间（节流）
   static const String subActivationExpiredConfirmed =
       'sub_activation_expired_confirmed'; // 后台已明确确认过期（不再宽限）
+  static const String dismissedAnnouncementHash =
+      'dismissed_announcement_hash'; // 已关闭公告的内容哈希
+  static const String agreementVersion = 'agreement_version'; // 已同意协议版本
+  static const String agreementAcceptedAtMs =
+      'agreement_accepted_at_ms'; // 同意时间
+  static const String expiryBannerDismissedDate =
+      'expiry_banner_dismissed_date'; // 到期横幅关闭日期 yyyy-MM-dd
 }
