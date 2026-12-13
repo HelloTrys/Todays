@@ -37,6 +37,9 @@ class TodaysApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
+      // 深浅色切换平滑过渡，不硬切。
+      themeAnimationDuration: const Duration(milliseconds: 240),
+      themeAnimationCurve: Curves.easeOutCubic,
       // 状态栏样式跟随当前主题：亮色主题深色图标，深色主题浅色图标。
       // AnnotatedRegion 包住整个导航栈，切换页面、弹窗、键盘弹出时
       // 状态栏样式都不会变。
