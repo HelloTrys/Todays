@@ -28,7 +28,10 @@ enum PluginPermission {
   notifications('notifications', '本地提醒', '允许插件为你创建本地提醒'),
 
   /// 插件专属键值存储（仅自己的空间）。
-  storage('storage', '插件存储', '允许插件保存自己的数据，与其他插件隔离');
+  storage('storage', '插件存储', '允许插件保存自己的数据，与其他插件隔离'),
+
+  /// 联网请求（默认关；仅 https，域名需用户逐个确认）。
+  network('network', '联网', '允许插件通过 https 访问你确认过的域名');
 
   const PluginPermission(this.id, this.name, this.description);
 
