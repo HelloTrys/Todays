@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/domain/entities/diary_entry.dart';
 import 'package:todays/l10n/app_strings.dart';
@@ -21,7 +22,7 @@ class DiaryCard extends StatelessWidget {
         '${entry.createdAt.hour.toString().padLeft(2, '0')}:${entry.createdAt.minute.toString().padLeft(2, '0')}';
     // 滚动列表里的卡片：不透明纯色面 + 细边框 + 极淡阴影，无 BackdropFilter，保证滚动流畅。
     return PlainCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTheme.paddingCard),
       onTap: () {
         pushPage(context, DetailPage(entryId: entry.id));
       },
