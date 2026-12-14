@@ -317,8 +317,7 @@ class MoodDao extends DatabaseAccessor<AppDatabase> with _$MoodDaoMixin {
   /// id，而 DailyMoods 的唯一约束在 date 列上；同一天第二次写入会报
   /// UNIQUE constraint failed: daily_moods.date。编辑器保存第二篇日记时
   /// 会复写当天心情，正好撞上这个问题（见 test/same_day_diary_test.dart）。
-  Future<void> upsertMood(DailyMoodsCompanion mood) =>
-      into(dailyMoods).insert(
+  Future<void> upsertMood(DailyMoodsCompanion mood) => into(dailyMoods).insert(
         mood,
         onConflict: DoUpdate(
           (_) => DailyMoodsCompanion(
