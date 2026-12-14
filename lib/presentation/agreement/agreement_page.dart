@@ -6,7 +6,7 @@ import 'package:todays/l10n/app_strings.dart';
 
 /// 当前协议版本：协议有重大变更时递增，老用户升级后会
 /// 重新弹同意流程（RootGate 按此版本比对持久化记录）。
-const String currentAgreementVersion = '1';
+const String currentAgreementVersion = '2';
 
 /// 协议全文页：用户协议 / 隐私政策共用。**加粗** 标记
 /// 重要条款，逐段渲染；边距 20 与全站一致。
