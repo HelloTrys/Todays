@@ -13,8 +13,7 @@ class FakeMoodRepository implements MoodRepository {
       _moods[DateUtils2.dateKey(date)];
 
   @override
-  Future<List<DailyMood>> getMoodsInRange(
-          DateTime start, DateTime end) async =>
+  Future<List<DailyMood>> getMoodsInRange(DateTime start, DateTime end) async =>
       _moods.values
           .where((m) =>
               !m.date.isBefore(DateUtils2.dayOnly(start)) &&
@@ -22,8 +21,7 @@ class FakeMoodRepository implements MoodRepository {
           .toList();
 
   @override
-  Future<void> setMood(DateTime date, String moodTypeId,
-      {String? note}) async {
+  Future<void> setMood(DateTime date, String moodTypeId, {String? note}) async {
     final day = DateUtils2.dayOnly(date);
     _moods[DateUtils2.dateKey(day)] = DailyMood(
       id: _moods.length + 1,
@@ -136,8 +134,8 @@ class FakeDiaryRepository implements DiaryRepository {
     var result = _entries;
     if (keyword != null && keyword.isNotEmpty) {
       result = result
-          .where((e) =>
-              e.title.contains(keyword) || e.content.contains(keyword))
+          .where(
+              (e) => e.title.contains(keyword) || e.content.contains(keyword))
           .toList();
     }
     if (tagNames != null && tagNames.isNotEmpty) {
@@ -186,10 +184,8 @@ void main() {
 
     test('同一天可以写多篇日记，互不干扰', () async {
       final day = DateTime(2026, 12, 6);
-      await diaries.createEntry(
-          title: '上午', content: '跑步', entryDate: day);
-      await diaries.createEntry(
-          title: '晚上', content: '看书', entryDate: day);
+      await diaries.createEntry(title: '上午', content: '跑步', entryDate: day);
+      await diaries.createEntry(title: '晚上', content: '看书', entryDate: day);
       final entries = await diaries.getEntriesByDate(day);
       expect(entries.length, 2);
       expect(entries.map((e) => e.title), ['上午', '晚上']);
@@ -197,8 +193,8 @@ void main() {
 
     test('删除单篇日记不影响当天其他日记', () async {
       final day = DateTime(2026, 12, 6);
-      final id1 = await diaries.createEntry(
-          title: '第一篇', content: 'a', entryDate: day);
+      final id1 =
+          await diaries.createEntry(title: '第一篇', content: 'a', entryDate: day);
       await diaries.createEntry(title: '第二篇', content: 'b', entryDate: day);
       await diaries.deleteEntry(id1);
       final entries = await diaries.getEntriesByDate(day);
