@@ -65,8 +65,7 @@ class PluginNetworkService {
     void Function(String message)? logger,
   })  : _transport = transport ?? _defaultTransport,
         _resolver = resolver ?? InternetAddress.lookup,
-        _logger = logger ??
-            ((m) => AppLogger.info('plugin_network', m));
+        _logger = logger ?? ((m) => AppLogger.info('plugin_network', m));
 
   final String pluginId;
   final SettingsRepository settingsRepository;
@@ -101,7 +100,8 @@ class PluginNetworkService {
   }
 
   Future<void> removeHost(String host) async {
-    final hosts = await allowedHosts()..remove(host);
+    final hosts = await allowedHosts()
+      ..remove(host);
     await settingsRepository.set(_hostsKey, jsonEncode(hosts));
   }
 
@@ -151,8 +151,7 @@ class PluginNetworkService {
       if (b.sublist(0, 10).every((x) => x == 0) &&
           b[10] == 0xff &&
           b[11] == 0xff) {
-        return isBlockedAddress(
-            InternetAddress.fromRawAddress(b.sublist(12)));
+        return isBlockedAddress(InternetAddress.fromRawAddress(b.sublist(12)));
       }
     }
     return false;
@@ -191,13 +190,11 @@ class PluginNetworkService {
     final hosts = await allowedHosts();
     if (!hosts.contains(host)) {
       // 确认弹窗无人处理不能无限挂起：60 秒未确认按拒绝处理。
-      final confirmed = await (confirmHost?.call(host) ??
-              Future.value(false))
+      final confirmed = await (confirmHost?.call(host) ?? Future.value(false))
           .timeout(const Duration(seconds: 60), onTimeout: () => false);
       if (!confirmed) {
         _logger('插件 $pluginId 访问未确认域名被拒绝：$host');
-        throw PluginNetworkException(
-            'host_not_allowed', '用户未允许插件访问域名：$host');
+        throw PluginNetworkException('host_not_allowed', '用户未允许插件访问域名：$host');
       }
       hosts.add(host);
       await settingsRepository.set(_hostsKey, jsonEncode(hosts));
@@ -206,8 +203,8 @@ class PluginNetworkService {
     // 域名解析结果也不能落到内网（防 DNS 指向本机）。
     if (InternetAddress.tryParse(host) == null) {
       // DNS 解析无超时会挂死整个插件运行：10 秒上限。
-      final addresses = await _resolver(host)
-          .timeout(const Duration(seconds: 10));
+      final addresses =
+          await _resolver(host).timeout(const Duration(seconds: 10));
       if (addresses.isEmpty || addresses.any(isBlockedAddress)) {
         _logger('插件 $pluginId 域名解析到内网被拦截：$host');
         throw PluginNetworkException('blocked_host', '禁止访问本机或内网地址');
