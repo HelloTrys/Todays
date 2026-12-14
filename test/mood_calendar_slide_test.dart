@@ -50,12 +50,11 @@ Future<void> _pumpCalendar(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        settingsRepositoryProvider
-            .overrideWithValue(_FakeSettingsRepository()),
-        monthMoodsProvider.overrideWith(
-            (ref, month) async => <DateTime, DailyMood>{}),
-        monthEntryDatesProvider.overrideWith(
-            (ref, month) async => <DateTime>{}),
+        settingsRepositoryProvider.overrideWithValue(_FakeSettingsRepository()),
+        monthMoodsProvider
+            .overrideWith((ref, month) async => <DateTime, DailyMood>{}),
+        monthEntryDatesProvider
+            .overrideWith((ref, month) async => <DateTime>{}),
       ],
       child: MaterialApp(
         theme: AppTheme.light,
