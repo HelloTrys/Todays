@@ -20,8 +20,7 @@ void main() {
       try {
         return DynamicLibrary.open('libsqlite3.so');
       } on ArgumentError {
-        return DynamicLibrary.open(
-            '/usr/lib/x86_64-linux-gnu/libsqlite3.so.0');
+        return DynamicLibrary.open('/usr/lib/x86_64-linux-gnu/libsqlite3.so.0');
       }
     });
   });
@@ -97,14 +96,12 @@ void main() {
 
     test('按心情过滤：只返回该心情日期的日记', () async {
       final day = DateTime(2026, 12, 6);
-      await diaryRepo.createEntry(
-          title: '开心的一天', content: 'a', entryDate: day);
+      await diaryRepo.createEntry(title: '开心的一天', content: 'a', entryDate: day);
       await diaryRepo.createEntry(
           title: '平常的一天', content: 'b', entryDate: DateTime(2026, 12, 7));
       await moodRepo.setMood(day, 'happy');
 
-      final results =
-          await diaryRepo.searchEntries(moodTypeId: 'happy');
+      final results = await diaryRepo.searchEntries(moodTypeId: 'happy');
       expect(results.length, 1);
       expect(results.single.title, '开心的一天');
     });
