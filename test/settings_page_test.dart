@@ -4,13 +4,11 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todays/application/providers/diary_providers.dart';
-import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/application/providers/settings_providers.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/domain/repositories/repositories.dart';
 import 'package:todays/infrastructure/notifications/reminder_service.dart';
-import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/settings/settings_page.dart';
 
 /// 内存版设置仓储：复现设置页交互用。
@@ -27,22 +25,6 @@ class FakeSettingsRepository implements SettingsRepository {
   Future<void> delete(String key) async {
     store.remove(key);
   }
-}
-
-class _UnavailableStore implements SubscriptionStore {
-  @override
-  Future<bool> isAvailable() async => false;
-  @override
-  Future<List<StoreProduct>> queryProducts() async => const [];
-  @override
-  Stream<List<StorePurchase>> get purchaseStream =>
-      const Stream<List<StorePurchase>>.empty();
-  @override
-  Future<bool> buy(StoreProduct product) async => false;
-  @override
-  Future<void> restore() async {}
-  @override
-  Future<void> complete(StorePurchase purchase) async {}
 }
 
 Future<void> pumpSettings(
@@ -90,14 +72,6 @@ Future<void> pumpSettings(
   );
   // 加高测试视口，让整个设置页一次可见，避免 ListView 懒加载
   // 与透明 AppBar 遮挡点击的测试干扰。
-  // 设置页写入入口受权益守卫：测试里手动激活试用，
-  // 与真实用户确认激活后的状态一致。
-  final entitlementService = EntitlementService(
-    settings: repo,
-    store: _UnavailableStore(),
-  );
-  await entitlementService.initialize();
-  await entitlementService.activateTrial();
   tester.view.physicalSize = const Size(800, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -105,7 +79,6 @@ Future<void> pumpSettings(
     ProviderScope(
       overrides: [
         settingsRepositoryProvider.overrideWithValue(repo),
-        entitlementServiceProvider.overrideWithValue(entitlementService),
       ],
       child: MaterialApp(
         theme: AppTheme.light,
@@ -126,16 +99,15 @@ Finder switchInRow(String title) {
 }
 
 void main() {
-  testWidgets('分组标题与统一副标题：订阅/隐私，自定义通知紧跟提醒时间', (tester) async {
+  testWidgets('分组标题与统一副标题：外观/记录/隐私，自定义通知紧跟提醒时间', (tester) async {
     final repo = FakeSettingsRepository();
     repo.store['reminder_enabled'] = 'true';
     repo.store['reminder_time'] = '20:00';
     await pumpSettings(tester, repo);
 
-    // 分组小标题只改上面：订阅（行内仍是 Todays 订阅）、隐私；
-    // 外观 / 记录不动。
-    expect(find.text('订阅'), findsOneWidget);
-    expect(find.text('Todays 订阅'), findsOneWidget);
+    // 免费开源版无订阅分组。
+    expect(find.text('订阅'), findsNothing);
+    expect(find.text('Todays 订阅'), findsNothing);
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('记录'), findsOneWidget);
     expect(find.text('隐私'), findsOneWidget);
