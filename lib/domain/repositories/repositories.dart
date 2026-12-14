@@ -93,7 +93,9 @@ abstract class SettingsRepository {
 abstract class CapsuleRepository {
   Future<List<TimeCapsule>> getAllCapsules();
   Future<int> createCapsule(
-      {required String title, required String content, required DateTime openDate});
+      {required String title,
+      required String content,
+      required DateTime openDate});
   Future<void> markOpened(int id);
   Future<void> deleteCapsule(int id);
 }
