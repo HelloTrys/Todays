@@ -60,8 +60,8 @@ void main() {
       });
       expect(
         () => denied.request({'url': 'https://api.example.com/v1'}),
-        throwsA(predicate(
-            (e) => e is PluginNetworkException && e.code == 'host_not_allowed')),
+        throwsA(predicate((e) =>
+            e is PluginNetworkException && e.code == 'host_not_allowed')),
       );
 
       final allowed = _service(settings, confirm: (_) async {
@@ -97,8 +97,8 @@ void main() {
       ]) {
         expect(
           () => s.request({'url': url}),
-          throwsA(predicate((e) =>
-              e is PluginNetworkException && e.code == 'blocked_host')),
+          throwsA(predicate(
+              (e) => e is PluginNetworkException && e.code == 'blocked_host')),
           reason: url,
         );
       }
@@ -123,9 +123,8 @@ void main() {
       final s = _service(
         _MemorySettings(),
         confirm: (_) async => true,
-        transport: (req) =>
-            Future.delayed(const Duration(seconds: 5),
-                () => PluginHttpResponse(status: 200, headers: const {}, body: '')),
+        transport: (req) => Future.delayed(const Duration(seconds: 5),
+            () => PluginHttpResponse(status: 200, headers: const {}, body: '')),
       );
       expect(
         () => s.request({'url': 'https://api.example.com', 'timeoutMs': 50}),
@@ -136,8 +135,8 @@ void main() {
 
     test('日志不含 API Key 与请求体', () async {
       final logs = <String>[];
-      final s = _service(_MemorySettings(),
-          confirm: (_) async => true, logs: logs);
+      final s =
+          _service(_MemorySettings(), confirm: (_) async => true, logs: logs);
       await s.request({
         'url': 'https://api.example.com/v1/chat',
         'method': 'POST',
