@@ -91,28 +91,7 @@ class SettingKeys {
   static const String appLockPinLength = 'app_lock_pin_length'; // PIN 位数
   static const String biometricEnabled = 'biometric_enabled';
   static const String language = 'language'; // system | zh | en
-  // 订阅付费框架（见 infrastructure/subscription/entitlement.dart）
-  static const String subTrialStartMs = 'sub_trial_start_ms'; // 试用开始时间
-  static const String subLastSeenMs = 'sub_last_seen_ms'; // 见过的最大时间（防改表）
-  static const String subPlan = 'sub_plan'; // monthly | yearly
-  static const String subExpiryMs = 'sub_expiry_ms'; // 订阅到期（估算）
-  static const String subPurchaseId = 'sub_purchase_id';
-  static const String subDeveloperMode = 'sub_developer_mode'; // 开发者模式
-  static const String subPaywallIntroSeen = 'sub_paywall_intro_seen';
-  // 爱发电激活码（见 infrastructure/subscription/activation.dart）
-  static const String subDeviceId = 'sub_device_id'; // 随机 UUID 设备标识
-  static const String subActivationToken = 'sub_activation_token';
-  static const String subActivationPlan = 'sub_activation_plan';
-  static const String subActivationExpiryMs = 'sub_activation_expiry_ms';
-  static const String subActivationCheckedMs =
-      'sub_activation_checked_ms'; // 上次成功向后台核对状态的时间（节流）
-  static const String subActivationExpiredConfirmed =
-      'sub_activation_expired_confirmed'; // 后台已明确确认过期（不再宽限）
-  static const String dismissedAnnouncementHash =
-      'dismissed_announcement_hash'; // 已关闭公告的内容哈希
   static const String agreementVersion = 'agreement_version'; // 已同意协议版本
   static const String agreementAcceptedAtMs =
       'agreement_accepted_at_ms'; // 同意时间
-  static const String expiryBannerDismissedDate =
-      'expiry_banner_dismissed_date'; // 到期横幅关闭日期 yyyy-MM-dd
 }
