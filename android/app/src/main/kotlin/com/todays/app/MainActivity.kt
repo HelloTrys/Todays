@@ -23,21 +23,6 @@ class MainActivity: FlutterFragmentActivity() {
     // 选好保存位置（或取消）再把结果回给 Dart。
     private var pendingLogExportResult: MethodChannel.Result? = null
     private var pendingLogExportContent: String? = null
-    private var deepLinkChannel: MethodChannel? = null
-    private var initialDeepLink: String? = null
-
-    override fun onCreate(savedInstanceState: android.os.Bundle?) {
-        super.onCreate(savedInstanceState)
-        initialDeepLink = intent?.dataString
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        intent.dataString?.let { link ->
-            deepLinkChannel?.invokeMethod("onLink", link)
-        }
-    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -63,18 +48,6 @@ class MainActivity: FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
-
-        // 深链激活：冷启动链接暂存供 Dart 取，热启动直接回调。
-        deepLinkChannel = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger, "todays/deep_link")
-        deepLinkChannel?.setMethodCallHandler { call, result ->
-            if (call.method == "getInitialLink") {
-                result.success(initialDeepLink)
-                initialDeepLink = null
-            } else {
-                result.notImplemented()
-            }
-        }
 
         // 日志导出：调用系统文件管理器（SAF），让用户自己选保存位置，
         // 再把 Dart 传来的日志文本写到选中的文件里。
