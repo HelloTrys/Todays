@@ -407,7 +407,9 @@ class AppBanner extends StatelessWidget {
                   ],
                   Text(body,
                       style: const TextStyle(
-                          fontSize: 14, height: 1.4, fontWeight: FontWeight.w500)),
+                          fontSize: 14,
+                          height: 1.4,
+                          fontWeight: FontWeight.w500)),
                 ],
               ),
             ),
