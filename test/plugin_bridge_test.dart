@@ -145,8 +145,13 @@ void main() {
     final progress = <String>[];
     final host = PluginHost(
       plugin: PluginInfo(
-        id: 'hang', name: 'hang', version: '1', author: '', description: '',
-        entryPath: 'hang.js', enabled: true,
+        id: 'hang',
+        name: 'hang',
+        version: '1',
+        author: '',
+        description: '',
+        entryPath: 'hang.js',
+        enabled: true,
         installedAt: DateTime(2026, 12, 13),
       ),
       grantedPermissions: const {PluginPermission.network},
@@ -169,8 +174,13 @@ void main() {
   test('插件运行可取消：cancel 后立即结束', () async {
     final host = PluginHost(
       plugin: PluginInfo(
-        id: 'hang', name: 'hang', version: '1', author: '', description: '',
-        entryPath: 'hang.js', enabled: true,
+        id: 'hang',
+        name: 'hang',
+        version: '1',
+        author: '',
+        description: '',
+        entryPath: 'hang.js',
+        enabled: true,
         installedAt: DateTime(2026, 12, 13),
       ),
       grantedPermissions: const {PluginPermission.network},
@@ -328,8 +338,8 @@ class _FakeJsRuntime implements JsRuntimeAdapter {
 class _HangingJsRuntime implements JsRuntimeAdapter {
   int pumpCount = 0;
   @override
-  void onMessage(String channel,
-      Future<String?> Function(String payload) handler) {}
+  void onMessage(
+      String channel, Future<String?> Function(String payload) handler) {}
   @override
   Future<dynamic> evaluate(String code,
           {Duration timeout = const Duration(seconds: 10)}) async =>
