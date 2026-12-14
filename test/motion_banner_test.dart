@@ -29,7 +29,9 @@ void main() {
     expect(find.text('内容'), findsOneWidget);
     expect(find.byIcon(Icons.close), findsOneWidget);
     final padding = tester.widget<Padding>(
-      find.ancestor(of: find.byType(PlainCard), matching: find.byType(Padding)).first,
+      find
+          .ancestor(of: find.byType(PlainCard), matching: find.byType(Padding))
+          .first,
     );
     expect((padding.padding as EdgeInsets).left, AppTheme.paddingPage);
     expect((padding.padding as EdgeInsets).right, AppTheme.paddingPage);
