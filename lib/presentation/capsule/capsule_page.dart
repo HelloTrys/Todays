@@ -7,7 +7,6 @@ import 'package:todays/core/theme/motion.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/domain/entities/mood_and_more.dart';
 import 'package:todays/l10n/app_strings.dart';
-import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 时光胶囊页：写一封给未来自己的信，到达开启日期才能查看。
 class CapsulePage extends ConsumerStatefulWidget {
@@ -42,8 +41,6 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
   }
 
   Future<void> _create() async {
-    // 只读模式：写时光胶囊锁定，弹付费墙（查看已有胶囊不受影响）。
-    if (!await guardWrite(context)) return;
     if (!mounted) return;
     final s = AppStrings.of(context);
     final titleController = TextEditingController();
@@ -188,69 +185,69 @@ class _CapsulePageState extends ConsumerState<CapsulePage> {
                         itemKey: 'capsule-$index',
                         index: index,
                         child: PlainCard(
-                        child: ListTile(
-                          // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: AppTheme.paddingCard),
-                          leading: IconBox(
-                            icon: locked
-                                ? Icons.lock_outline
-                                : Icons.mail_outline,
-                          ),
-                          title: Text(capsule.title.isEmpty
-                              ? s.letterToFuture
-                              : capsule.title),
-                          subtitle: Text(
-                            locked
-                                ? s.capsuleOpenDate(
-                                    s.formatFull(capsule.openDate))
-                                : s.capsuleReady,
-                          ),
-                          trailing: capsule.isOpened
-                              ? SizedBox(
-                                  height: AppTheme.settingsTrailingHeight,
-                                  child: Center(
-                                    child: Text(
-                                      s.read,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.color,
+                          child: ListTile(
+                            // 卡片内 ListTile 保留 16 内边距，与日记卡片一致。
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: AppTheme.paddingCard),
+                            leading: IconBox(
+                              icon: locked
+                                  ? Icons.lock_outline
+                                  : Icons.mail_outline,
+                            ),
+                            title: Text(capsule.title.isEmpty
+                                ? s.letterToFuture
+                                : capsule.title),
+                            subtitle: Text(
+                              locked
+                                  ? s.capsuleOpenDate(
+                                      s.formatFull(capsule.openDate))
+                                  : s.capsuleReady,
+                            ),
+                            trailing: capsule.isOpened
+                                ? SizedBox(
+                                    height: AppTheme.settingsTrailingHeight,
+                                    child: Center(
+                                      child: Text(
+                                        s.read,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.color,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                )
-                              : null,
-                          onTap: () => _open(capsule),
-                          onLongPress: () async {
-                            final confirmed = await showAppDialog<bool>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: Text(s.deleteLetterTitle),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(context).pop(false),
-                                    child: Text(s.cancel),
-                                  ),
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(context).pop(true),
-                                    child: Text(s.delete),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirmed == true) {
-                              await ref
-                                  .read(capsuleRepositoryProvider)
-                                  .deleteCapsule(capsule.id);
-                              await _load();
-                            }
-                          },
-                        ),
+                                  )
+                                : null,
+                            onTap: () => _open(capsule),
+                            onLongPress: () async {
+                              final confirmed = await showAppDialog<bool>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: Text(s.deleteLetterTitle),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(false),
+                                      child: Text(s.cancel),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(true),
+                                      child: Text(s.delete),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true) {
+                                await ref
+                                    .read(capsuleRepositoryProvider)
+                                    .deleteCapsule(capsule.id);
+                                await _load();
+                              }
+                            },
+                          ),
                         ),
                       ),
                     );
