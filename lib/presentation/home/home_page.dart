@@ -1,20 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todays/application/providers/diary_providers.dart';
-import 'package:todays/application/providers/entitlement_providers.dart';
 import 'package:todays/core/constants/moods.dart';
 import 'package:todays/core/theme/app_theme.dart';
 import 'package:todays/core/theme/glass.dart';
 import 'package:todays/core/theme/motion.dart';
 import 'package:todays/core/utils/date_utils.dart';
 import 'package:todays/l10n/app_strings.dart';
-import 'package:todays/infrastructure/subscription/activation.dart';
-import 'package:todays/infrastructure/subscription/entitlement.dart';
 import 'package:todays/presentation/editor/editor_page.dart';
 import 'package:todays/presentation/home/widgets/diary_card.dart';
 import 'package:todays/presentation/home/widgets/mood_calendar.dart';
 import 'package:todays/presentation/settings/settings_page.dart';
-import 'package:todays/presentation/subscription/paywall_page.dart';
 
 /// 首页：上方心情日历，下方日记列表，同一页面（需求文档 §五，不可颠倒）。
 ///
@@ -67,10 +63,6 @@ class HomePage extends ConsumerWidget {
                 ],
               ),
             ),
-            // ---- 公告条：后台下发，可关闭，内容变化才再显示 ----
-            const _AnnouncementBanner(),
-            // ---- 订阅状态横幅：只读/到期提醒 ----
-            const _SubscriptionBanner(),
             // ---- 上半部分：心情日历（去掉外层盒子背景，直接平铺在页面背景上） ----
             Padding(
               padding:
@@ -106,8 +98,8 @@ class HomePage extends ConsumerWidget {
                 child: entriesAsync.when(
                   // 加载中显示与日记卡同构的灰色骨架占位，
                   // 布局先保留，数据到了不跳版。
-                  loading: () => const DiaryListSkeleton(
-                      key: ValueKey('diary-loading')),
+                  loading: () =>
+                      const DiaryListSkeleton(key: ValueKey('diary-loading')),
                   error: (e, _) => Center(
                       key: const ValueKey('diary-error'),
                       child: Text(s.loadFailed(e))),
@@ -141,8 +133,6 @@ class HomePage extends ConsumerWidget {
       // ---- 右下角悬浮新增按钮（按下时轻微缩小，给触感反馈） ----
       floatingActionButton: _ScaleFab(
         onPressed: () async {
-          // 只读模式：写新日记锁定，弹付费墙。
-          if (!await guardWrite(context)) return;
           if (!context.mounted) return;
           await pushPage(
             context,
@@ -269,171 +259,6 @@ class _EmptyState extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// 订阅状态横幅：只读模式常驻提示订阅恢复；试用剩 ≤2 天时
-/// 提醒。试用充足/已订阅/开发者模式不显示，不打扰记录。
-class _SubscriptionBanner extends ConsumerWidget {
-  const _SubscriptionBanner();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = AppStrings.of(context);
-    final entitlement = ref.watch(entitlementProvider);
-    final String? text;
-    if (entitlement.status == EntitlementStatus.notStarted &&
-        !entitlement.developerMode) {
-      text = s.trialNotActivatedBanner;
-    } else if (entitlement.isReadOnly) {
-      // 订阅到期只读与试用结束只读文案区分，说明原因。
-      text = entitlement.subscriptionExpiresAt != null
-          ? s.subscriptionExpiredBanner
-          : s.readOnlyBanner;
-    } else if (entitlement.status == EntitlementStatus.subscribed &&
-        !entitlement.developerMode &&
-        entitlement.subscriptionExpiresAt != null &&
-        _daysLeft(entitlement.subscriptionExpiresAt!) <= 3 &&
-        _daysLeft(entitlement.subscriptionExpiresAt!) >= 0) {
-      // 订阅到期前 3 天提醒续费（可关闭当天，见 _ExpiryDismiss）。
-      return _ExpiryBanner(
-          text: s.subscriptionEndingBanner(
-              _daysLeft(entitlement.subscriptionExpiresAt!)));
-    } else if (entitlement.status == EntitlementStatus.trial &&
-        !entitlement.developerMode &&
-        entitlement.trialDaysLeft(DateTime.now()) <= 2) {
-      text = s.trialEndingBanner(entitlement.trialDaysLeft(DateTime.now()));
-    } else {
-      text = null;
-    }
-    // 与公告条同一套横幅规格（AppBanner），出现/消失带动画。
-    return AnimatedAppear(
-      visible: text != null,
-      child: text == null
-          ? const SizedBox.shrink()
-          : AppBanner(
-              icon: Icons.workspace_premium_outlined,
-              body: text,
-              actionLabel: entitlement.status ==
-                          EntitlementStatus.notStarted &&
-                      !entitlement.developerMode
-                  ? s.goActivate
-                  : s.viewSubscription,
-              onTap: () => showPaywall(context),
-            ),
-    );
-  }
-}
-
-int _daysLeft(DateTime expiresAt) {
-  final diff = expiresAt.difference(DateTime.now());
-  if (diff.isNegative) return -1;
-  return (diff.inMinutes / (24 * 60)).ceil();
-}
-
-/// 到期提醒横幅：可关闭，关闭后当天不再显示，次日再提醒。
-class _ExpiryBanner extends ConsumerStatefulWidget {
-  const _ExpiryBanner({required this.text});
-  final String text;
-  @override
-  ConsumerState<_ExpiryBanner> createState() => _ExpiryBannerState();
-}
-
-class _ExpiryBannerState extends ConsumerState<_ExpiryBanner> {
-  bool? _dismissedToday;
-
-  String get _today {
-    final n = DateTime.now();
-    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    ref
-        .read(settingsRepositoryProvider)
-        .get(SettingKeys.expiryBannerDismissedDate)
-        .then((v) {
-      if (mounted) setState(() => _dismissedToday = v == _today);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    return AnimatedAppear(
-      visible: _dismissedToday == false,
-      child: AppBanner(
-        icon: Icons.workspace_premium_outlined,
-        body: widget.text,
-        actionLabel: s.renewNow,
-        onTap: () => showPaywall(context),
-        onClose: () async {
-          await ref
-              .read(settingsRepositoryProvider)
-              .set(SettingKeys.expiryBannerDismissedDate, _today);
-          if (mounted) setState(() => _dismissedToday = true);
-        },
-      ),
-    );
-  }
-}
-/// 公告条：config.announcement 非空时显示；关闭后按内容
-/// 哈希持久化，同一条不再显示，内容变化才重新显示。
-/// 离线/拉取失败时 remoteConfig 为空，不显示不挡使用。
-class _AnnouncementBanner extends ConsumerStatefulWidget {
-  const _AnnouncementBanner();
-  @override
-  ConsumerState<_AnnouncementBanner> createState() =>
-      _AnnouncementBannerState();
-}
-
-class _AnnouncementBannerState extends ConsumerState<_AnnouncementBanner> {
-  String? _dismissedHash;
-  bool _loaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    ref
-        .read(settingsRepositoryProvider)
-        .get(SettingKeys.dismissedAnnouncementHash)
-        .then((v) {
-      if (mounted) {
-        setState(() {
-          _dismissedHash = v;
-          _loaded = true;
-        });
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final announcement =
-        ref.watch(entitlementProvider).remoteConfig?.announcement;
-    final visible = _loaded &&
-        announcement != null &&
-        announcement.isNotEmpty &&
-        _dismissedHash != announcementHash(announcement);
-    return AnimatedAppear(
-      visible: visible,
-      child: !visible
-          ? const SizedBox.shrink()
-          : AppBanner(
-              icon: Icons.campaign_outlined,
-              title: s.announcement,
-              body: announcement,
-              onClose: () async {
-                final hash = announcementHash(announcement);
-                await ref
-                    .read(settingsRepositoryProvider)
-                    .set(SettingKeys.dismissedAnnouncementHash, hash);
-                if (mounted) setState(() => _dismissedHash = hash);
-              },
-            ),
     );
   }
 }
