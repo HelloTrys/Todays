@@ -20,8 +20,7 @@ void main() {
       try {
         return DynamicLibrary.open('libsqlite3.so');
       } on ArgumentError {
-        return DynamicLibrary.open(
-            '/usr/lib/x86_64-linux-gnu/libsqlite3.so.0');
+        return DynamicLibrary.open('/usr/lib/x86_64-linux-gnu/libsqlite3.so.0');
       }
     });
   });
