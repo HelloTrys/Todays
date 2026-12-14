@@ -1,0 +1,38 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+doc/api/
+*.iml
+.idea/
+.vscode/
+*.log
+
+# Android
+android/local.properties
+android/.gradle/
+android/app/build/
+*.jks
+*.keystore
+key.properties
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/
+
+# 签名与密钥（绝不进仓库）
+*.pem
+*.key
+*.p12
+.env
+.env.*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 测试失败截图
+test/failures/
