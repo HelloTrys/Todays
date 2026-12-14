@@ -25,13 +25,6 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- 深链激活：todays://activate?code=XXXX -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="todays" android:host="activate"/>
-            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
@@ -72,9 +65,6 @@
     <!-- 电池优化豁免：允许从设置页请求系统把 Todays 加入豁免名单，
          减少 Doze / 应用待机延迟或压制提醒的概率。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- 订阅付费：Google Play Billing 需要（Billing 库也会合并声明，
-         这里显式写明不依赖合并细节）。 -->
-    <uses-permission android:name="com.android.vending.BILLING" />
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
          https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
