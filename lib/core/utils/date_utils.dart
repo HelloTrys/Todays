@@ -27,7 +27,8 @@ class DateUtils2 {
   static DateTime calendarGridStart(DateTime month, int weekStartDay) {
     final first = firstDayOfMonth(month);
     // Dart weekday：周一=1 … 周日=7。
-    final weekdayIndex = weekStartDay == 1 ? first.weekday - 1 : first.weekday % 7;
+    final weekdayIndex =
+        weekStartDay == 1 ? first.weekday - 1 : first.weekday % 7;
     return first.subtract(Duration(days: weekdayIndex));
   }
 
