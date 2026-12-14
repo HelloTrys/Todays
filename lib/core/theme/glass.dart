@@ -340,8 +340,7 @@ Future<T?> showAppDialog<T>({
     transitionDuration: reduce ? Duration.zero : AppMotion.normal,
     pageBuilder: (context, animation, secondaryAnimation) => builder(context),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final curved =
-          CurvedAnimation(parent: animation, curve: AppMotion.curve);
+      final curved = CurvedAnimation(parent: animation, curve: AppMotion.curve);
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
