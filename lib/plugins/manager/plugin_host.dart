@@ -195,7 +195,8 @@ var fetch = Todays.fetch;
         _runLimit + const Duration(seconds: 5),
         onTimeout: () {
           _progress('插件运行硬超时（${_runLimit.inSeconds} 秒），已强制结束');
-          log.add(AppStrings.current.pluginRunLogError(PluginTimeoutException()));
+          log.add(
+              AppStrings.current.pluginRunLogError(PluginTimeoutException()));
           return null;
         },
       );
@@ -204,7 +205,8 @@ var fetch = Todays.fetch;
     }
   }
 
-  Future<dynamic> _execute(JsRuntimeAdapter runtime, TodaysPluginApi api) async {
+  Future<dynamic> _execute(
+      JsRuntimeAdapter runtime, TodaysPluginApi api) async {
     try {
       final source =
           await (sourceLoader ?? manager!.readSource)(plugin.entryPath);
